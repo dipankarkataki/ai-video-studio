@@ -1,0 +1,12 @@
+.env
+.venv/
+projects/
+__pycache__/
+*.pyc
+.DS_Store
+workspace/
+
+# generated / downloaded at runtime
+assets/sounds/_builtin/
+assets/sfx/_found/
+*.log

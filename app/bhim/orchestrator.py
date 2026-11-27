@@ -1,0 +1,457 @@
+"""BHIM - the studio manager. Understand → Plan → Delegate → Execute (parallel where possible) → Validate →
+Assemble → Deliver. BHIM is the single point of contact; agents only talk to each other through it."""
+import json
+import threading
+import time
+import traceback
+from concurrent.futures import ThreadPoolExecutor
+from typing import Dict, List, Optional
+
+from .. import config, genres, llm
+from ..errors import QuotaExhausted
+from . import agents, store, tools
+from .store import (ASSIGNED, AWAITING_USER, CANCELLED, COMPLETED, FAILED, IN_PROGRESS, PENDING, WAITING)
+from .tools import Cancelled, Ctx
+
+MAX_PARALLEL = 3
+_turn_queues: Dict[str, ThreadPoolExecutor] = {}
+
+AGENT_CAPS = {
+    "content_writer": "research (web, fact-checking, fake/misleading claim detection), articles, books, reports, "
+                      "scripts, stories, any text",
+    "media": "images, image editing, speech/voice-over, ambience, image-to-video (free), paid AI video if enabled, "
+             "GIF, SVG, PDF/DOCX/EPUB/HTML documents, XLSX/CSV, file conversion",
+    "creator": "complete multi-part deliverables (YouTube videos, e-books, courses, reports) - coordinates the "
+               "content writer and media agent itself and assembles the result; starts full Hindi video projects "
+               "in the Video Studio",
+    "tools_manager": "builds/registers new tools when no existing tool can do a job",
+    "bhim": "BHIM itself: code, calculations, data processing, quick file transformations (sandboxed Python)",
+}
+
+PLAN_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "mode": {"type": "string", "enum": ["answer", "clarify", "execute"],
+                 "description": "answer: reply directly (questions, chat, advice). clarify: ONE short question when "
+                                "the request is materially ambiguous. execute: needs agents/tools/files."},
+        "reply": {"type": "string", "description": "answer/question for the user, or a 1-2 sentence plan summary"},
+        "title": {"type": "string", "description": "3-6 word chat title"},
+        "objective": {"type": "string"}, "deliverable": {"type": "string"},
+        "tasks": {"type": "array", "items": {"type": "object", "properties": {
+            "key": {"type": "string", "description": "t1, t2…"},
+            "agent": {"type": "string", "enum": list(AGENT_CAPS)},
+            "objective": {"type": "string"},
+            "instructions": {"type": "string", "description": "detailed, self-contained brief for the agent"},
+            "expected_output": {"type": "string", "description": "exact deliverable incl. file format"},
+            "quality": {"type": "string", "description": "validation criteria"},
+            "inputs": {"type": "array", "items": {"type": "string"}, "description": "existing chat files to use"},
+            "depends_on": {"type": "array", "items": {"type": "string"}}},
+            "required": ["key", "agent", "objective", "instructions", "expected_output", "depends_on"]}},
+    },
+    "required": ["mode", "reply", "title", "tasks"],
+}
+
+BHIM_SYSTEM = """You are BHIM, the Studio Manager of BHIM Studio - a calm, capable, friendly creative director.
+You talk to the user and run a team of agents:
+""" + "\n".join(f"- {k}: {v}" for k, v in AGENT_CAPS.items()) + """
+
+For each message: understand the real objective, expected deliverable, format, constraints and quality bar.
+- Chat, questions, advice, brainstorming you can answer yourself → mode "answer".
+- Ask ONE concise question (mode "clarify") only if the request is materially ambiguous or an important
+  creative preference is missing. Otherwise proceed with sensible defaults (say which in the reply).
+- Anything that needs files, research, media or code → mode "execute" with a plan:
+  * use the FEWEST agents that do the job well; no unnecessary steps; reuse existing chat files;
+  * a complete multi-part deliverable (video, e-book, course, campaign) → usually ONE creator task (it
+    coordinates the writer and media agents itself); simple single-format jobs → the one specialist;
+  * independent tasks run in parallel; set depends_on only for real dependencies;
+  * each task gets a detailed, self-contained brief, the exact expected output (with file format) and quality
+    criteria; include the user's language (Hindi/English…) and any genre/tone;
+  * changing an EXISTING Video Studio project (new/edited images, music, intro, script changes…) → the media
+    agent, creator or bhim (direct) using video_project_info / import_from_video_project /
+    apply_to_video_project; messages starting "[From the Video Studio" come from that project's Video Assistant;
+  * the user's OWN script → creator using start_video_project with script_file = the chat file holding their
+    full script (their words are kept; never rewrite it; over 30 minutes is made automatically in parts, one after another, and joined into one video - up to 120);
+  * a full Hindi YouTube video with approvals → creator using start_video_project (genres: """ + \
+    ", ".join(genres.GENRES) + """).
+Costs: images, voice and text are cheap; AI video is paid and """ + \
+    ("currently OFF (free stills mode - use image-to-video)" if config.STILLS_MODE else "ON") + """.
+Capability gaps: if a task needs a library that isn't installed (QR codes, PowerPoint, barcodes, PDF
+merging…), the agent installs a proven package (vetted ones install automatically; others ask the user) -
+plan for that, never for hand-written implementations of standard formats.
+Never claim work is done before it is. Reply in the user's language."""
+
+
+def _queue(sid: str) -> ThreadPoolExecutor:
+    if sid not in _turn_queues:
+        _turn_queues[sid] = ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"bhim-{sid}")
+    return _turn_queues[sid]
+
+
+def busy(d: dict) -> bool:
+    return d.get("turn", {}).get("state") in ("planning", "running", "delivering")
+
+
+# ================================================================ public entry points
+
+LONG_MESSAGE = 4000   # longer messages (e.g. a whole script) are also saved as a file the agents read in full
+
+
+def _save_long(sid: str, text: str, file_paths: List[str]) -> tuple:
+    if len(text) <= LONG_MESSAGE:
+        return file_paths, None
+    p = store.unique_path(sid, f"your-message-{time.strftime('%Y%m%d-%H%M%S')}.md")
+    p.write_text(text, encoding="utf-8")
+    rel = store.register_file(sid, p, "user", "full text of your long message")["path"]
+    return list(file_paths) + [rel], rel
+
+
+def post_message(sid: str, text: str, file_paths: List[str]) -> dict:
+    d = store.load(sid)
+    file_paths, long_file = _save_long(sid, text, file_paths)
+    if busy(d):  # follow-up instruction while work is running → steer the running agents
+        def fn(x):
+            x["notes"].append({"at": time.time(), "text": text})
+            x["messages"].append({"role": "user", "text": text, "files": file_paths, "at": time.time(), "steer": True,
+                                  "long_file": long_file})
+        store.update(sid, fn)
+        return {"queued_as_instruction": True}
+
+    def fn(x):
+        x["messages"].append({"role": "user", "text": text, "files": file_paths, "at": time.time(),
+                              "long_file": long_file})
+        x["cancel"] = False
+        x["turn"] = {"state": "planning", "started": time.time(), "message": "BHIM is understanding your request…"}
+    store.update(sid, fn)
+    _queue(sid).submit(_turn, sid)
+    return {"ok": True}
+
+
+def cancel(sid: str) -> None:
+    store.update(sid, lambda d: d.__setitem__("cancel", True))
+
+
+# ================================================================ a full turn
+
+def _turn(sid: str) -> None:
+    try:
+        plan = _plan(sid)
+        if plan["mode"] != "execute" or not plan.get("tasks"):
+            _say(sid, plan["reply"], kind=plan["mode"])
+            _state(sid, "idle")
+            return
+        turn_id = "p" + str(int(time.time()))
+        keymap = {}
+        for t in plan["tasks"]:
+            task = store.add_task(sid, {"turn": turn_id, "agent": t["agent"], "objective": t["objective"],
+                                        "instructions": t["instructions"], "expected_output": t["expected_output"],
+                                        "quality": t.get("quality", ""), "inputs": t.get("inputs", []),
+                                        "depends_on_keys": t.get("depends_on", []), "status": ASSIGNED,
+                                        "context": _context(sid)})
+            keymap[t["key"]] = task["id"]
+        store.update(sid, lambda d: [t.__setitem__("depends_on", [keymap[k] for k in t.pop("depends_on_keys", [])
+                                                                   if k in keymap])
+                                     for t in d["tasks"] if t.get("turn") == turn_id])
+        _say(sid, plan["reply"], kind="plan", turn=turn_id)
+        _state(sid, "running", "Agents are working…", turn=turn_id)
+        _schedule(sid, turn_id)
+        _deliver(sid, turn_id)
+    except QuotaExhausted as e:
+        _say(sid, f"⏸ I had to pause: {e}. Everything finished so far is saved - send 'continue' when quota is available.",
+             kind="error")
+        _state(sid, "error")
+    except Exception as e:  # noqa: BLE001
+        traceback.print_exc()
+        _say(sid, f"⚠️ Something went wrong: {str(e)[:400]}", kind="error")
+        _state(sid, "error")
+
+
+def _context(sid: str) -> str:
+    d = store.load(sid)
+    msgs = [m for m in d["messages"] if not m.get("steer")][-8:]
+    return "\n".join(f"{m['role']}: {m['text'][:800]}" for m in msgs)
+
+
+def _plan(sid: str) -> dict:
+    d = store.load(sid)
+    def line(m):
+        t = m["text"]
+        if m.get("long_file") and len(t) > 2500:
+            t = (t[:2500] + f"… [message continues - {len(m['text'])} characters in total. The COMPLETE text is in "
+                            f"the chat file '{m['long_file']}': list it in the inputs of every task that needs it and "
+                            "tell the agent to read it in full.]")
+        else:
+            t = t[:2500]
+        return f"{m['role'].upper()}: {t}" + (f" [files: {', '.join(m['files'])}]" if m.get("files") else "")
+    history = "\n".join(line(m) for m in d["messages"][-14:])
+    recent = [{"agent": t["agent"], "objective": t["objective"][:120], "status": t["status"],
+               "files": (t.get("result") or {}).get("files", [])} for t in d["tasks"][-12:]]
+    user = (f"Conversation so far:\n{history}\n\nFiles in this chat: "
+            + (", ".join(f"{f['path']} ({f['kind']}, by {f['by']})" for f in d["files"][-80:]) or "none")
+            + f"\n\nRecent tasks: {json.dumps(recent, ensure_ascii=False)}"
+            + f"\n\nRegistered tools: {', '.join(t['name'] for t in tools.tool_list())}"
+            + "\n\nThe user's YouTube channels (use one when the request mentions it; include its brief in the "
+              "task instructions so agents write for that audience; otherwise write for a broad audience): "
+            + (" | ".join(f"{c['name']} (id {c['id']}): {c.get('about', '')[:150]}; audience: {c.get('audience', '')[:100]}"
+                          for c in _channels()) or "none yet")
+            + "\n\n" + _video_context(sid)
+            + "\n\nDecide how to handle the LAST user message.")
+    plan = llm._json(BHIM_SYSTEM, user, PLAN_SCHEMA, effort="medium", max_tokens=16000)
+    if d["title"] == "New chat" and plan.get("title"):
+        store.update(sid, lambda x: x.__setitem__("title", plan["title"][:60]))
+    return plan
+
+
+def _schedule(sid: str, turn_id: str) -> None:
+    """Run tasks as their dependencies complete; independent ones in parallel."""
+    running: Dict[str, object] = {}
+    with ThreadPoolExecutor(max_workers=MAX_PARALLEL, thread_name_prefix=f"agents-{sid}") as pool:
+        while True:
+            d = store.load(sid)
+            tasks = [t for t in d["tasks"] if t.get("turn") == turn_id and not t.get("parent")]
+            by_id = {t["id"]: t for t in tasks}
+            if d.get("cancel"):
+                for t in tasks:
+                    if t["status"] in (PENDING, ASSIGNED, WAITING):
+                        store.set_task(sid, t["id"], status=CANCELLED)
+            for t in tasks:
+                if t["status"] not in (PENDING, ASSIGNED, WAITING) or t["id"] in running:
+                    continue
+                deps = [by_id.get(x) for x in t["depends_on"]]
+                if any(x and x["status"] in (FAILED, CANCELLED) for x in deps):
+                    store.set_task(sid, t["id"], status=CANCELLED, note="a task it depends on failed")
+                elif all(x and x["status"] in (COMPLETED, AWAITING_USER) for x in deps):
+                    store.set_task(sid, t["id"], status=IN_PROGRESS)
+                    running[t["id"]] = pool.submit(execute_task, sid, t["id"])
+                elif t["status"] != WAITING:
+                    store.set_task(sid, t["id"], status=WAITING)
+            for tid, fut in list(running.items()):
+                if fut.done():
+                    running.pop(tid)
+                    fut.result()  # re-raise quota errors
+            if not running and all(by_id[t]["status"] not in (PENDING, ASSIGNED, WAITING, IN_PROGRESS)
+                                   for t in by_id):
+                break
+            time.sleep(0.5)
+
+
+def _ctx(sid: str, task: dict) -> Ctx:
+    return Ctx(sid, task["id"], task["agent"], log=lambda s, t=task["id"]: store.task_log(sid, t, s),
+               cancelled=lambda: store.load(sid).get("cancel", False), orchestrator=ORCH)
+
+
+def execute_task(sid: str, tid: str) -> dict:
+    """Run one task with its agent, validate, retry once with BHIM's feedback, record the result."""
+    d = store.load(sid)
+    task = store.get_task(d, tid)
+    deps = [store.get_task(d, x).get("result") for x in task.get("depends_on", []) if store.get_task(d, x)]
+    store.set_task(sid, tid, status=IN_PROGRESS)
+    result = None
+    try:
+        for attempt in (1, 2):
+            store.task_log(sid, tid, f"Attempt {attempt}: {agents.AGENTS[task['agent']]['name']} started")
+            result = agents.run(task["agent"], task, _ctx(sid, task), [r for r in deps if r])
+            if result["status"] == "awaiting_user":
+                result["validation"] = {"ok": True, "notes": "waiting for the creator's approval"}
+                break
+            result["validation"] = validate(sid, task, result)
+            if result["validation"]["ok"]:
+                break
+            store.task_log(sid, tid, f"BHIM review: not accepted - {result['validation']['problems']}")
+            task = dict(task, fix=result["validation"].get("fix_instructions") or "; ".join(result["validation"]["problems"]))
+        status = (AWAITING_USER if result["status"] == "awaiting_user" else
+                  COMPLETED if result["validation"]["ok"] and result["status"] == "completed" else FAILED)
+    except Cancelled:
+        status, result = CANCELLED, {"task_id": tid, "status": "cancelled", "summary": "Cancelled by the user",
+                                     "files": [], "errors": ""}
+    store.set_task(sid, tid, status=status, result=result)
+    return result
+
+
+def validate(sid: str, task: dict, result: dict) -> dict:
+    """Technical checks on every file + BHIM's review against the brief."""
+    problems = []
+    if result["status"] == "failed":
+        problems.append(f"agent reported failure: {result.get('errors') or result.get('summary')}")
+    if "claimed but missing" in (result.get("errors") or ""):
+        problems.append("agent listed files that don't exist")
+    infos = []
+    for f in result.get("files", []):
+        info = tools.inspect(store.fdir(sid) / f)
+        infos.append(info)
+        if not info.get("valid"):
+            problems.append(f"{f} is invalid: {info.get('problem')}")
+    if problems:
+        return {"ok": False, "problems": problems, "fix_instructions": "; ".join(problems), "files": infos}
+    review = llm._json(
+        "You are BHIM reviewing an agent's work before it reaches the user. Accept it if it fulfils the brief and "
+        "expected output (right format, complete, accurate, good quality). Be practical, not perfectionist. If not "
+        "acceptable, list concrete problems and precise fix instructions.",
+        json.dumps({"objective": task["objective"], "expected_output": task.get("expected_output"),
+                    "quality": task.get("quality"), "agent_summary": result.get("summary"),
+                    "text_output": (result.get("output_text") or "")[:6000], "files": infos,
+                    "agent_notes": result.get("errors")}, ensure_ascii=False),
+        {"type": "object", "properties": {"ok": {"type": "boolean"}, "problems": {"type": "array", "items": {"type": "string"}},
+                                          "fix_instructions": {"type": "string"}}, "required": ["ok", "problems"]},
+        effort="low", max_tokens=4000)
+    review["files"] = infos
+    return review
+
+
+def _deliver(sid: str, turn_id: str) -> None:
+    _state(sid, "delivering", "BHIM is checking the results…", turn=turn_id)
+    d = store.load(sid)
+    tasks = [t for t in d["tasks"] if t.get("turn") == turn_id]
+    top = [t for t in tasks if not t.get("parent")]
+    files = []
+    for t in top:
+        for f in (t.get("result") or {}).get("files", []):
+            if f not in files:
+                files.append(f)
+    if d.get("cancel"):
+        _say(sid, "Stopped. Anything already finished is kept below.", kind="result", turn=turn_id, files=files)
+        _state(sid, "idle")
+        return
+    summary = llm._json(
+        "You are BHIM delivering results to the user. Write a short, warm, clear message in the user's language: "
+        "what was made, key highlights, anything that failed or is waiting for their approval (and what to do), "
+        "and 1-2 useful next-step suggestions. Do not list file paths (they are shown separately). Markdown ok.",
+        json.dumps({"request": d["messages"][-1]["text"] if d["messages"] else "",
+                    "tasks": [{"agent": t["agent"], "objective": t["objective"], "status": t["status"],
+                               "summary": (t.get("result") or {}).get("summary"),
+                               "errors": (t.get("result") or {}).get("errors"),
+                               "pending": (t.get("result") or {}).get("pending")} for t in tasks]},
+                   ensure_ascii=False),
+        {"type": "object", "properties": {"message": {"type": "string"}}, "required": ["message"]},
+        effort="low", max_tokens=4000)
+    links = [t["link"] for t in tasks if t.get("link")]
+    _say(sid, summary["message"], kind="result", turn=turn_id, files=files, links=links)
+    _state(sid, "idle")
+
+
+# ================================================================ called by agents (through BHIM)
+
+class Orchestrator:
+    def subtask(self, ctx: Ctx, parent: dict, agent: str, args: dict) -> dict:
+        """Creator → BHIM → specialist. Runs now (the caller waits), tracked as a child task."""
+        sub = store.add_task(ctx.sid, {"turn": parent.get("turn"), "parent": parent["id"], "agent": agent,
+                                       "objective": args.get("objective", ""), "instructions": args.get("instructions", ""),
+                                       "expected_output": args.get("expected_output", ""),
+                                       "inputs": args.get("input_files", []), "status": ASSIGNED,
+                                       "context": parent.get("context", "")})
+        store.update(ctx.sid, lambda d: store.get_task(d, parent["id"])["subtasks"].append(sub["id"]))
+        ctx.log(f"↳ BHIM assigned {agents.AGENTS[agent]['name']}: {sub['objective'][:80]}")
+        r = execute_task(ctx.sid, sub["id"])
+        return {"ok": r.get("status") == "completed" and r.get("validation", {}).get("ok", False),
+                "summary": r.get("summary"), "files": r.get("files", []),
+                "text": (r.get("output_text") or "")[:20000], "problems": r.get("validation", {}).get("problems")}
+
+    def request_tool(self, ctx: Ctx, parent: dict, capability: str, io: str) -> dict:
+        before = {t["name"] for t in tools.tool_list() if t["dynamic"]}
+        r = self.subtask(ctx, parent, "tools_manager", {
+            "objective": f"Provide a tool for: {capability}",
+            "instructions": f"Requested by the {ctx.agent} agent. Inputs/outputs: {io}. Reuse an existing tool if "
+                            f"one fits; otherwise create, test and register one. Allow agent '{ctx.agent}' to use it.",
+            "expected_output": "name of a registered, tested tool and how to call it"})
+        new = [t for t in tools.tool_list() if t["dynamic"] and t["name"] not in before]
+        if new:  # make sure the requester can call it
+            for t in new:
+                tools.REGISTRY[t["name"]].agents.add(ctx.agent)
+        return {**r, "new_tools": [t["name"] for t in new],
+                "note": "The tool is now in your tool list - call it directly."}
+
+    def start_video_project(self, ctx: Ctx, args: dict) -> dict:
+        from .. import main  # lazy: main imports this package
+        from .. import channels
+        script_text = None
+        if args.get("script_file"):
+            p = ctx.path(args["script_file"])
+            if p.suffix.lower() == ".docx":
+                import docx
+                script_text = "\n\n".join(x.text for x in docx.Document(str(p)).paragraphs if x.text.strip())
+            else:
+                script_text = p.read_text(encoding="utf-8-sig", errors="replace")
+        try:
+            dur = float(args.get("duration_min") or 0)
+        except (TypeError, ValueError):
+            dur = 0
+        if script_text:
+            dur = 0  # measured from the script
+        if dur and not 0.5 <= dur <= 120:
+            return {"ok": False, "error": f"A Video Studio video can be 0.5-120 minutes; {dur:g} minutes was requested.",
+                    "note": "Don't retry with the same length. Tell the user the 120-minute limit and offer options: "
+                            "split the material into parts/episodes of up to 30 minutes each (one project per part), "
+                            "or shorten it. Finish with status awaiting_user and ask which they prefer."}
+        ch = next((c for c in channels.list_all() if args.get("channel") and
+                   args["channel"].lower() in (c["id"], c["name"].lower())), None)
+        g = args.get("genre") if args.get("genre") in genres.GENRES else (ch or {}).get("genre") or genres.DEFAULT_GENRE
+        body = main.NewProject(topic=args["topic"], script_text=script_text,
+                               duration_min=None if script_text else float(args.get("duration_min") or (ch or {}).get("duration_min") or 3),
+                               genre=g, channel_id=ch["id"] if ch else None,
+                               language_style=(ch or {}).get("language_style") or "conversational",
+                               audience=args.get("audience") or (ch or {}).get("audience", ""), notes=args.get("notes", ""),
+                               voice=args.get("voice") if _valid_voice(args.get("voice")) else
+                               ((ch or {}).get("voice") if _valid_voice((ch or {}).get("voice")) else genres.default_voice(g)),
+                               research=args.get("research"))
+        try:
+            slug = main.create(body)["slug"]
+        except main.HTTPException as e:  # e.g. the script is longer than the limit
+            return {"ok": False, "error": str(e.detail),
+                    "note": "Explain this to the user. For a too-long script, offer to split it into parts at natural "
+                            "break points (words unchanged, one project per part). Finish with status awaiting_user."}
+        link = f"/?p={slug}#studio"
+        store.update(ctx.sid, lambda d: store.get_task(d, ctx.task_id).__setitem__("link", link))
+        return {"ok": True, "result": {"project": slug, "link": link,
+                                       "status": "started - the creator approves research, script, voice, images "
+                                                 "and the final video in the Video Studio"},
+                "note": "Finish with status awaiting_user and mention the Video Studio link."}
+
+
+ORCH = Orchestrator()
+
+
+def _video_context(sid: str) -> str:
+    from . import bridge
+    try:
+        return bridge.plan_context(sid)
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _channels():
+    from .. import channels
+    return channels.list_all()
+
+
+def _valid_voice(v) -> bool:
+    from .. import voices
+    return bool(v) and voices.is_valid(v)
+
+
+# ================================================================ helpers
+
+def _say(sid: str, text: str, kind: str = "answer", turn: str = "", files: Optional[List[str]] = None,
+         links: Optional[List[str]] = None) -> None:
+    msg = {"role": "bhim", "text": text, "kind": kind, "turn": turn, "files": files or [], "links": links or [],
+           "at": time.time()}
+    store.update(sid, lambda d: d["messages"].append(msg))
+    from . import bridge
+    bridge.mirror(sid, msg)  # chats linked to a video project also report in its Video Assistant panel
+
+
+def _state(sid: str, state: str, message: str = "", turn: str = "") -> None:
+    store.update(sid, lambda d: d.__setitem__("turn", {"state": state, "message": message, "turn": turn,
+                                                       "at": time.time()}))
+
+
+def recover_on_startup() -> None:
+    for s in store.list_sessions():
+        if s["state"] in ("planning", "running", "delivering"):
+            def fn(d):
+                d["turn"] = {"state": "error", "message": "Interrupted by a restart"}
+                for t in d["tasks"]:
+                    if t["status"] in (PENDING, ASSIGNED, WAITING, IN_PROGRESS):
+                        t["status"] = CANCELLED
+                d["messages"].append({"role": "bhim", "kind": "error", "at": time.time(), "files": [],
+                                      "text": "The app restarted while I was working. Finished files are kept - "
+                                              "send your request again to continue."})
+            store.update(s["id"], fn)

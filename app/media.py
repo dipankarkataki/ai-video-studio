@@ -1,0 +1,379 @@
+"""FFmpeg / audio helpers: measure, normalize, fit clips to narration, join, music, subtitles."""
+import json
+import re
+import subprocess
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+from .config import (BURN_SUBTITLES, FFMPEG, FFPROBE, FONTS_DIR, FPS, HEIGHT, SUBTITLE_FONT_NAME,
+                     TITLE_FONT_FILE, WIDTH, pillow_can_shape_devanagari)
+
+V_ENC = ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(FPS)]
+A_ENC = ["-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2"]
+SCALE = (f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase,"
+         f"crop={WIDTH}:{HEIGHT},setsar=1,fps={FPS},format=yuv420p")
+
+
+def run(cmd: List[str], cwd: Optional[Path] = None) -> None:
+    p = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", *cmd],
+                       capture_output=True, text=True, cwd=cwd)
+    if p.returncode != 0:
+        raise RuntimeError(f"ffmpeg failed: {p.stderr.strip()[-1500:]}")
+
+
+def duration(path: Path) -> float:
+    p = subprocess.run([FFPROBE, "-v", "error", "-show_entries", "format=duration", "-of", "json", str(path)],
+                       capture_output=True, text=True)
+    return float(json.loads(p.stdout)["format"]["duration"])
+
+
+def apply_pronunciations(text: str, fixes: Dict[str, str]) -> str:
+    # longest first so "AI tools" wins over "AI"
+    for src in sorted(fixes, key=len, reverse=True):
+        if src.strip():
+            text = re.sub(rf"(?<![\w]){re.escape(src)}(?![\w])", fixes[src], text)
+    return text
+
+
+def last_frame(clip: Path, out_png: Path) -> None:
+    run(["-sseof", "-0.15", "-i", str(clip), "-frames:v", "1", "-update", "1", str(out_png)])
+
+
+def normalize_clip(src: Path, dst: Path) -> None:
+    """Same size/fps/codec for every clip, Veo's own audio dropped (narration is the soundtrack)."""
+    run(["-i", str(src), "-an", "-vf", SCALE, *V_ENC, str(dst)])
+
+
+KEN_BURNS = ("in", "out", "right", "left")
+
+
+def kb_motion(motion_prompt: str, index: int) -> str:
+    """Pick a zoom/pan direction from the shot's motion prompt, else vary it shot by shot."""
+    m = (motion_prompt or "").lower()
+    if "pan left" in m or "pans left" in m:
+        return "left"
+    if "pan right" in m or "pans right" in m:
+        return "right"
+    if any(k in m for k in ("pull back", "pulls back", "zoom out", "zooms out", "pull out", "dolly out")):
+        return "out"
+    if any(k in m for k in ("push in", "push-in", "pushes in", "zoom in", "zooms in", "dolly in")):
+        return "in"
+    return KEN_BURNS[index % len(KEN_BURNS)]
+
+
+def still_to_clip(image: Path, seconds: float, dst: Path, motion: str = "in", amount: float = 0.12) -> None:
+    """Animate a still with a smooth Ken Burns move: zoom in/out or pan left/right."""
+    frames = max(1, int(seconds * FPS))
+    p = f"(on/{frames})"  # 0 → 1 over the shot
+    z, x = {
+        "in":    (f"1+{amount}*{p}", "iw/2-(iw/zoom/2)"),
+        "out":   (f"{1 + amount}-{amount}*{p}", "iw/2-(iw/zoom/2)"),
+        "right": (f"{1 + amount}", f"(iw-iw/zoom)*{p}"),
+        "left":  (f"{1 + amount}", f"(iw-iw/zoom)*(1-{p})"),
+    }.get(motion, (f"1+{amount}*{p}", "iw/2-(iw/zoom/2)"))
+    # upscale first so the slow move is smooth (no pixel jitter)
+    vf = (f"scale={WIDTH * 2}:-2,zoompan=z='{z}':x='{x}':y='ih/2-(ih/zoom/2)':"
+          f"d={frames}:s={WIDTH}x{HEIGHT}:fps={FPS},format=yuv420p")
+    run(["-loop", "1", "-i", str(image), "-vf", vf, "-frames:v", str(frames), *V_ENC, str(dst)])
+
+
+def _concat_list(paths: List[Path], list_file: Path) -> None:
+    list_file.write_text("".join(f"file '{p.resolve()}'\n" for p in paths), encoding="utf-8")
+
+
+def mix_at(items: List[Tuple[Path, float, float]], dst: Path, total: float) -> None:
+    """Place audio clips at given start times (seconds) with a volume each: [(path, start, volume)]."""
+    args, chains = [], []
+    for i, (path, start, vol) in enumerate(items):
+        args += ["-i", str(path)]
+        ms = int(max(0.0, start) * 1000)
+        chains.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo,adelay={ms}:all=1,"
+                      f"volume={vol:.3f}[m{i}]")
+    n = len(items)
+    mix = "".join(f"[m{i}]" for i in range(n)) + (f"amix=inputs={n}:duration=longest:normalize=0" if n > 1 else "anull")
+    chains.append(f"{mix},apad,atrim=duration={total:.3f}[out]")
+    run([*args, "-filter_complex", ";".join(chains), "-map", "[out]", "-c:a", "pcm_s16le", str(dst)])
+
+
+def build_scene(clips: List[Path], audio: Path, total: float, dst: Path, fade: float = 0.35,
+                bed: Optional[Path] = None, bed_volume: float = 0.2, sfx: Optional[Path] = None,
+                sfx_volume: float = 1.0) -> None:
+    """Join a scene's clips, then trim/extend the picture to exactly match its narration (+pad).
+    `bed` (background sounds for this scene) is mixed under the narration and ducks while someone speaks.
+    `sfx` (this scene's sound effects track) sits on top, not ducked."""
+    list_file = dst.with_suffix(".txt")
+    _concat_list(clips, list_file)
+    out_fade = max(0.0, total - fade)
+    vf = (f"[0:v]tpad=stop_mode=clone:stop_duration={total + 2:.2f},trim=duration={total:.3f},"
+          f"setpts=PTS-STARTPTS,fade=t=in:st=0:d={fade},fade=t=out:st={out_fade:.3f}:d={fade}[v];"
+          f"[1:a]aresample=48000,aformat=channel_layouts=stereo,apad,atrim=duration={total:.3f},"
+          f"asetpts=PTS-STARTPTS")
+    inputs = ["-f", "concat", "-safe", "0", "-i", str(list_file), "-i", str(audio)]
+    mixes, k = ["[voice]"], 2
+    if bed and bed_volume > 0:
+        inputs += ["-i", str(bed)]
+        vf += (f",asplit=2[voice][sc];"
+               f"[{k}:a]aresample=48000,aformat=channel_layouts=stereo,apad,atrim=duration={total:.3f},"
+               f"volume={bed_volume:.3f}[bed];"
+               f"[bed][sc]sidechaincompress=threshold=0.03:ratio=3:attack=60:release=900[duck]")
+        mixes.append("[duck]")
+        k += 1
+    else:
+        vf += "[voice]"
+    if sfx and sfx_volume > 0:
+        inputs += ["-i", str(sfx)]
+        vf += (f";[{k}:a]aresample=48000,aformat=channel_layouts=stereo,apad,atrim=duration={total:.3f},"
+               f"volume={sfx_volume:.3f}[fx]")
+        mixes.append("[fx]")
+    vf += (f";{''.join(mixes)}amix=inputs={len(mixes)}:duration=first:normalize=0,alimiter=limit=0.94:level=disabled[a]"
+           if len(mixes) > 1 else ";[voice]anull[a]")
+    run([*inputs, "-filter_complex", vf, "-map", "[v]", "-map", "[a]", *V_ENC, *A_ENC, str(dst)])
+
+
+def make_bed(layers: List[Tuple[Path, float]], seconds: float, dst: Path, fade: float = 1.0) -> None:
+    """Loop each background layer to the scene's length, set its level, mix, fade in/out."""
+    args, chains = [], []
+    for i, (path, vol) in enumerate(layers):
+        args += ["-stream_loop", "-1", "-i", str(path)]
+        chains.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=duration={seconds:.3f},"
+                      f"asetpts=PTS-STARTPTS,volume={vol:.3f}[l{i}]")
+    n = len(layers)
+    mix = "".join(f"[l{i}]" for i in range(n)) + (f"amix=inputs={n}:duration=longest:normalize=0" if n > 1 else "anull")
+    f_out = max(0.0, seconds - fade)
+    chains.append(f"{mix},afade=t=in:d={fade},afade=t=out:st={f_out:.3f}:d={fade}[out]")
+    run([*args, "-filter_complex", ";".join(chains), "-map", "[out]", "-t", f"{seconds:.3f}",
+         "-c:a", "pcm_s16le", str(dst)])
+
+
+def apply_filter(wav: Path, af: str) -> None:
+    """Run an audio filter on a file in place (e.g. reverb on a character's line)."""
+    tmp = wav.with_suffix(".fx.wav")
+    run(["-i", str(wav), "-af", af, str(tmp)])
+    tmp.replace(wav)
+
+
+def change_tempo(wav: Path, factor: float) -> None:
+    """Speed narration up/down without changing pitch (genre pacing). 1.0 = unchanged."""
+    if abs(factor - 1.0) < 0.005:
+        return
+    tmp = wav.with_suffix(".tempo.wav")
+    run(["-i", str(wav), "-af", f"atempo={factor:.3f}", str(tmp)])
+    tmp.replace(wav)
+
+
+def concat_scenes(scenes: List[Path], dst: Path) -> None:
+    list_file = dst.with_suffix(".txt")
+    _concat_list(scenes, list_file)
+    run(["-f", "concat", "-safe", "0", "-i", str(list_file), "-c", "copy", "-movflags", "+faststart", str(dst)])
+
+
+def mix_music(video: Path, music: Path, dst: Path, music_volume: float = 0.18) -> None:
+    """Loop background music under the narration and duck it while the narrator speaks."""
+    total = duration(video)
+    fc = (f"[0:a]asplit=2[voice][sc];"
+          f"[1:a]aresample=48000,aformat=channel_layouts=stereo,volume={music_volume},"
+          f"afade=t=out:st={max(0, total - 3):.2f}:d=3[m];"
+          f"[m][sc]sidechaincompress=threshold=0.03:ratio=6:attack=30:release=600[duck];"
+          f"[voice][duck]amix=inputs=2:duration=first:dropout_transition=0,volume=2[a]")
+    run(["-i", str(video), "-stream_loop", "-1", "-i", str(music), "-filter_complex", fc,
+         "-map", "0:v", "-map", "[a]", "-c:v", "copy", *A_ENC, "-t", f"{total:.3f}",
+         "-movflags", "+faststart", str(dst)])
+
+
+def burn_subtitles(video: Path, srt: Path, dst: Path) -> bool:
+    if not BURN_SUBTITLES:
+        return False
+    style = (f"FontName={SUBTITLE_FONT_NAME},FontSize=20,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,"
+             f"BorderStyle=1,Outline=2,Shadow=1,MarginV=40")
+    # run inside the video folder so filter paths need no escaping
+    run(["-i", video.name, "-vf", f"subtitles={srt.resolve()}:fontsdir={FONTS_DIR.resolve()}:force_style='{style}'",
+         *V_ENC, "-c:a", "copy", "-movflags", "+faststart", str(dst.resolve())], cwd=video.parent)
+    return True
+
+
+# ---------------------------------------------------------------- subtitles
+
+def _split_chunks(text: str, max_chars: int = 70) -> List[str]:
+    sentences = [s.strip() for s in re.split(r"(?<=[।?!.])\s+", text.strip()) if s.strip()]
+    chunks: List[str] = []
+    for s in sentences:
+        while len(s) > max_chars:
+            cut = s.rfind(",", 0, max_chars)
+            if cut < max_chars // 3:
+                cut = s.rfind(" ", 0, max_chars)
+            if cut <= 0:
+                cut = max_chars
+            chunks.append(s[:cut + 1].strip())
+            s = s[cut + 1:].strip()
+        if s:
+            chunks.append(s)
+    return chunks
+
+
+def _ts(t: float) -> str:
+    ms = int(round(t * 1000))
+    h, ms = divmod(ms, 3_600_000)
+    m, ms = divmod(ms, 60_000)
+    s, ms = divmod(ms, 1000)
+    return f"{h:02}:{m:02}:{s:02},{ms:03}"
+
+
+def make_srt(scenes: List[dict], dst: Path, offset: float = 0.0) -> None:
+    """scenes: [{narration_hi, start, speech}] - timing is spread by character count within each scene.
+    offset shifts every cue (e.g. by the intro video's length)."""
+    lines, idx = [], 1
+    for sc in scenes:
+        chunks = _split_chunks(sc["narration_hi"])
+        total_chars = sum(len(c) for c in chunks) or 1
+        t = sc["start"] + offset
+        for c in chunks:
+            d = sc["speech"] * len(c) / total_chars
+            lines.append(f"{idx}\n{_ts(t)} --> {_ts(t + d)}\n{c}\n")
+            idx += 1
+            t += d
+    dst.write_text("\n".join(lines), encoding="utf-8")
+
+
+# ---------------------------------------------------------------- thumbnail text
+
+def thumbnail_with_text(bg: Path, text: str, dst: Path, size=(1280, 720)) -> bool:
+    """Draw Hindi text on the thumbnail. Needs Devanagari shaping (Pillow+raqm or ffmpeg+libass).
+    Landscape: left side, vertically centred. Portrait (Instagram/Status): centred, in the lower-middle,
+    clear of the app's top/bottom bars."""
+    W, H = size
+    portrait = H > W
+    if pillow_can_shape_devanagari():
+        from PIL import Image, ImageDraw, ImageFont
+        img = Image.open(bg).convert("RGB").resize(size)
+        draw = ImageDraw.Draw(img)
+        fs = int(W * (0.105 if portrait else 0.094))
+        font = ImageFont.truetype(str(TITLE_FONT_FILE), fs, layout_engine=ImageFont.Layout.RAQM)
+        maxw = W * (0.86 if portrait else 0.48)
+        words, lines, cur = text.split(), [], ""
+        for w in words:
+            trial = (cur + " " + w).strip()
+            if draw.textlength(trial, font=font) > maxw and cur:
+                lines.append(cur)
+                cur = w
+            else:
+                cur = trial
+        lines.append(cur)
+        step = int(fs * 1.17)
+        y = int(H * 0.60) if portrait else H // 2 - len(lines) * step // 2
+        for line in lines:
+            x = (W - draw.textlength(line, font=font)) / 2 if portrait else W * 0.04
+            draw.text((x, y), line, font=font, fill=(255, 230, 0), stroke_width=max(6, fs // 15), stroke_fill=(0, 0, 0))
+            y += step
+        img.save(dst, "JPEG", quality=92)
+        return True
+    if BURN_SUBTITLES:  # libass available
+        ass = dst.with_suffix(".ass")
+        ass.write_text(
+            f"[Script Info]\nPlayResX: {W}\nPlayResY: {H}\n\n[V4+ Styles]\n"
+            "Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV\n"
+            + (f"Style: T,Mukta Bold,{int(W * 0.1)},&H0000E6FF,&H00000000,1,7,2,2,60,60,{int(H * 0.25)}\n\n[Events]\n"
+               if portrait else "Style: T,Mukta Bold,110,&H0000E6FF,&H00000000,1,7,2,4,50,600,0\n\n[Events]\n") +
+            "Format: Layer, Start, End, Style, Text\n"
+            f"Dialogue: 0,0:00:00.00,0:00:05.00,T,{text}\n", encoding="utf-8")
+        run(["-i", str(bg), "-vf", f"scale={W}:{H},subtitles={ass.resolve()}:fontsdir={FONTS_DIR.resolve()}",
+             "-frames:v", "1", "-q:v", "2", str(dst)])
+        return True
+    return False
+
+
+# ---------------------------------------------------------------- quality checks
+
+def probe(path: Path) -> dict:
+    p = subprocess.run([FFPROBE, "-v", "error", "-show_streams", "-show_format", "-of", "json", str(path)],
+                       capture_output=True, text=True)
+    if p.returncode != 0:
+        raise RuntimeError(f"ffprobe could not read {path.name}: {p.stderr.strip()[-300:]}")
+    return json.loads(p.stdout)
+
+
+def _analyse(path: Path, filters: List[str]) -> str:
+    """Run analysis filters and return ffmpeg's log (where those filters print their results)."""
+    p = subprocess.run([FFMPEG, "-hide_banner", "-nostats", "-i", str(path), *filters, "-f", "null", "-"],
+                       capture_output=True, text=True)
+    return p.stderr
+
+
+def quality_check(video: Path, expected_seconds: float, requested_seconds: float,
+                  stills: bool = False) -> List[dict]:
+    """Automated checks on the assembled video. Each item: {name, ok, detail}."""
+    checks: List[dict] = []
+    info = probe(video)
+    vs = [s for s in info["streams"] if s["codec_type"] == "video"]
+    aus = [s for s in info["streams"] if s["codec_type"] == "audio"]
+    dur = float(info["format"]["duration"])
+
+    checks.append({"name": "Plays / decodes", "ok": bool(vs and aus),
+                   "detail": f"{len(vs)} video + {len(aus)} audio stream(s)"})
+    if vs:
+        w, h = vs[0].get("width"), vs[0].get("height")
+        checks.append({"name": "Resolution / aspect ratio", "ok": (w, h) == (WIDTH, HEIGHT),
+                       "detail": f"{w}x{h} (expected {WIDTH}x{HEIGHT}, 16:9)"})
+    checks.append({"name": "Audio/video sync (length matches narration plan)", "ok": abs(dur - expected_seconds) < 1.0,
+                   "detail": f"{dur:.1f}s actual vs {expected_seconds:.1f}s planned"})
+    diff = dur - requested_seconds
+    checks.append({"name": "Runtime vs requested", "ok": abs(diff) <= max(15.0, 0.15 * requested_seconds),
+                   "detail": f"{dur:.0f}s vs {requested_seconds:.0f}s requested ({diff:+.0f}s). "
+                             "Runtime follows the natural length of the approved narration."})
+
+    log = _analyse(video, ["-vf", "blackdetect=d=0.6:pix_th=0.08", "-an"])
+    blacks = re.findall(r"black_start:([\d.]+) black_end:([\d.]+)", log)
+    checks.append({"name": "No black frames", "ok": not blacks,
+                   "detail": ", ".join(f"{float(a):.1f}-{float(b):.1f}s" for a, b in blacks) or "none found"})
+    # stills mode moves slowly on purpose; only flag truly frozen picture there
+    log = _analyse(video, ["-vf", f"freezedetect=n={0.0001 if stills else 0.001}:d=4", "-an"])
+    frozen = re.findall(r"freeze_start: ([\d.]+)", log)
+    checks.append({"name": "No long frozen frames (>4s)", "ok": not frozen,
+                   "detail": ("frozen from " + ", ".join(f"{float(a):.1f}s" for a in frozen)
+                              + " (usually a still-image fallback or held last frame)") if frozen else "none found"})
+    log = _analyse(video, ["-af", "volumedetect", "-vn"])
+    mx = re.search(r"max_volume: (-?[\d.]+) dB", log)
+    mean = re.search(r"mean_volume: (-?[\d.]+) dB", log)
+    if mx and mean:
+        checks.append({"name": "No audio clipping", "ok": float(mx.group(1)) < -0.1,
+                       "detail": f"peak {mx.group(1)} dB"})
+        checks.append({"name": "Narration loud enough", "ok": float(mean.group(1)) > -35,
+                       "detail": f"mean {mean.group(1)} dB"})
+    return checks
+
+
+# ---------------------------------------------------------------- intro / ending videos
+
+def has_audio(path: Path) -> bool:
+    return any(st["codec_type"] == "audio" for st in probe(path)["streams"])
+
+
+def check_video(path: Path) -> float:
+    """Raise if the file isn't a playable video; return its duration."""
+    info = probe(path)
+    if not any(st["codec_type"] == "video" for st in info["streams"]):
+        raise ValueError("That file has no video track")
+    dur = float(info["format"].get("duration") or 0)
+    if dur < 0.3:
+        raise ValueError("That video is too short")
+    return dur
+
+
+def join_with_bumpers(intro: Optional[Path], main: Path, outro: Optional[Path], dst: Path) -> None:
+    """intro + main + outro → one 1920x1080/30fps file. Any size/fps/aspect is letterboxed to 16:9;
+    a part without sound gets silence so the audio track stays continuous."""
+    parts = [p for p in (intro, main, outro) if p]
+    args, chains = [], []
+    for i, p in enumerate(parts):
+        args += ["-i", str(p)]
+    n = len(parts)
+    for i, p in enumerate(parts):
+        chains.append(f"[{i}:v]scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=decrease,"
+                      f"pad={WIDTH}:{HEIGHT}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={FPS},format=yuv420p[v{i}]")
+        if has_audio(p):
+            chains.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo[a{i}]")
+        else:
+            dur = duration(p)
+            chains.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={dur:.3f}[a{i}]")
+    chains.append("".join(f"[v{i}][a{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=1[v][a]")
+    run([*args, "-filter_complex", ";".join(chains), "-map", "[v]", "-map", "[a]",
+         *V_ENC, *A_ENC, "-movflags", "+faststart", str(dst)])

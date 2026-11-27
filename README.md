@@ -1,0 +1,289 @@
+# BHIM Studio
+
+The app opens on the **BHIM dashboard**. **BHIM**, the Studio Manager, is the single person you talk to. Describe anything in the prompt box: a video, an e-book, a report, an image, a spreadsheet, research, a presentation. BHIM understands the request, plans it, briefs his agents, runs independent work in parallel, reviews every result (sending it back for one fix if needed) and delivers the files with previews and downloads.
+
+| Agent | Does |
+|---|---|
+| ✍️ **Content Writing Agent** | Web research, fact-checking (flags fake, misleading or outdated claims), articles, books, reports, scripts, stories |
+| 🎨 **Media Agent** | Images, image edits, voice-overs, ambience, image-to-video, GIF, SVG, PDF/DOCX/EPUB/HTML, XLSX/CSV, conversions |
+| 🎬 **Creator Agent** | Complete deliverables (e-books, videos, courses…): briefs the writer and media agents and assembles the result. Starts full Hindi video projects in the Video Studio |
+| 🛠️ **Tools Manager Agent** | When an agent lacks a capability: reuses a tool, or **installs a proven Python package** and writes a thin tested tool around it |
+
+- **Navigation:** the dropdown at the top switches between 🏠 Dashboard, 🎬 Video Studio (everything described below, unchanged), 📁 Files, 🛠️ Tools and 🤖 Agents.
+- **While BHIM works:** you can type further instructions (they're passed to the running agents) or press **■ Stop**.
+- **Packages, not home-made code:** agents never re-implement standard formats (QR codes, PowerPoint, barcodes…). Vetted packages (qrcode, python-pptx, pypdf, pandas, reportlab, ebooklib…) install automatically into `.venv` and are recorded in `requirements-bhim.txt`. **Any other package shows an Approve / Decline card in the chat first.**
+- **Safety:** AI-written code is checked (no subprocess, sockets, eval…), then runs in a macOS sandbox. It has no internet, can't read your files or `.env`, can only write in the chat's folder, gets no API keys and has a 3-minute limit.
+- **Storage:** chats and files live in `workspace/bhim/sessions/`, agent-made tools in `workspace/bhim/tools/`.
+
+---
+
+# Video Studio (Hindi videos)
+
+A personal web app that turns a topic into a finished **Hindi-narrated animated YouTube video**.
+
+```
+Topic + length → Gemini researches the web (Google Search) (sources saved)          ──► YOU APPROVE
+  → Gemini writes the Hindi script from verified facts only            ──► YOU APPROVE
+  → Gemini records the Hindi voice-over (each scene measured)          ──► YOU APPROVE
+  → Gemini plans the shots → Gemini draws ONE test image               ──► YOU APPROVE (or reject → deleted, redrawn)
+  → Gemini draws all other images in the approved style                ──► YOU APPROVE (reject any → deleted, redrawn)
+  → Veo makes ONE test video                                           ──► YOU APPROVE (or reject → deleted, redone)
+  → Veo makes all other clips → FFmpeg assembles + quality checks      ──► YOU APPROVE the final video
+  → YouTube kit (titles, description, chapters, tags, thumbnail) → intermediate files deleted
+```
+
+The workflow follows the production rules in your spec, with these deliberate differences:
+- **Gemini does all the AI work**, including research and script writing, which the spec assigned to Claude. Only a Gemini API key is needed. The text model is set by `GEMINI_TEXT_MODEL` in `.env` (default `gemini-4-argon`).
+- **The voice is recorded before the images and videos.** Each scene's real spoken length decides how many clips it needs, so picture and voice stay in sync.
+- **Each clip starts from its own approved image**, not from the previous clip's last frame.
+
+## Setup (once)
+
+1. Install ffmpeg: `brew install ffmpeg`
+2. Put your keys in `.env`:
+   ```
+   GEMINI_API_KEY=...
+   ```
+3. Check that the model names in `.env` work with your keys:
+   ```
+   .venv/bin/python -m app.check_models
+   ```
+   If a model shows ❌, copy one of the listed candidates into `.env`.
+4. Start the app:
+   ```
+   ./run.sh
+   ```
+   Then open http://localhost:8000
+
+## Making a video
+
+| Step | What you do | Cost |
+|---|---|---|
+| 1. Research | Read the fact brief, facts and sources. Ask for more research, or approve. Sources whose URL wasn't in the real search results are flagged *verify manually*. | Cents |
+| 2. Script | Edit scenes or ask Gemini to revise (the rejected draft is deleted). **Approve.** | Cents |
+| 3. Voice | Listen to each scene. Fix pronunciations (`AI → ए आई`) and re-record a scene. **Approve.** | Cents |
+| 4. Test image | One image for one shot. Reject with feedback (Gemini rewrites the prompt) until it's right. **Approve.** It becomes the style reference. | Cents |
+| 5. All images | Reject any wrong image. Optional free animatic preview. **Approve.** | Cents |
+| 6. Test video | One Veo clip. Reject with feedback until it's right. **Approve.** | One clip |
+| 7. All clips | Veo makes the rest (2 at a time). Reject any bad clip. | **Most of the cost** |
+| 8. Final review | Watch the review copy and check the automated quality checks. Fix shots and re-assemble, or **approve**. | Free |
+| 9. Done | YouTube kit is written; all intermediate images, clips, audio, test files and `PROGRESS.md` are deleted. | Cents |
+
+**Changing scenes after the script is approved:** in the Voice, Images, Clips and Final review steps (inside **✏️ Edit scenes / fix something**), every scene has:
+- **✏️ Edit:** change its Hindi narration and/or visual. New narration re-records only that scene's voice and keeps its images. A changed visual, or the "Also redraw this scene's images" option, plans new shots and redraws them.
+- **＋ Scene after:** add a new scene. Its voice is recorded, then its shots are planned and its images drawn.
+- **🗑️ Remove:** removes the scene and deletes its voice, images and clips right away.
+
+Other scenes are never touched. The review copy is marked out of date, so click **🧩 Re-assemble** before approving. `script/script-approved.md` and `production/scene-plan.md` are updated to match. If the approved test image (the style reference) belongs to a removed or redrawn scene, a copy is kept, so new images still match the look. These buttons aren't shown during the test image and test video steps.
+
+Rejected images and videos are deleted **as soon as you reject them**. If a provider runs out of quota, the step **pauses** at its checkpoint; click **Resume** later. Finished work is never redone.
+
+## Genres
+
+Pick a genre when you create a video: 🙏 Devotional, 📚 Educational, 🏛️ History, 👻 Horror, 🕵️ Thriller/Mystery, 🐉 Fantasy, 🚀 Sci-Fi, 😂 Comedy, 🧸 Kids or 🔥 Motivational. The genre sets:
+- **Script:** tone, structure and pacing (e.g. horror is slow and suspenseful with "…" pauses and a twist; comedy is fast with punchlines; kids stories use simple words and end with a moral). It also sets the length in words per minute.
+- **Voice:** a suggested narrator, a small speed change (horror 0.93×, comedy 1.07×) and the pause after each scene. The voice model reads every word it gets, so pace comes from how the script is written, not from instructions.
+- **Images:** the visual style and the camera language. Zoom/pan strength and scene fade length also follow the genre.
+- **Research:** factual genres (devotional, educational, history, motivational) research the web first. Stories (horror, comedy, fantasy…) skip it. You can override this with the checkbox.
+- **Background sounds:** see below.
+
+## Channels
+
+**📺 Channels**, in the navigation dropdown, stores a profile per YouTube channel:
+- **Profile fields:** name, handle, what it's about, target audience, tone and brand voice, visual brand, call to action, default hashtags and things to always avoid.
+- **Defaults for new videos:** genre, narrator voice, language style and length.
+- **Media:** logo, intro video and ending video.
+
+**✨ Draft the rest with AI** looks the channel up on Google and suggests a profile from its name, handle and your notes. It only fills empty fields; you edit and save.
+
+- **Video for a channel:** in the Video Studio, pick the channel at the top of **New video**. Its defaults, intro and ending are filled in automatically, and the research, script, shot planning, title, description, hashtags and thumbnail are written for that channel's audience and tone.
+- **Without a channel,** everything is written for a broad, general audience interested in the topic.
+- **BHIM** knows your channels too, e.g. "make a video for Gyaan Yatra about Hanuman".
+- **Storage:** `workspace/channels/`.
+
+## Voices
+
+The voice dropdown has **114 native Hindi voices** from Google's voice library (57 female, 53 male, 4 neutral, with regional accents: Awadhi, Bhojpuri, Haryanvi, Bundeli, Urdu) plus the 30 classic Gemini voices.
+- **Grouping:** voices are grouped by **genre → gender**. Your video's genre comes first (⭐), then the other genres, then all Hindi voices by gender, then the classic voices.
+- **Labels** show gender, age, accent and how the voice sounds, e.g. "♀ 54 · Awadhi — Mature, deep, velvety unhurried".
+- **How voices are sorted:** Gemini rated every voice's fit for each genre once, from Google's descriptions. The library is cached in `workspace/voices.json` and refreshed weekly.
+- **Hearing voices:** use **▶ Sample** / **▶ My script**, then **🎙️ Re-record whole voice-over** at any step.
+
+## Background sounds
+
+For every scene, the AI sound designer picks 1–3 background layers that match the genre and the scene's mood (e.g. wind + dark drone, then clock ticks, then a heartbeat at the climax). They're mixed under the narration and dip automatically while the narrator speaks.
+- **Free sources:** 17 built-in ambiences generated by FFmpeg (wind, rain, ocean, night crickets, fire, city, dark drone, heartbeat, clock ticks, tension pulse, temple bells, om drone, warm/tense/magic pads, space hum, playful plucks), plus any royalty-free files you put in `assets/sounds/`. Folder and file names become the AI's tags, so name them clearly, e.g. `horror/creaky-door.mp3`.
+- **Changing them:** use the **🔊** line on each scene (images, clips and review steps), **🔊 Re-pick background sounds**, or ask the Video Assistant. The **Background sounds** slider sets the overall level; 0 turns them off.
+
+## Long videos (over 30 minutes)
+
+One project makes a video of up to 30 minutes. Longer videos, up to 120 minutes, are made **in parts and joined into one video**. Choose a longer length, or paste a longer script; the New video form shows how many parts it will use.
+
+- A **🧩 main project** holds the whole video's settings: intro and ending, title card, channel and genre.
+  - With your own script, it's split at paragraph breaks into balanced parts, words unchanged.
+  - With a topic, the AI first plans an outline. Part 1 has the hook, the last part has the conclusion and like/subscribe line, and each part continues from where the previous one ended.
+- **Parts are made one after another.** Each part is a normal project with all its approvals. Part 2 starts when you approve part 1's script, and it inherits:
+  - the narrator, settings and pronunciation fixes
+  - the characters' voices, looks and reference sheets
+  - the approved style reference
+- **When the last part is approved,** the parts are joined automatically: intro once, title once, ending once, and subtitles merged and re-timed. Then the YouTube kit (chapters across the whole video), thumbnails and Instagram/Status images are made for the complete video.
+- **Afterwards,** the part projects are deleted and only the complete video is kept. Their scripts and research are in `script/part-N/` and `research/part-N/` of the main project.
+- **Deleting:** delete the whole video from the main project; a single part can't be deleted on its own.
+
+## Your own script
+
+Tick **📝 I have my own script** on the New video form and paste it. BHIM also accepts a script pasted into its prompt box (long messages are saved as a file in the chat).
+
+**What stays yours:** every word is kept as written, in order. The only change allowed is writing digits as spoken Hindi (2025 → दो हज़ार पच्चीस). The app checks how many of your words survived and shows it on the script step, e.g. "100% of your words kept".
+
+**What the AI adds:**
+- the scene breaks
+- who speaks each line: text in quotes, or after "X ने कहा", goes to that character's own cast voice; words like "उसने कहा" stay with the narrator
+- delivery, sound effects where the text describes them, room sound, and the visuals
+
+If a part can't be adapted without losing words, that part is narrated exactly as written.
+
+**Length and limits:** the length is measured from your script at the genre's speaking pace. Over 30 minutes, it's made in parts and joined into one video (see *Long videos* above), up to 120 minutes. Research is off by default, since your text isn't rewritten.
+
+**Your original:** it's kept in `script/source-script.md`. **🔁 Re-adapt** applies your feedback (e.g. "more sound effects", "give the guard's lines to a separate voice") without changing your words.
+
+## Dialogue, character voices & sound effects
+
+Scripts are written as a sequence of **beats**:
+- **Narrator lines.** The narrator tells the story.
+- **Character lines.** The narrator hands over to a character, who speaks in their own voice, and takes back on the next narrator line.
+- **Sound effects at exact moments.** Thunder as lightning strikes, a door creaking, footsteps, a sword clash…
+
+Story genres get real dialogue in key moments. Factual genres stay mostly narration and never put invented words in a real person's mouth.
+
+- **Casting.** When the voice-over is recorded, the AI picks a voice for each speaking character from the voice library. It matches gender, age (child → youngest, brightest voice; old sage → older, deeper voice), personality and genre, and keeps every character different from the narrator and each other. Change any voice in **🎙️ Voice settings → 🎭 Character voices**: **▶ Hear** plays one of that character's own lines, and **Use & re-record** re-records only the scenes where they speak. **🎲 Re-cast all with AI** starts over.
+  - The library's voices are aged about 20–65, so a child or a very old character gets the closest available voice.
+- **Delivery.** Each line can have a delivery: whispering, gasps, crying, menacing, scared, mysterious… These were tested live; only deliveries the speech model actually performs are offered. The narrator stays one calm storyteller, with gentle deliveries only. The model sometimes *says* the direction word instead of performing it, so every directed line is checked by listening and re-recorded without the direction if needed.
+- **Space.** Each scene has an acoustic space (outdoors, small room, big hall, temple, cave). Characters' lines get that room's echo; the narrator stays dry, as in film and audio drama.
+- **Sound effects** come from:
+  1. your own files in `assets/sfx/`, named by what they are, e.g. `thunder-crack.wav`
+  2. effects found earlier (`assets/sfx/_found/`)
+  3. free online libraries, with licences safe for monetised YouTube:
+     - **Freesound**, CC0 only, with a free `FREESOUND_API_KEY` in `.env`. Strongly recommended: by far the biggest and best library.
+     - **Wikimedia Commons**, public domain, CC0 or CC BY. CC BY sounds are credited automatically in the YouTube description and `production/credits.md`.
+
+  Gemini **listens** to every downloaded candidate, picks the best one and the exact seconds of the sound, which is then cut, faded and level-matched. If nothing clean is found, the effect is skipped (never a wrong sound) and marked *not found* in the editor. They're mixed on their own track above the ambience, which doesn't duck them. The **Sound effects** slider sets their level.
+- **Editing.** In the script step, and in **✏️ Edit** on any scene later, each scene is a list of rows:
+  - each row is **Narrator / a character / 🔊 Sound effect**, with a delivery, the Hindi text, or the effect's description, volume and *hold* (seconds it plays alone before the next line)
+  - rows can be moved with ↑ ↓ and removed with ✕
+  - **＋ Line** and **＋ Sound effect** add rows
+
+  Subtitles are timed per spoken line.
+
+## Cinematic title
+
+With **🎬 Show the video's title after the intro** on (in **🎙️ Voice & output settings**; on by default), the Hindi title appears over the opening of the story right after the intro. The English title sits small underneath. The title animates in, holds for about 4 seconds, and fades away while the story continues.
+
+Each genre has its own font, colours and motion:
+
+| Genre | Font | Look and motion |
+|---|---|---|
+| Devotional | Yatra One | saffron gold, slow rise |
+| Educational | Baloo 2 | clean white, blue glow |
+| History | Rozha One | antique gold serif |
+| Horror | Jaini | blood red, flickers in and out |
+| Mystery | Eczar | pale silver, teal glow |
+| Fantasy | Amita | gold calligraphy, violet glow |
+| Sci-Fi | Sarpanch | cyan neon |
+| Comedy | Kalam | bouncy handwritten pop |
+| Kids | Modak | bubbly yellow pop |
+| Motivational | Khand | bold white, orange glow |
+
+You can type different title text, and **▶ Preview title** renders a 7-second sample over your first image. The Video Assistant can turn the title on or off too. Changing it marks the review copy out of date, so re-assemble.
+
+The fonts are free Google Fonts (SIL Open Font License, fine for monetised videos) in `assets/fonts/genre/`. The Hindi is drawn with Pillow, which needs FriBiDi (`brew install fribidi`); without it the title card is skipped and logged.
+
+## Intro & ending videos
+
+The final video is **intro → generated video → ending**.
+- **Defaults:** on the *New video* page, upload a default intro and ending once. Every new video uses them automatically. They're stored in `assets/branding/`.
+- **Per video:** the **🎬 Intro & ending** card in each project lets you pick *my default*, *this video's own upload* or *none*. The ending can also be *same as the intro*. When you upload, tick **also make it my default** to save it for future videos.
+- Any size or shape is fitted to 16:9 at 1920×1080, and videos without sound get silence. The `.srt` captions and YouTube chapters are shifted by the intro's length.
+
+## Thumbnails
+
+When you approve the final video, two copies are made in `publish/`:
+- `thumbnail.jpg`, without text.
+- `thumbnail-title.jpg`, with the video's Hindi title drawn by the AI. The app reads the text back to check the spelling and retries up to 3 times. You can change the text and redraw it on the final page.
+
+Ready-to-share copies for social apps are made in `publish/social/`, each with and without the title:
+- `instagram-post.jpg`: 1080×1350 (4:5), Instagram's recommended feed size.
+- `story-status.jpg`: 1080×1920 (9:16), for WhatsApp Status, Instagram Story and Reel cover.
+
+The AI recomposes the YouTube picture for each shape (extending the scene, not cropping it) and keeps faces and text out of the top and bottom, where the apps show their buttons. Redrawing the title redraws all versions. Finished videos made before this feature get a **📱 Make Instagram & WhatsApp Status versions** button.
+
+If the AI can't spell the title correctly, the app draws it locally instead. That needs FriBiDi for correct Hindi letters: `brew install fribidi`.
+
+## Downloads
+
+Every project has a **⬇️ Downloads** card. It lists every file, grouped by folder (final video, subtitles, thumbnails, YouTube kit, research, script, voice, images, clips and so on), with single-file downloads, one ZIP per folder, or **Download everything (.zip)**. Intermediate files are only available until you approve the final video, because they're deleted after that.
+
+## Video Assistant (chat panel)
+
+The **💬 Video Assistant** panel on the right of every project changes the project from plain instructions, in Hindi or English. You can attach files to a message with 📎, by pasting, or by dragging them onto the panel.
+
+- **Changes it makes directly:** voice, pronunciation fixes, music volume, subtitles, target length, audience, language style and requirements. It can also edit script scenes (in the script stage), the visual style, characters and shot prompts.
+- **What it does with files:** an **image** can become the style reference for every image, a character's design, or a replacement for any shot's image. **Audio** becomes the background music. A **PDF or text file** is read, and its key points are added to the requirements.
+- **What needs your click:** anything that approves a step, rejects or regenerates something, assembles the video or deletes files appears as a **✓ Do it** button. The assistant can't pass an approval gate by itself.
+
+Uploads are kept in `uploads/` and deleted with the other intermediate files after final approval.
+
+**Working with BHIM.** The Video Assistant is the project's quick editor. BHIM (the studio manager on the Dashboard) runs the whole agent team. When you ask the assistant for something its own tools can't do, it hands the task to BHIM. Examples:
+- editing an image while keeping the rest of it the same
+- a custom thumbnail or logo
+- music, ambience or voice clips
+- a custom intro
+- research
+- captions, social posts or translations
+- documents, spreadsheets or calculations
+
+BHIM works in a chat linked to the project (named "🎬 project title" on the Dashboard). Its plan, progress, results and files appear in the Video Assistant panel, with an **Open BHIM chat ›** link.
+
+BHIM's agents can:
+- read the project (`video_project_info`)
+- copy its images, audio or video into the chat to edit them (`import_from_video_project`)
+- apply results back to the project (`apply_to_video_project`): for example, use an edited image for a shot, use a track as the music, or set the intro
+
+They apply results by instructing the project's Video Assistant. Approvals, redraws, re-assembly and deletions still wait for your **✓ Do it**, and the Video Assistant never hands work back to BHIM from these requests. From the Dashboard you can also ask BHIM directly, for example "make the thumbnail of my पहाड़ की रात video more dramatic".
+
+## Project folder
+
+```
+projects/how-owls-hunt-at-night/
+  project.json      ← the app's record of everything (kept)
+  PROGRESS.md       ← readable production log, checklist & approvals (deleted after final approval)
+  research/         sources.md, research-notes.md            (kept)
+  script/           script-draft-NN.md, script-approved.md   (approved version kept)
+  audio/            scene-001.wav …                           (deleted after final approval)
+  images/           char-*.png, image-test-NN.png, scene-001-part-001.png …   (deleted)
+  video/            video-test-NN.mp4, scene-001-part-001.mp4 …               (deleted)
+  production/       scene-plan.md, quality-checks.md         (kept)
+  work/             intermediate files                        (deleted)
+  publish/          <name>.mp4, <name>.hi.srt, thumbnail, youtube-metadata.md/.json  (kept)
+```
+
+## Background music
+Put an `.mp3` in `assets/music/` to use it for every video, or in a project's folder for that video only. It loops, ducks under the narration and fades out at the end. Use royalty-free music, such as tracks from the YouTube Audio Library.
+
+## Optional upgrades
+- **Free vs paid video:** `VIDEO_MODE=stills` (default) costs nothing. After you approve the images, each one gets a smooth zoom or pan synced to the narration, and the test-video and clip steps are skipped. Set `VIDEO_MODE=ai` to animate every image with `VEO_MODEL` instead; this is paid and needs billing on your Google AI Studio project.
+- **Video engine:** `VEO_MODEL` can be a Veo model (`veo-…`) or Gemini Omni Flash (`gemini-omni-1.2-flash`). Omni animates each approved image through the Interactions API and accepts clips of 3–15s, so you can add longer lengths to `VEO_DURATIONS` (e.g. `4,6,8,10`) for fewer shots per scene.
+- **Burn Hindi subtitles into the video:** your ffmpeg needs libass.
+  `brew tap homebrew-ffmpeg/ffmpeg && brew install homebrew-ffmpeg/ffmpeg/ffmpeg`
+  The app detects it automatically. Until then you get an `.srt` file, which YouTube accepts as captions.
+- **Hindi text on thumbnails:** this needs Devanagari text shaping. It turns on with the ffmpeg above, or after `brew install fribidi`.
+- **Smoother shot transitions:** set `VEO_USE_LAST_FRAME=true`.
+- **Cheaper drafts:** use a Veo "fast" model and `VEO_RESOLUTION=720p`. Switch to 1080p for the final version.
+
+## How the timing works
+Each scene's Hindi narration is recorded first and measured. For example, 19s of speech plus a 0.5s pause gives `ceil(19.5 / 8) = 3` shots of 8s each. The joined clips are then trimmed (or the last frame is held) to match the narration exactly, so the picture and the voice always stay in sync.
+
+## Notes
+- All prompts sent to the image and video models are in English, and they tell the models never to draw text, because AI models can't write Devanagari reliably. Hindi only appears in the voice, the subtitles and the thumbnail text.
+- When you upload, set YouTube's "Altered or synthetic content" option to **Yes**.
+- Fonts: Mukta (SIL Open Font License, see `fonts/OFL.txt`).

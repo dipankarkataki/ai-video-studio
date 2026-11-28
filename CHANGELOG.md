@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.2.0 — 28 Nov 2026 · Episodes and Library
+
+- **Episodes:**
+  - **Next episode** continues an earlier video: the story so far and how it ended, the same characters and voices, the same look, and the same settings.
+  - **Where to start one:** New video → Next episode, "▶ Make the next episode" on a finished video, or "＋ Next episode" on the Projects page, where a story's episodes are grouped.
+  - **Look kept:** approved videos keep a small continuity kit (style reference and character sheets) in `publish/continuity/`.
+- **Library:**
+  - **Deleting files:** delete one or many (Select all, per group), moved to a 30-day trash. Files a project still uses are protected.
+  - **Trash:** bulk Restore and Delete forever.
+  - **Your own audio:** add background sounds, music and sound effects, with playback; choose the music for every video, or none.
+- **Updates:** a banner asks you to restart when the studio's code has been updated, and the page's files are always re-checked so you never see an old screen.
+
 ## 2.1.0 — 28 Nov 2026 · New interface
 
 - **New shell:** a sidebar with every page one click away, plus:

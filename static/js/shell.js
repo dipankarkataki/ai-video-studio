@@ -63,7 +63,7 @@ function route() {
   document.body.dataset.view = view;
   if (r === "chat") return showChat(a);
   if (r === "projects") return renderProjectsPage();
-  if (r === "new") return renderNewVideo(a);
+  if (r === "new") return (OVERVIEW.projects.length ? Promise.resolve() : loadOverview()).then(() => renderNewVideo(a, b));
   if (r === "p" && a) return loadProject(a, b || "overview");
   if (r === "runs") return renderRunsPage();
   if (r === "library") return renderLibraryPage(a || "all");

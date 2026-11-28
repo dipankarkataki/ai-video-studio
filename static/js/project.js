@@ -107,7 +107,8 @@ function render() {
     <div id="seriesBar"></div>
     <div class="proj-head"><div class="grow"><h1>${esc(title)}</h1>
       <div class="chips"><span class="tag">${esc(g.label || "")}</span>${d.part_of ? `<span class="tag">Part ${d.part_of.k} of ${d.part_of.n}</span>` : ""}
-        ${d.kind === "series" ? `<span class="tag">${d.series.n} parts</span>` : ""}<span class="tag">${esc(dur)}</span><span class="tag">16:9</span>
+        ${d.kind === "series" ? `<span class="tag">${d.series.n} parts</span>` : ""}
+        ${d.episode ? `<a class="tag" href="#p/${esc(d.episode.prev)}" title="Continues this video">Episode ${d.episode.n} · «${esc(d.episode.series_title)}»</a>` : ""}<span class="tag">${esc(dur)}</span><span class="tag">16:9</span>
         <span class="tag">${esc(edited(card(d.slug)?.updated))}</span><span class="tag" id="projSpend" style="display:none"></span></div></div></div>
     ${!d.settings.channel_id && d.stage !== "done" && CHANNELS.length ? `<div class="banner">⚠ <span class="grow">No channel assigned - the script, intro, ending and voice use generic defaults.</span>
       <select id="projChannel" ${busy() ? "disabled" : ""}><option value="">Assign channel…</option>${CHANNELS.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("")}</select></div>` : ""}

@@ -10,7 +10,7 @@ from app.ai import llm
 from app.media import ffmpeg as media
 from app.studio import series
 from app.media import sfx
-from app.studio import storage
+from app.studio import episodes, storage
 from app.pipeline.jobs import _channel_brief, _log, _p, _progress
 
 
@@ -78,6 +78,8 @@ def finalize(slug: str) -> None:
     for f in (pub / "thumbnail.jpg", pub / "thumbnail-title.jpg", pub / "youtube-metadata.md"):
         if not f.exists() or f.stat().st_size == 0:
             raise RuntimeError(f"{f.name} is missing - nothing was deleted")
+
+    episodes.save_kit(slug)   # the look and characters, for a next episode (working images go next)
 
     # --- cleanup: intermediate images, clips, audio, test assets, temp files, old drafts
     deleted = []

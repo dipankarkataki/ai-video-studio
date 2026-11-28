@@ -84,6 +84,7 @@ def card(d: dict) -> dict:
         "progress": round(idx / (len(STAGE_ORDER) - 1), 2),
         "created_at": d.get("created_at"), "updated": storage.project_dir(d["slug"]).stat().st_mtime,
         "attention": attention(d),
+        "episode": {k: v for k, v in (d.get("episode") or {}).items() if k != "story"} or None,
     }
     if d.get("kind") == "series":
         parts = d["series"]["parts"]

@@ -99,7 +99,7 @@ def studio(tmp_path, monkeypatch):
     from app.studio import prefs
     monkeypatch.setattr(prefs, "FILE", tmp_path / "_settings.json")
     from app.bhim import store as bstore
-    (tmp_path / "_bhim").mkdir()
+    (tmp_path / "_bhim").mkdir(exist_ok=True)
     monkeypatch.setattr(bstore, "SESSIONS", tmp_path / "_bhim")
     return Studio()
 

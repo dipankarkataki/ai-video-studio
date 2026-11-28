@@ -46,6 +46,9 @@ function renderFinished() {
     <div class="card row" style="margin-top:16px"><div class="grow"><b>Ready to upload</b>
       <div class="meta">Title, description, tags, thumbnails and Instagram/Status images are on the Publish tab.</div></div>
       <a href="#p/${data.slug}/publish"><button class="primary">Open Publish →</button></a></div>
+    <div class="card row"><div class="grow"><b>Releasing this story in episodes?</b>
+      <div class="meta">The next episode continues from this one - same characters, voices and look, and the story picks up where this ended.</div></div>
+      <a href="#new/next/${data.slug}"><button>▶ Make the next episode</button></a></div>
     ${data.cleanup ? `<div class="meta" style="margin-top:10px">Working files were cleaned up after approval: ${esc(data.cleanup.deleted.join(", ") || "nothing")}.</div>` : ""}`;
 }
 

@@ -12,7 +12,7 @@ from app.studio import series
 from app.studio import storage
 from app.ai import voices
 from fastapi import APIRouter
-from app.studio import advisor, trash
+from app.studio import advisor, episodes, trash
 from app.api.deps import _load, _require_idle, _require_stage
 from app.api.schemas import NewProject, Settings
 
@@ -57,6 +57,16 @@ def create(body: NewProject):
         body.duration_min = float((ch or {}).get("duration_min") or 3)
         fixes.append((f"No length given → {body.duration_min:g} min", "Change it in Settings if you want another."))
     do_research = (not g["fiction"]) if body.research is None else body.research
+    episode = None
+    if body.continue_from:   # a next episode: continue the story, characters and look of an earlier video
+        try:
+            prev = storage.load(body.continue_from)
+        except FileNotFoundError:
+            raise HTTPException(400, "The episode to continue from no longer exists")
+        if not prev.get("script"):
+            raise HTTPException(400, "That video has no script yet - continue from a video that has one")
+        episode = episodes.start(prev)
+        body.notes = (body.notes.strip() + "\n\n" + episode["notes"]).strip()
     if body.duration_min > config.MAX_VIDEO_MIN:  # long video: made in parts, one after another, then joined
         base = {"topic": body.topic.strip(), "settings": {
             "language_style": body.language_style, "audience": body.audience, "notes": body.notes, "voice": body.voice,
@@ -64,6 +74,8 @@ def create(body: NewProject):
             "intro_mode": "channel" if ch and ch.get("intro") else "default",
             "outro_mode": "channel" if ch and ch.get("outro") else "default",
             "genre": body.genre, "ambience_volume": g["bed"], "channel_id": ch["id"] if ch else None}}
+        if episode:
+            base["episode"] = episode["record"]
         main_slug = series.create(base, body.duration_min, own or None, do_research)
         _record_fixes(main_slug, fixes)
         return {"slug": main_slug, "series": True}
@@ -79,8 +91,12 @@ def create(body: NewProject):
                      "genre": body.genre, "ambience_volume": g["bed"], "channel_id": ch["id"] if ch else None},
         "approvals": {},
         "job": {"state": "idle"},
+        **({"episode": episode["record"]} if episode else {}),
     })
     _record_fixes(slug, fixes)
+    if episode:
+        storage.log(slug, f"Episode {episode['record']['n']} of «{episode['record']['series_title']}» - continues from "
+                          f"projects/{body.continue_from}/ (story, characters, voices and look)")
     if own:
         (storage.project_dir(slug) / "script").mkdir(exist_ok=True)
         (storage.project_dir(slug) / "script" / "source-script.md").write_text(own, encoding="utf-8")
@@ -122,6 +138,15 @@ def get(slug: str):
     d["branding"] = branding.project_status(d)
     d["advice"] = advisor.review(d)
     return d
+
+
+@router.get("/api/projects/{slug}/continuity")
+def continuity(slug: str):
+    """What a next episode of this video would carry over (shown before you create it)."""
+    d = _load(slug)
+    if not d.get("script"):
+        raise HTTPException(409, "This video has no script yet")
+    return episodes.info(d)
 
 
 @router.get("/api/projects/{slug}/advice")

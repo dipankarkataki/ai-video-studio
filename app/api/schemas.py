@@ -19,6 +19,7 @@ class NewProject(BaseModel):
     audience: str = ""
     notes: str = ""
     voice: str = config.DEFAULT_VOICE
+    continue_from: Optional[str] = Field(None, max_length=80)  # the earlier episode this video continues
 
 
 class ScriptEdit(BaseModel):

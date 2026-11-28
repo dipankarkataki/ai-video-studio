@@ -34,7 +34,7 @@ function projectCard(p, label) {
     <div class="thumb ${p.kind === "series" ? "" : "alt"}">${p.thumb ? `<img src="${esc(p.thumb)}" loading="lazy" alt="">` : ""}
       <span class="dur">${esc(dur)}</span><span class="ov">${esc(label || projectTitle(p))}</span></div>
     <div class="body"><div class="title">${esc(projectTitle(p))}</div>
-      <div class="meta">${p.part_of ? `Part ${p.part_of.k} · ` : p.kind === "series" ? `${p.parts.length} parts · ` : ""}${esc((p.genre_label || "").replace(/^\S+\s/, ""))} · ${esc(chName(p.channel_id))}</div>
+      <div class="meta">${p.part_of ? `Part ${p.part_of.k} · ` : p.kind === "series" ? `${p.parts.length} parts · ` : p.episode ? `Episode ${p.episode.n} · ` : ""}${esc((p.genre_label || "").replace(/^\S+\s/, ""))} · ${esc(chName(p.channel_id))}</div>
       <div class="foot"><div class="progress ${cls === "wait" ? "warn" : cls === "done" ? "done" : ""}"><span style="width:${Math.round((p.progress || 0) * 100)}%"></span></div>
         <span class="state ${cls}">${esc(st)}</span></div></div></div>`;
 }
@@ -53,7 +53,12 @@ function drawProjects() {
   const sorter = { edited: (a, b) => b.updated - a.updated, created: (a, b) => (b.created_at || 0) - (a.created_at || 0),
     title: (a, b) => projectTitle(a).localeCompare(projectTitle(b)) }[f.sort];
   const mains = all.filter((p) => p.kind === "series");
-  const singles = all.filter((p) => !p.kind && !p.part_of).filter(match).sort(sorter);
+  // episodes of one story (separate videos continuing each other) are shown together
+  const seriesOf = (p) => p.episode?.series || (all.some((x) => x.episode?.series === p.slug) ? p.slug : null);
+  const epGroups = {};
+  all.filter((p) => !p.part_of && seriesOf(p)).forEach((p) => (epGroups[seriesOf(p)] ||= []).push(p));
+  Object.values(epGroups).forEach((g) => g.sort((a, b) => (a.episode?.n || 1) - (b.episode?.n || 1)));
+  const singles = all.filter((p) => !p.kind && !p.part_of && !seriesOf(p)).filter(match).sort(sorter);
   const count = (fn) => all.filter((p) => !p.part_of).filter(fn).length;
   const att = OVERVIEW.attention;
   const series = mains.map((m) => {
@@ -61,7 +66,7 @@ function drawProjects() {
     const visible = match(m) || parts.some((x) => x.card && match(x.card));
     if (!visible) return "";
     const mergeOrStart = m.attention && ["start", "merge"].includes(m.attention.kind) ? m.attention.action : null;
-    return `<div class="group-h">Series <b>${esc(projectTitle(m))}</b> · ${m.parts.length} parts
+    return `<div class="group-h">Long video <b>${esc(projectTitle(m))}</b> · ${m.parts.length} parts, joined into one video
         <a href="#p/${m.slug}" class="meta">open</a><span class="series-actions">${actBtn(mergeOrStart, "small primary")}</span></div>
       <div class="pgrid">${m.stage === "done" ? projectCard(m, "✓ Complete video") : ""}
         ${parts.map((x) => x.card ? projectCard(x.card, `भाग ${x.k}`)
@@ -86,7 +91,14 @@ function drawProjects() {
       <select id="pSort"><option value="edited">Last edited</option><option value="created" ${f.sort === "created" ? "selected" : ""}>Newest</option>
         <option value="title" ${f.sort === "title" ? "selected" : ""}>Title</option></select></div>
     ${series}
-    ${singles.length ? `<div class="group-h">${series ? "Other projects" : "Videos"}</div>${singles.map((p) => {
+    ${Object.entries(epGroups).filter(([, g]) => g.some(match)).map(([, g]) => {
+      const last = g[g.length - 1];
+      const name = g.find((x) => x.episode)?.episode.series_title || projectTitle(g[0]);
+      return `<div class="group-h">Episodes <b>${esc(name)}</b> · ${g.length} so far
+          <span class="series-actions"><a href="#new/next/${esc(last.slug)}"><button class="small primary">＋ Next episode</button></a></span></div>
+        <div class="pgrid">${g.map((p) => projectCard(p, `भाग ${p.episode?.n || 1}`)).join("")}</div>`;
+    }).join("")}
+    ${singles.length ? `<div class="group-h">${series || Object.keys(epGroups).length ? "Other projects" : "Videos"}</div>${singles.map((p) => {
       const [cls, st] = stateOf(p);
       return `<div class="prow" data-open="${esc(p.slug)}"><div class="pthumb" style="${p.thumb ? `background-image:url('${esc(p.thumb)}')` : ""}"></div>
         <div class="grow"><div class="title">${esc(projectTitle(p))}</div>

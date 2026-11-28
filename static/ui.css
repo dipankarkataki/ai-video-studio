@@ -248,7 +248,11 @@ body.as-open[data-view="studio"].in-project #assistant { display: flex; }
 
 /* new video */
 .nv-grid { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 28px; align-items: start; max-width: 1400px; }
-.templates { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 10px 0 20px; }
+.templates { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin: 10px 0 20px; }
+@media (max-width: 1300px) { .templates { grid-template-columns: repeat(3, 1fr); } }
+.ep-box { border-color: var(--accent); }
+.ep-head { display: flex; gap: 14px; align-items: flex-start; }
+.ep-head img { width: 150px; aspect-ratio: 16/9; object-fit: cover; border-radius: 8px; }
 .tpl { text-align: left; padding: 14px 16px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); }
 .tpl b { display: block; font-size: 15px; margin-bottom: 3px; }
 .tpl span { color: var(--muted); font-size: 13px; font-weight: 400; }
@@ -405,3 +409,4 @@ table.grid tr.click:hover td { background: var(--hover); }
 #updateBanner { position: fixed; top: 0; left: var(--nav); right: 0; z-index: 100; padding: 10px 32px; background: var(--warn); color: #1b1206; font-size: 14px; }
 .srow input.fcheck, .srow input[type="checkbox"] { width: 16px; flex: none; }
 .srow input[type="radio"], .check input[type="radio"] { width: 16px; flex: none; accent-color: var(--accent); }
+.attn a.t { color: var(--ink) !important; }

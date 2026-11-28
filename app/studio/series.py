@@ -20,7 +20,7 @@ from app.studio import branding
 from app.studio import genres
 from app.ai import llm
 from app.media import ffmpeg as media
-from app.studio import storage
+from app.studio import episodes, storage
 from app.core.config import MAX_VIDEO_MIN, STILLS_MODE
 
 PART_TARGET_MIN = MAX_VIDEO_MIN - 2      # leave room for pauses and effects
@@ -87,7 +87,8 @@ def create(base: dict, minutes: float, own_text: Optional[str], do_research: boo
         series["parts"] = series["parts"][:n]
     storage.create_project(slug, {"topic": topic, "kind": "series", "stage": "parts",
                                   "settings": {**base["settings"], "duration_min": round(minutes, 1)},
-                                  "series": series, "approvals": {}, "job": {"state": "idle"}})
+                                  "series": series, "approvals": {}, "job": {"state": "idle"},
+                                  **({"episode": base["episode"]} if base.get("episode") else {})})
     if own_text:
         (storage.project_dir(slug) / "script" / "source-script.md").write_text(own_text, encoding="utf-8")
     else:
@@ -191,14 +192,31 @@ def save_asset(d: dict, name: str, src: Path) -> None:
         shutil.copyfile(src, a / f"{name}{src.suffix.lower()}")
 
 
+def _episode_src(d: dict) -> Optional[dict]:
+    """The project that says which earlier episode this one continues (itself, or its long video's main)."""
+    if d.get("episode"):
+        return d
+    m = _main(d)
+    return m if m and m.get("episode") else None
+
+
 def asset(d: dict, name: str) -> Optional[Path]:
     a = _assets(d)
-    return next(iter(sorted(a.glob(f"{name}.*"))), None) if a else None
+    hit = next(iter(sorted(a.glob(f"{name}.*"))), None) if a else None
+    if not hit and _episode_src(d):          # a new episode: the previous episode's look and characters
+        hit = episodes.asset(_episode_src(d), name)
+    return hit
 
 
 def known_voices(d: dict) -> dict:
+    voices = {}
+    src = _episode_src(d)
+    prev = episodes.previous(src) if src else None
+    if prev:
+        voices.update({c["id"]: c["voice"] for c in (prev.get("script") or {}).get("characters", []) if c.get("voice")})
     m = _main(d)
-    return dict((m or {}).get("series", {}).get("voices", {}))
+    voices.update((m or {}).get("series", {}).get("voices", {}))
+    return voices
 
 
 def remember_voices(d: dict, voices: dict) -> None:
@@ -209,15 +227,16 @@ def remember_voices(d: dict, voices: dict) -> None:
 def inherit_script(d: dict, script: dict) -> dict:
     """After a later part's script is written: same visual style; known characters keep their look and voice."""
     m = _main(d)
-    if not m or d["part_of"]["k"] == 1:
-        return script
     prev = None
-    for p in reversed(m["series"]["parts"][:d["part_of"]["k"] - 1]):
-        try:
-            prev = storage.load(p["slug"])["script"]
-            break
-        except (FileNotFoundError, KeyError, TypeError):
-            continue
+    if m and d["part_of"]["k"] > 1:          # a later part of a long video: the part before it
+        for p in reversed(m["series"]["parts"][:d["part_of"]["k"] - 1]):
+            try:
+                prev = storage.load(p["slug"])["script"]
+                break
+            except (FileNotFoundError, KeyError, TypeError):
+                continue
+    if not prev and _episode_src(d):         # a new episode (or its first part): the previous episode
+        prev = (episodes.previous(_episode_src(d)) or {}).get("script")
     if not prev:
         return script
     script["style_bible"] = prev.get("style_bible", script.get("style_bible"))

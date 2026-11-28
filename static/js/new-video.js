@@ -4,18 +4,21 @@
 function showNew() { location.hash = "#new"; }
 
 const TEMPLATES = [
-  { id: "long", title: "Long story", sub: "30–120 min · made in parts", minutes: 45 },
+  { id: "episode", title: "Next episode", sub: "Continue a story · same characters & look" },
+  { id: "long", title: "Long story", sub: "30–120 min · one video, made in parts", minutes: 45 },
   { id: "short", title: "Short story", sub: "1–3 min · 16:9", minutes: 3 },
   { id: "explainer", title: "Explainer", sub: "5–10 min · facts checked", minutes: 8, genre: "educational", research: true },
   { id: "script", title: "From my script", sub: "Your words, used as written", own: true },
 ];
 const LENGTHS = [1, 3, 10, 45];
 
-function renderNewVideo(tplId) {
+function renderNewVideo(tplId, fromSlug) {
   current = null;
   data = null;
   setTop([["Projects", "#projects"], ["New video"]], `<span class="meta">Nothing is generated past each step until you approve it</span>`);
-  const st = { tpl: TEMPLATES.find((t) => t.id === tplId) ? tplId : "short", minutes: 3, own: "", ideas: [] };
+  if (tplId === "next") tplId = "episode";
+  const st = { tpl: TEMPLATES.find((t) => t.id === tplId) ? tplId : "short", minutes: 3, own: "", ideas: [], prev: null };
+  const candidates = (OVERVIEW.projects || []).filter((p) => !p.part_of && p.stage !== "research" && (p.title_hi || p.stage !== "script"));
   const genreOpts = SYS.genres.map((g) => `<option value="${g.id}">${esc(g.label)}</option>`).join("");
   $("#main").innerHTML = `
     <div class="nv-grid"><div>
@@ -23,8 +26,15 @@ function renderNewVideo(tplId) {
       <div class="meta">Start from a template</div>
       <div class="templates">${TEMPLATES.map((t) => `<button class="tpl" data-tpl="${t.id}"><b>${t.title}</b><span>${t.sub}</span></button>`).join("")}</div>
 
+      <div class="card ep-box" id="epBox" hidden>
+        <div class="row"><div class="grow"><label style="margin-top:0" for="epFrom">Continue from</label>
+          <select id="epFrom"><option value="">Choose the previous episode…</option>${candidates.map((p) => `<option value="${esc(p.slug)}">${esc(projectTitle(p))}${
+            p.episode ? ` · episode ${p.episode.n}` : ""}${p.stage === "done" ? "" : " · in progress"}</option>`).join("")}</select></div></div>
+        <div id="epInfo" class="meta" style="margin-top:10px">${candidates.length ? "Pick the video this one continues. Its story, characters, voices and look carry over."
+          : "No earlier videos yet - make episode 1 first, then come back for episode 2."}</div></div>
+
       <div class="card">
-        <label for="nTopic" style="margin-top:0">Topic or idea</label>
+        <label for="nTopic" style="margin-top:0" id="topicLabel">Topic or idea</label>
         <textarea id="nTopic" class="hi" rows="3" placeholder="e.g. ब्लैक होल कैसे बनते हैं / A haunted railway station in 1956"></textarea>
         <div class="row" style="margin-top:10px">
           <label class="attach-btn"><input type="file" id="nFile" accept=".txt,.md,.docx,.pdf" hidden><span class="tag" style="cursor:pointer;padding:6px 12px">📎 Attach script</span></label>
@@ -75,6 +85,7 @@ function renderNewVideo(tplId) {
     $("#nWords").textContent = st.own ? `measured from your script: ≈ ${m.toFixed(1)} min` : `≈ ${Math.round(m * g.wpm)} Hindi words`;
     const shots = Math.ceil((m * 60) / 8);
     $("#nextSteps").innerHTML = [
+      st.tpl === "episode" && st.prev ? `Continues episode ${st.prev.next_n - 1}: story so far, characters, voices &amp; look` : null,
       research ? "Research &amp; fact-check → <span class=approve>your approval</span>" : null,
       `Hindi script → <span class="approve">your approval</span>`,
       `Narration in ${esc(voiceName($("#nVoice").value))}'s voice → <span class="approve">your approval</span>`,
@@ -89,7 +100,8 @@ function renderNewVideo(tplId) {
     $("#estApprovals").textContent = `${(research ? 6 : 5) * parts}${parts > 1 ? ` (${parts} parts)` : ""}`;
     const running = OVERVIEW.runs?.running || 0;
     $("#estQueue").textContent = running ? `${running} running - starts alongside` : "starts now";
-    $("#createBtn").textContent = st.own ? "Create from my script" : research ? "Research & write script" : "Write script";
+    $("#createBtn").textContent = st.tpl === "episode" ? (st.prev ? `Create episode ${st.prev.next_n}` : "Choose the previous episode")
+      : st.own ? "Create from my script" : research ? "Research & write script" : "Write script";
   };
   const setOwn = (text, name) => {
     st.own = (text || "").trim();
@@ -109,8 +121,41 @@ function renderNewVideo(tplId) {
     if (t.genre) { $("#nGenre").value = t.genre; genreChanged(); }
     if (t.research != null) $("#nResearch").checked = t.research;
     if (t.own) { $("#ownBox").dataset.paste = "1"; $("#ownBox").hidden = false; $("#nScript").focus(); }
+    const ep = id === "episode";
+    $("#epBox").hidden = !ep;
+    $("#topicLabel").textContent = ep ? (st.prev ? `What happens in episode ${st.prev.next_n}` : "What happens in this episode") : "Topic or idea";
+    if (ep) { $("#nResearch").checked = false; if (!st.prev) $("#epFrom").focus(); }
     update();
   };
+  const pickPrev = async (slug) => {
+    st.prev = null;
+    if (!slug) { $("#epInfo").textContent = "Pick the video this one continues."; return update(); }
+    $("#epInfo").textContent = "Loading…";
+    try { st.prev = await api("GET", `/api/projects/${encodeURIComponent(slug)}/continuity`); }
+    catch (e) { $("#epInfo").textContent = e.message; return update(); }
+    const p = st.prev;
+    // the new episode starts with the same settings as the previous one (all still changeable below)
+    if (p.genre && SYS.genres.some((g) => g.id === p.genre)) { $("#nGenre").value = p.genre; genreChanged(); }
+    if (p.channel_id && CHANNELS.some((c) => c.id === p.channel_id)) chSel.value = p.channel_id;
+    if (p.language_style) $("#nStyle").value = p.language_style;
+    if (p.voice) $("#nVoice").innerHTML = voiceOptions(p.voice, p.genre);
+    if (p.audience) $("#nAud").value = p.audience;
+    if (p.duration_min) { st.minutes = p.duration_min; $("#nDur").value = LENGTHS.includes(p.duration_min) ? "" : p.duration_min; }
+    $("#nResearch").checked = false;
+    $("#topicLabel").textContent = `What happens in episode ${p.next_n}`;
+    $("#nTopic").placeholder = `e.g. what happens next in «${p.series_title}»`;
+    const chip = (t) => `<span class="tag">${t}</span>`;
+    $("#epInfo").innerHTML = `<div class="ep-head">${p.thumb ? `<img src="${esc(p.thumb)}" alt="">` : ""}
+        <div class="grow"><b class="hi" style="font-size:16px;color:var(--ink)">Episode ${p.next_n} of «${esc(p.series_title)}»</b>
+          <div>continues <span class="hi">${esc(p.title)}</span>${p.stage !== "done" ? " (still in progress)" : ""}</div>
+          <div style="margin-top:6px">${chip("✓ Story so far")}${p.characters.length ? chip("✓ Characters: " + esc(p.characters.map((c) => c.name).join(", "))) : ""}
+            ${chip("✓ Narrator " + esc(voiceName(p.voice)))}${chip(p.has_look ? "✓ Same look" : "Look from the description")}${chip(esc((SYS.genres.find((g) => g.id === p.genre) || {}).label || ""))}</div></div></div>
+      <details style="margin-top:8px"><summary>Story so far &amp; how it ended</summary>
+        <div class="hi" style="white-space:pre-wrap;margin-top:6px;color:var(--ink)">${esc(p.story)}</div>
+        <div style="margin-top:6px"><b>Ended with:</b> <span class="hi">${esc(p.ending)}</span></div></details>`;
+    update();
+  };
+  $("#epFrom").onchange = (e) => pickPrev(e.target.value);
   const genreChanged = () => {
     const g = genre();
     $("#nVoice").innerHTML = voiceOptions(g.voice, g.id);
@@ -183,7 +228,8 @@ function renderNewVideo(tplId) {
     const script = st.own;
     let topic = $("#nTopic").value.trim();
     if (script && topic.length < 3) topic = script.split("\n")[0].slice(0, 80);
-    if (topic.length < 3) return toast("Describe the topic or idea first");
+    if (st.tpl === "episode" && !st.prev) return toast("Choose the episode this one continues");
+    if (topic.length < 3) return toast(st.tpl === "episode" ? "Describe what happens in this episode" : "Describe the topic or idea first");
     const dur = minutes();
     if (!script && !(dur >= 0.5)) return toast("Choose a length");
     const b = $("#createBtn");
@@ -193,6 +239,7 @@ function renderNewVideo(tplId) {
         topic, duration_min: script ? null : dur, script_text: script || null, language_style: $("#nStyle").value,
         genre: $("#nGenre").value, research: $("#nResearch").checked, channel_id: chSel.value || null,
         audience: $("#nAud").value, notes: $("#nNotes").value, voice: $("#nVoice").value,
+        continue_from: st.tpl === "episode" && st.prev ? st.prev.slug : null,
       });
       await loadOverview();
       openProject(r.slug);
@@ -203,6 +250,7 @@ function renderNewVideo(tplId) {
   genreChanged();
   applyChannel();
   pickTpl(st.tpl);
+  if (fromSlug) { $("#epFrom").value = fromSlug; pickPrev(fromSlug); }
 }
 
 // ------------------------------------------------------------------ voice picker (grouped by genre → gender)

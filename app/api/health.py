@@ -6,6 +6,7 @@ from fastapi import APIRouter
 
 from app.bhim import sandbox
 from app.core import config
+from app.studio import backup
 
 router = APIRouter()
 
@@ -36,4 +37,10 @@ def checks() -> list:
 @router.get("/api/health")
 def health():
     c = checks()
-    return {"ok": all(x["ok"] for x in c if not x.get("optional")), "checks": c}
+    return {"ok": all(x["ok"] for x in c if not x.get("optional")), "checks": c,
+            "backups": backup.items()[:5], "backup_dir": str(config.BACKUP_DIR)}
+
+
+@router.post("/api/backups")
+def backup_now():
+    return backup.make()

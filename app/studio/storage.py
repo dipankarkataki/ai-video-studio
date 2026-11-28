@@ -63,8 +63,17 @@ def load(slug: str) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+LOG_KEEP = 300  # recent log entries kept in project.json; older ones move to log-archive.jsonl
+
+
 def save(slug: str, data: dict) -> None:
     path = project_dir(slug) / "project.json"
+    log = data.get("log") or []
+    if len(log) > LOG_KEEP:  # keep project.json small and fast: archive the oldest entries
+        with (project_dir(slug) / "log-archive.jsonl").open("a", encoding="utf-8") as f:
+            for e in log[:-LOG_KEEP]:
+                f.write(json.dumps(e, ensure_ascii=False) + "\n")
+        data["log"] = log[-LOG_KEEP:]
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(path)

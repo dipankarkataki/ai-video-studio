@@ -56,6 +56,7 @@ VEO_CONCURRENCY = int(_env("VEO_CONCURRENCY", "2"))
 VEO_USE_LAST_FRAME = _env("VEO_USE_LAST_FRAME", "false").lower() == "true"
 VEO_PRICE_PER_SECOND = float(_env("VEO_PRICE_PER_SECOND", "0.40"))
 IMAGE_CONCURRENCY = int(_env("IMAGE_CONCURRENCY", "3"))
+GEMINI_MAX_PARALLEL = int(_env("GEMINI_MAX_PARALLEL", "8"))  # Gemini calls at once across the whole app
 
 # ---- spend tracking (estimates; your Google bill is the truth). US$ per 1M tokens: (input, output) ----
 PRICES = {
@@ -64,6 +65,10 @@ PRICES = {
     "voice": (float(_env("PRICE_TTS_INPUT", "0.50")), float(_env("PRICE_TTS_OUTPUT", "10.00"))),
     "video": (0.0, 0.0),  # charged per second: VEO_PRICE_PER_SECOND
 }
+# daily backups of scripts, research, project records, channels, spend and chats (no media, no .env)
+BACKUP_DIR = _env("BACKUP_DIR", "") or str(ROOT / "backups")
+BACKUP_KEEP = int(_env("BACKUP_KEEP", "14"))  # 0 = no automatic backups
+
 # after each script draft, one light AI call checks it (facts, safety, hook, pronunciation) - suggestions only
 AUTO_SCRIPT_REVIEW = _env("AUTO_SCRIPT_REVIEW", "true").lower() == "true"
 # soft monthly budget in US$ (0 = none). Going over shows a warning; it never stops your work.

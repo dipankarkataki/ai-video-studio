@@ -1,7 +1,9 @@
 """Gemini: Hindi TTS, scene images, Veo image-to-video clips."""
 import base64
 import io
+import random
 import re
+import threading
 import time
 import wave
 from pathlib import Path
@@ -14,7 +16,7 @@ from PIL import Image
 from app.core.errors import GenerationBlocked, QuotaExhausted  # noqa: F401 (GenerationBlocked re-exported)
 
 from app.core import costs
-from app.core.config import (GEMINI_API_KEY, GEMINI_IMAGE_MODEL, GEMINI_TTS_MODEL, HEIGHT, VEO_MODEL,
+from app.core.config import (GEMINI_API_KEY, GEMINI_IMAGE_MODEL, GEMINI_MAX_PARALLEL, GEMINI_TTS_MODEL, HEIGHT, VEO_MODEL,
                              VEO_PRICE_PER_SECOND, VEO_RESOLUTION, WIDTH)
 
 NO_TEXT = "Absolutely no text, letters, words, captions, subtitles, signs, watermarks or logos anywhere in the image."
@@ -58,11 +60,17 @@ def client() -> genai.Client:
     return _client
 
 
+_slots = threading.BoundedSemaphore(GEMINI_MAX_PARALLEL)  # across ALL projects and BHIM
+
+
 def _retry(fn, attempts: int = 4, base_delay: float = 8.0):
-    """Retry transient API errors (rate limits, 5xx). Safety blocks are not retried here."""
+    """Retry transient API errors (rate limits, 5xx) with backoff and jitter. Safety blocks are not retried.
+    At most GEMINI_MAX_PARALLEL calls run at once in the whole app, so several projects working together don't
+    trip Google's rate limits (which would pause them all)."""
     for i in range(attempts):
         try:
-            return fn()
+            with _slots:
+                return fn()
         except GenerationBlocked:
             raise
         except Exception as e:  # noqa: BLE001
@@ -75,7 +83,7 @@ def _retry(fn, attempts: int = 4, base_delay: float = 8.0):
                 if any(k in msg for k in ("429", "RESOURCE_EXHAUSTED", "quota")):
                     raise QuotaExhausted("Gemini", msg)
                 raise
-            time.sleep(base_delay * (2 ** i))
+            time.sleep(base_delay * (2 ** i) * random.uniform(0.8, 1.2))
 
 
 # ---------------------------------------------------------------- TTS

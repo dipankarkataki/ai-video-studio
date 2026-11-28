@@ -85,3 +85,27 @@ def test_factual_video_without_research_is_flagged(studio):
     slug = new(genre="history", research=False)
     studio.wait(slug)
     assert "research" in {t["key"] for t in projects.get(slug)["advice"]}
+
+
+# ---------------------------------------------------------------- backups and the log
+
+def test_backup_has_the_records_but_no_media_or_keys(studio):
+    import zipfile
+    from app.studio import backup
+    slug = new()
+    studio.to_review(slug)
+    b = backup.make()
+    names = zipfile.ZipFile(backup._dir() / b["name"]).namelist()
+    assert f"projects/{slug}/project.json" in names
+    assert any(n.startswith(f"projects/{slug}/script/") for n in names)
+    assert not any(n.endswith((".wav", ".png", ".mp4", ".env")) for n in names)
+
+
+def test_project_log_stays_small(studio):
+    slug = new()
+    studio.wait(slug)
+    for i in range(storage.LOG_KEEP + 20):
+        storage.log(slug, f"event {i}")
+    d = storage.load(slug)
+    assert len(d["log"]) == storage.LOG_KEEP
+    assert (storage.project_dir(slug) / "log-archive.jsonl").read_text().count("\n") >= 20

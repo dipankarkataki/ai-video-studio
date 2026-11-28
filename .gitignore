@@ -13,3 +13,4 @@ assets/sfx/_found/
 logs/
 .pytest_cache/
 .ruff_cache/
+backups/

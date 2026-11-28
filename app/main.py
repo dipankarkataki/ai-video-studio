@@ -51,8 +51,9 @@ async def lifespan(_app: FastAPI):
     from app.bhim import orchestrator
     orchestrator.recover_on_startup()
     recover_interrupted_jobs()
-    from app.studio import trash
+    from app.studio import backup, trash
     trash.purge_expired()
+    backup.start_daily()
     logs.get("app").info("AI Video Studio started")
     yield
     instance.release()

@@ -72,7 +72,18 @@ async function renderHealthPage() {
     <div class="card ${h.ok ? "" : "warn"}"><b>${h.ok ? "✅ Everything the studio needs is in place." : "⚠️ Something needs attention."}</b></div>
     ${h.checks.map((c) => `<div class="card row"><span>${c.ok ? "✅" : c.optional ? "➖" : "⚠️"}</span>
       <div class="grow"><b>${esc(c.name)}</b>${c.value ? ` <span class="meta">${esc(c.value)}</span>` : ""}
-        ${!c.ok && c.fix ? `<div class="meta">${esc(c.fix)}</div>` : ""}</div></div>`).join("")}`;
+        ${!c.ok && c.fix ? `<div class="meta">${esc(c.fix)}</div>` : ""}</div></div>`).join("")}
+    <h2>💾 Backups</h2>
+    <div class="card"><div class="meta">Every day the studio saves your scripts, research, project records, channels, spend
+      history and BHIM chats (not images, audio or video, and never your API keys) to <code>${esc(h.backup_dir)}</code>.
+      Set <code>BACKUP_DIR</code> in .env to another drive or a synced folder.</div>
+      ${h.backups.length ? h.backups.map((b) => `<div class="row meta"><span class="grow">${esc(b.name)}</span><span>${b.size_mb} MB</span></div>`).join("")
+        : `<div class="meta" style="margin-top:6px">No backup yet.</div>`}
+      <button class="small" id="backupNow" style="margin-top:8px">Back up now</button></div>`;
+  $("#backupNow").onclick = async () => {
+    try { const r = await api("POST", "/api/backups"); toast(`Backed up ${r.files} files (${r.size_mb} MB)`); renderHealthPage(); }
+    catch (e) { toast("⚠️ " + e.message); }
+  };
 }
 
 window.renderSpendPage = renderSpendPage;

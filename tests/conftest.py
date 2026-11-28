@@ -95,6 +95,7 @@ def studio(tmp_path, monkeypatch):
         {"scene_id": 1, "severity": "warn", "category": "pronunciation", "problem": "'NASA' may be misread",
          "suggestion": "Write नासा"}]})
     monkeypatch.setattr(costs, "DIR", tmp_path / "_costs")
+    monkeypatch.setattr(config, "BACKUP_DIR", str(tmp_path / "_backups"))
     return Studio()
 
 

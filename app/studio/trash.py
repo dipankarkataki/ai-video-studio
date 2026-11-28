@@ -91,5 +91,75 @@ def purge_expired() -> int:
         if it["deleted_at"] < cutoff:
             purge(it["id"])
             n += 1
+    for it in file_items():
+        if it["at"] < cutoff:
+            purge_file(it["id"])
+            n += 1
     return n
 
+
+
+# ---------------------------------------------------------------- single files (from the Library)
+
+def _files_dir() -> Path:
+    d = _dir() / "_files"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def move_file(src: Path, origin: dict) -> str:
+    """Move one file to the trash. `origin` = {"type": "project"|"chat", "id": ..., "path": ...} for restoring."""
+    import secrets
+    tid = f"{int(time.time() * 1000)}-{secrets.token_hex(3)}"
+    dst = _files_dir() / tid / src.name
+    dst.parent.mkdir(parents=True)
+    size = src.stat().st_size
+    shutil.move(str(src), str(dst))
+    (dst.parent / ".trashed.json").write_text(json.dumps({"origin": origin, "name": src.name, "size": size,
+                                                         "at": time.time()}, ensure_ascii=False))
+    return tid
+
+
+def file_items() -> List[dict]:
+    out = []
+    for p in sorted(_files_dir().iterdir(), reverse=True):
+        meta = p / ".trashed.json"
+        if meta.exists():
+            m = json.loads(meta.read_text())
+            out.append({"id": p.name, **m, "purge_at": m["at"] + TRASH_DAYS * 86400})
+    return out
+
+
+def _file_item(tid: str) -> Path:
+    p = _files_dir() / tid
+    if "/" in tid or tid.startswith(".") or not (p / ".trashed.json").exists():
+        raise FileNotFoundError(tid)
+    return p
+
+
+def restore_file(tid: str) -> dict:
+    """Put a file back where it was (a new name if that place is taken). Returns its origin."""
+    p = _file_item(tid)
+    m = json.loads((p / ".trashed.json").read_text())
+    o = m["origin"]
+    if o["type"] == "project":
+        base = storage.project_dir(o["id"])
+    else:
+        from app.bhim import store as bstore
+        base = bstore.fdir(o["id"])
+    if not base.exists():
+        raise FileNotFoundError("Its project or chat no longer exists - restore that first")
+    dst = base / o["path"]
+    if dst.exists():
+        dst = dst.with_name(f"{dst.stem}-restored{dst.suffix}")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(p / m["name"]), str(dst))
+    shutil.rmtree(p)
+    if o["type"] == "chat":
+        from app.bhim import store as bstore
+        bstore.register_file(o["id"], dst, "user", "restored from the trash")
+    return {**o, "path": dst.relative_to(base).as_posix()}
+
+
+def purge_file(tid: str) -> None:
+    shutil.rmtree(_file_item(tid))

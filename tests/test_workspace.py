@@ -69,3 +69,25 @@ def test_series_attention_offers_start_and_merge(studio, client, monkeypatch):
     o = client.get("/api/overview").json()
     a = next(x for x in o["attention"] if x["slug"] == main)
     assert a["kind"] == "start" and a["action"]["url"].endswith("/parts/2/start")
+
+
+def test_library_delete_is_safe_and_restorable(studio, client):
+    slug = projects.create(NewProject(topic="owls", duration_min=0.5, research=False))["slug"]
+    studio.to_review(slug)
+    studio.finish(slug)
+    pdir = storage.project_dir(slug)
+    video = storage.load(slug)["final"]["video"].split("?")[0]
+    r = client.post("/api/library/delete", json={"items": [
+        {"type": "project", "id": slug, "path": "publish/youtube-metadata.md"},   # not used by the project → deleted
+        {"type": "project", "id": slug, "path": video},                          # the final video → refused
+        {"type": "project", "id": slug, "path": "project.json"},                 # the record → refused
+        {"type": "project", "id": slug, "path": "../../etc/passwd"},             # outside → refused
+    ]}).json()
+    assert [d["path"] for d in r["deleted"]] == ["publish/youtube-metadata.md"]
+    assert {x["path"] for x in r["refused"]} == {video, "project.json", "../../etc/passwd"}
+    assert not (pdir / "publish/youtube-metadata.md").exists() and (pdir / video).exists()
+    items = client.get("/api/library/trash").json()["items"]
+    assert len(items) == 1
+    assert client.post(f"/api/library/trash/{items[0]['id']}/restore").status_code == 200
+    assert (pdir / "publish/youtube-metadata.md").exists()
+    assert client.get("/api/library/trash").json()["items"] == []

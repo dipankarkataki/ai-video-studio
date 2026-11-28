@@ -149,7 +149,11 @@ async function renderLibraryPage(tab = "all") {
   $("#main").innerHTML = `<nav class="tabs" style="margin-top:-28px">${tabs.map(([k, l]) => `<a href="#library/${k}" class="${tab === k ? "on" : ""}">${l}</a>`).join("")}</nav>
     <div id="libBody"><div class="meta">Loading…</div></div>`;
   const body = $("#libBody");
-  if (tab === "trash") { body.innerHTML = `<div id="trashPage"></div>`; return renderTrashPage(); }
+  if (tab === "trash") {
+    body.innerHTML = `<h2 style="margin-top:0">Deleted videos</h2><div id="trashPage"></div><h2>Deleted files</h2><div id="fileTrash"><div class="meta">Loading…</div></div>`;
+    renderTrashPage();
+    return renderFileTrash();
+  }
   if (tab === "brand") {
     body.innerHTML = `<h2 style="margin-top:0">Default intro &amp; ending</h2><div class="meta">Used for every video unless its channel or the project has its own.</div>
       <div class="card" id="defaultBumpers"><div class="meta">Loading…</div></div>
@@ -185,6 +189,7 @@ async function renderLibraryPage(tab = "all") {
 }
 
 let LFILTER = { q: "", kind: "", sel: null };
+let LCHECK = new Set();   // urls of ticked files
 
 function drawLibrary() {
   const f = LFILTER;
@@ -197,14 +202,19 @@ function drawLibrary() {
       ${shown.length > 12 ? `<details><summary class="meta" style="padding:10px 20px">Show ${shown.length - 12} more</summary>${shown.slice(12).map(fileRow).join("")}</details>` : ""}</div>`;
   };
   const fileRow = (x) => `<div class="frow2 ${f.sel === x.url ? "on" : ""}" data-file="${esc(x.url)}">
-    <span>${KIND_ICON[x.kind] || "📦"}</span><span class="fi" style="${x.kind === "image" ? `background-image:url('${esc(x.url)}')` : ""}">${x.kind === "image" ? "" : ""}</span>
+    <input type="checkbox" class="fcheck" data-check="${esc(x.url)}" ${LCHECK.has(x.url) ? "checked" : ""} title="Select"><span class="fi" style="${x.kind === "image" ? `background-image:url('${esc(x.url)}')` : ""}">${x.kind === "image" ? "" : KIND_ICON[x.kind] || "📦"}</span>
     <span class="nm" title="${esc(x.path)}">${esc(x.name)}</span><span class="meta">${esc(x.kind || "")}</span><span class="meta">${fmtMB(x.size || 0)}</span>
     <a href="${esc(x.url)}" download title="Download">↓</a></div>`;
+  LIB.projects.forEach((p) => p.files.forEach((x) => Object.assign(x, { ref: { type: "project", id: p.slug, path: x.path } })));
+  LIB.chats.forEach((c) => c.files.forEach((x) => Object.assign(x, { ref: { type: "chat", id: c.id, path: x.path } })));
   const all = [...LIB.projects.flatMap((p) => p.files), ...LIB.chats.flatMap((c) => c.files)];
+  [...LCHECK].forEach((u) => { if (!all.some((x) => x.url === u)) LCHECK.delete(u); });
   const selFile = all.find((x) => x.url === f.sel);
   $("#libBody").innerHTML = `<div class="lib-grid"><div>
     <div class="toolbar" style="margin-top:0"><input class="search" id="lSearch" placeholder="Search files" value="${esc(f.q)}">
-      <select id="lKind"><option value="">All types</option>${["video", "image", "audio", "text", "document"].map((k) => `<option ${f.kind === k ? "selected" : ""}>${k}</option>`).join("")}</select></div>
+      <select id="lKind"><option value="">All types</option>${["video", "image", "audio", "text", "document"].map((k) => `<option ${f.kind === k ? "selected" : ""}>${k}</option>`).join("")}</select>
+      <span class="grow"></span>${LCHECK.size ? `<span class="meta">${LCHECK.size} selected</span><button class="small ghost" id="lClear">Clear</button>
+        <button class="small danger" id="lDelete">Delete</button>` : `<span class="meta">Tick files to delete several at once</span>`}</div>
     ${LIB.projects.map((p) => group(p.title, `${p.part_of ? `part ${p.part_of.k} · ` : ""}${p.files.length} files · ${fmtMB(p.size)}`, p.files,
       `<a href="#p/${esc(p.slug)}"><button class="small ghost">Open project</button></a><a href="/api/projects/${esc(p.slug)}/download.zip"><button class="small">Download ZIP</button></a>`)).join("")}
     ${LIB.chats.map((c) => group(c.title, `BHIM chat · ${c.files.length} files · ${fmtMB(c.size)}`, c.files,
@@ -216,9 +226,30 @@ function drawLibrary() {
       <b style="word-break:break-all">${esc(selFile.name)}</b><div class="meta">${esc(selFile.kind || "")} · ${fmtMB(selFile.size || 0)}</div>
       <dl class="kv" style="margin-top:12px"><dt>Path</dt><dd style="word-break:break-all;font-size:12.5px">${esc(selFile.path)}</dd>${selFile.by ? `<dt>Made by</dt><dd>${esc(selFile.by)}</dd>` : ""}</dl>
       <div class="row" style="margin-top:14px"><a href="${esc(selFile.url)}" download><button class="small">Download</button></a>
-        <a href="${esc(selFile.url)}" target="_blank"><button class="small ghost">Open ↗</button></a></div>`
+        <a href="${esc(selFile.url)}" target="_blank"><button class="small ghost">Open ↗</button></a><span class="grow"></span>
+        <button class="small danger" id="lDelOne">Delete</button></div>
+      <div class="meta" style="margin-top:8px">Deleted files go to the trash for 30 days.</div>`
       : `<div class="meta">Select a file to preview it.</div>`}</aside></div>`;
-  $$("[data-file]").forEach((r) => (r.onclick = (e) => { if (e.target.tagName !== "A") { LFILTER.sel = r.dataset.file; drawLibrary(); } }));
+  $$("[data-file]").forEach((r) => (r.onclick = (e) => { if (e.target.tagName !== "A" && e.target.tagName !== "INPUT") { LFILTER.sel = r.dataset.file; drawLibrary(); } }));
+  $$("[data-check]").forEach((c) => (c.onchange = () => { c.checked ? LCHECK.add(c.dataset.check) : LCHECK.delete(c.dataset.check); drawLibrary(); }));
+  const delFiles = async (files) => {
+    if (!files.length || !confirm(`Move ${files.length === 1 ? `"${files[0].name}"` : `${files.length} files`} to the trash?\n\nYou can restore ${files.length === 1 ? "it" : "them"} from Library → Trash for 30 days.`)) return;
+    try {
+      const r = await api("POST", "/api/library/delete", { items: files.map((x) => x.ref) });
+      r.deleted.forEach((d) => files.filter((x) => x.ref.path === d.path).forEach((x) => LCHECK.delete(x.url)));
+      if (r.deleted.length) toast(`${r.deleted.length} file${r.deleted.length > 1 ? "s" : ""} moved to the trash`);
+      if (r.refused.length) alert("Not deleted:\n\n" + r.refused.map((x) => `• ${x.path} - ${x.reason}`).join("\n"));
+      if (files.some((x) => x.url === LFILTER.sel) && r.deleted.length) LFILTER.sel = null;
+      LIB = await api("GET", "/api/library");
+      drawLibrary();
+    } catch (e) { toast("⚠️ " + e.message); }
+  };
+  const del = $("#lDelete");
+  if (del) del.onclick = () => delFiles(all.filter((x) => LCHECK.has(x.url)));
+  const one = $("#lDelOne");
+  if (one) one.onclick = () => delFiles([selFile]);
+  const clr = $("#lClear");
+  if (clr) clr.onclick = () => { LCHECK.clear(); drawLibrary(); };
   $("#lSearch").oninput = (e) => { LFILTER.q = e.target.value; const pos = e.target.selectionStart; drawLibrary(); const s = $("#lSearch"); s.focus(); s.setSelectionRange(pos, pos); };
   $("#lKind").onchange = (e) => { LFILTER.kind = e.target.value; drawLibrary(); };
 }
@@ -310,4 +341,26 @@ async function renderAgentsAndTools() {
   };
   draw();
   $("#toolsPage").innerHTML = "";
+}
+
+
+async function renderFileTrash() {
+  const el = $("#fileTrash");
+  if (!el) return;
+  const t = await api("GET", "/api/library/trash");
+  const day = (x) => new Date(x * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  el.innerHTML = t.items.length ? `<div class="card flush"><table class="grid">${t.items.map((x) => `<tr>
+      <td><b>${esc(x.name)}</b><div class="meta">from ${x.origin.type === "chat" ? "a BHIM chat" : "project " + esc(x.origin.id)} · ${esc(x.origin.path)}</div></td>
+      <td class="meta">${fmtMB(x.size || 0)}</td><td class="meta">deleted ${day(x.at)} · removed for good ${day(x.purge_at)}</td>
+      <td style="text-align:right;white-space:nowrap"><button class="small primary" data-frestore="${esc(x.id)}">↩ Restore</button>
+        <button class="small danger" data-fpurge="${esc(x.id)}">Delete forever</button></td></tr>`).join("")}</table></div>`
+    : `<div class="empty">No deleted files.</div>`;
+  $$("[data-frestore]").forEach((b) => (b.onclick = async () => {
+    try { const r = await api("POST", `/api/library/trash/${b.dataset.frestore}/restore`); toast(`Restored to ${r.path}`); renderFileTrash(); }
+    catch (e) { toast("⚠️ " + e.message); }
+  }));
+  $$("[data-fpurge]").forEach((b) => (b.onclick = async () => {
+    if (!confirm("Delete this file forever? This can't be undone.")) return;
+    try { await api("DELETE", `/api/library/trash/${b.dataset.fpurge}`); renderFileTrash(); } catch (e) { toast("⚠️ " + e.message); }
+  }));
 }

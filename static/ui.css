@@ -284,7 +284,7 @@ table.grid tr.click:hover td { background: var(--hover); }
 /* library */
 .lib-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 24px; align-items: start; }
 .fgroup { margin-bottom: 14px; }
-.frow2 { display: grid; grid-template-columns: 28px 44px 1fr 110px 80px 32px; gap: 12px; align-items: center; padding: 10px 20px; border-top: 1px solid var(--line); cursor: pointer; }
+.frow2 { display: grid; grid-template-columns: 22px 44px 1fr 110px 80px 32px; gap: 12px; align-items: center; padding: 10px 20px; border-top: 1px solid var(--line); cursor: pointer; }
 .frow2:hover, .frow2.on { background: var(--hover); }
 .frow2 .fi { width: 44px; height: 30px; border-radius: 6px; background: var(--panel2) center/cover; display: grid; place-items: center; font-size: 15px; }
 .frow2 .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -401,3 +401,4 @@ table.grid tr.click:hover td { background: var(--hover); }
 
 #chatList { display: none !important; }
 #dash { max-width: 1000px; }
+.fcheck { width: 16px; height: 16px; accent-color: var(--accent); margin: 0; }

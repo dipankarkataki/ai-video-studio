@@ -204,3 +204,87 @@ def project_storage(slug: str):
             else:
                 working += f.stat().st_size
     return {"final_mb": round(final / 1e6, 1), "working_mb": round(working / 1e6, 1)}
+
+
+# ---------------------------------------------------------------- deleting files from the Library
+
+class FileRef(BaseModel):
+    type: str = Field(pattern="^(project|chat)$")
+    id: str = Field(max_length=120)
+    path: str = Field(max_length=500)
+
+
+class DeleteFiles(BaseModel):
+    items: List[FileRef] = Field(max_length=500)
+
+
+PROTECTED = {"project.json", "PROGRESS.md"}
+
+
+def _resolve(ref: FileRef) -> Path:
+    """The file on disk - only ever inside that project's or chat's own folder."""
+    base = storage.project_dir(ref.id) if ref.type == "project" else bstore.fdir(ref.id)
+    f = (base / ref.path)
+    if f.is_symlink() or not f.is_file() or not f.resolve().is_relative_to(base.resolve()):
+        raise FileNotFoundError(ref.path)
+    return f
+
+
+@router.post("/api/library/delete")
+def delete_files(body: DeleteFiles):
+    """Move files to the trash (restorable for 30 days). Files a project still uses are refused with the way
+    to change them instead, so a project can never be broken from the Library."""
+    from app.studio import trash
+    deleted, refused = [], []
+    for ref in body.items:
+        try:
+            f = _resolve(ref)
+        except (FileNotFoundError, ValueError):
+            refused.append({"path": ref.path, "reason": "not found"})
+            continue
+        if ref.type == "project":
+            if f.name in PROTECTED:
+                refused.append({"path": ref.path, "reason": "the project's own record - move the whole project to the trash instead"})
+                continue
+            d = storage.load(ref.id)
+            if (d.get("job") or {}).get("state") == "running":
+                refused.append({"path": ref.path, "reason": "the project is working right now - try again when it's idle"})
+                continue
+            import json
+            used = {k: v for k, v in d.items() if k not in ("log", "cleanup", "autofixes", "review", "advice")}
+            if ref.path in json.dumps(used, ensure_ascii=False):
+                refused.append({"path": ref.path, "reason": "used by the project - change it there (reject the image, "
+                                                            "remove the scene, or move the whole project to the trash)"})
+                continue
+        tid = trash.move_file(f, ref.model_dump())
+        if ref.type == "chat":
+            bstore.update(ref.id, lambda x, p=ref.path: x.__setitem__("files", [y for y in x["files"] if y["path"] != p]))
+        else:
+            storage.log(ref.id, f"Moved to the trash from the Library: {ref.path}")
+        deleted.append({"path": ref.path, "trash_id": tid})
+    return {"deleted": deleted, "refused": refused}
+
+
+@router.get("/api/library/trash")
+def trashed_files():
+    from app.studio import trash
+    return {"items": trash.file_items(), "days": trash.TRASH_DAYS}
+
+
+@router.post("/api/library/trash/{tid}/restore")
+def restore_file(tid: str):
+    from app.studio import trash
+    try:
+        return trash.restore_file(tid)
+    except FileNotFoundError as e:
+        raise HTTPException(404, str(e) if "exists" in str(e) else "Not in the trash")
+
+
+@router.delete("/api/library/trash/{tid}")
+def purge_file(tid: str):
+    from app.studio import trash
+    try:
+        trash.purge_file(tid)
+    except FileNotFoundError:
+        raise HTTPException(404, "Not in the trash")
+    return {"ok": True}

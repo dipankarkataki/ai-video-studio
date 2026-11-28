@@ -1,0 +1,55 @@
+"""System info, voice previews and the voice library."""
+import time
+
+from fastapi import HTTPException
+
+from app.core import config
+from app.studio import dialogue
+from app.ai import gemini
+from app.studio import genres
+from app.studio import series
+from app.ai import voices
+from fastapi import APIRouter
+from app.api.schemas import VoicePreview
+
+router = APIRouter()
+
+
+@router.post("/api/voices/refresh")
+def refresh_voices():
+    try:
+        d = voices.refresh(force=True)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"Couldn't load the voice library: {str(e)[:200]}")
+    return {"voices": len(d["voices"])}
+
+
+@router.get("/api/system")
+def system():
+    return {
+        "gemini_key": bool(config.GEMINI_API_KEY),
+        "models": {"text": config.GEMINI_TEXT_MODEL, "tts": config.GEMINI_TTS_MODEL,
+                   "image": config.GEMINI_IMAGE_MODEL, "video": config.VEO_MODEL},
+        "voices": voices.public(),
+        "default_voice": config.DEFAULT_VOICE,
+        "can_burn_subtitles": config.CAN_BURN_SUBTITLES,
+        "veo_max_seconds": config.VEO_MAX_SECONDS,
+        "veo_price_per_second": config.VEO_PRICE_PER_SECOND,
+        "stills_mode": config.STILLS_MODE,
+        "genres": genres.public(),
+        "dialogue": dialogue.public(),
+        "max_video_min": config.MAX_VIDEO_MIN, "max_total_min": series.MAX_TOTAL_MIN,
+        "freesound": bool(config.FREESOUND_API_KEY),
+    }
+
+
+@router.post("/api/voice-preview")
+def voice_preview(body: VoicePreview):
+    if not voices.is_valid(body.voice):
+        raise HTTPException(400, "Unknown voice")
+    out = config.PROJECTS_DIR / "_voice_previews" / f"{body.voice}.wav"
+    try:
+        gemini.tts(body.text, body.voice, out)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"TTS failed: {e}")
+    return {"url": f"/files/_voice_previews/{out.name}?v={int(time.time())}"}

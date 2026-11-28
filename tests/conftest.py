@@ -1,0 +1,144 @@
+"""Shared test setup: every AI call is faked (no network, no cost); FFmpeg and the files are real.
+
+Each test gets its own empty projects folder. `studio` gives helpers to wait for background jobs and to walk a
+project through the approval steps.
+"""
+import random
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from app.core import config
+from app.ai import gemini, llm
+from app.studio import dialogue, storage
+from app.media import sfx
+from app.pipeline import voice as pipeline_voice
+
+TTS_CALLS: list = []
+IMAGE_CALLS: list = []
+
+
+def ff(*a):
+    subprocess.run([config.FFMPEG, "-y", "-loglevel", "error", *a], check=True)
+
+
+def fake_tts(text, voice, out):
+    TTS_CALLS.append((voice, text))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    secs = 1 + len(text) / 40
+    ff("-f", "lavfi", "-i", f"sine=frequency={200 + hash(voice) % 400}:duration={secs:.2f}", "-ar", "24000", "-ac", "1",
+       str(out))
+
+
+def fake_image(prompt, out, refs=None, aspect="16:9", edit=None):
+    IMAGE_CALLS.append({"prompt": prompt, "refs": [str(r) for r in (refs or [])]})
+    out.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (1920, 1080), tuple(random.randint(40, 220) for _ in range(3))).save(out)
+
+
+def fake_research(*a, **k):
+    return {"summary_md": "brief", "facts": [{"id": "F1", "claim": "x", "status": "verified_multiple_sources",
+                                              "source_ids": ["S1"]}],
+            "sources": [{"id": "S1", "title": "t", "publisher": "p", "date": "", "url": "https://example.org",
+                         "supports": "x", "seen_in_search": True}],
+            "caveats": [], "conflicts": [], "unverified": [], "sufficient": True, "note_to_user": "ok",
+            "search_result_count": 3}
+
+
+def fake_script(**k):
+    return {"title_hi": "उल्लू की कहानी", "title_en": "Owls", "slug_en": "owls", "style_bible": "Pixar-like 3D",
+            "characters": [],
+            "scenes": [{"narration_hi": f"दृश्य {i} की बात। " * 3, "visual_en": f"visual {i}", "characters": [],
+                        "est_seconds": 5, "fact_ids": []} for i in (1, 2, 3)]}
+
+
+def fake_plan_shots(script, specs, genre="", channel_brief=""):
+    return {s["scene_id"]: [{"image_prompt_en": f"img {s['scene_id']}-{j}", "motion_prompt_en": "push in",
+                             "narration_part": "x", "continuity": ""} for j in range(s["n_shots"])] for s in specs}
+
+
+def fake_youtube(*a, **k):
+    starts = a[1] if len(a) > 1 else []
+    return {"title_options": ["उल्लू"], "title": "उल्लू", "description": "desc",
+            "chapters": [{"time": s, "title": f"c{i}"} for i, s in enumerate(starts[:3])], "tags": ["x"],
+            "hashtags": ["#x"], "category": "Film", "pinned_comment": "hi", "thumbnail_prompt_en": "x",
+            "thumbnail_text_hi": "उल्लू"}
+
+
+def fake_cast(script, genre, narrator, only_missing=True):
+    return {c["id"]: {"voice": "Puck", "why": "test"} for c in script.get("characters", [])
+            if not (only_missing and c.get("voice"))}
+
+
+@pytest.fixture
+def studio(tmp_path, monkeypatch):
+    TTS_CALLS.clear()
+    IMAGE_CALLS.clear()
+    monkeypatch.setattr(storage, "PROJECTS_DIR", tmp_path)
+    monkeypatch.setattr(config, "PROJECTS_DIR", tmp_path)
+    monkeypatch.setattr(gemini, "tts", fake_tts)
+    monkeypatch.setattr(gemini, "image", fake_image)
+    monkeypatch.setattr(gemini, "read_text_in_image", lambda p: "उल्लू")
+    monkeypatch.setattr(llm, "research", fake_research)
+    monkeypatch.setattr(llm, "generate_script", fake_script)
+    monkeypatch.setattr(llm, "plan_shots", fake_plan_shots)
+    monkeypatch.setattr(llm, "design_sound", lambda script, genre, catalog: {
+        s["id"]: {"layers": [], "mood": "calm"} for s in script["scenes"]})
+    monkeypatch.setattr(llm, "youtube_metadata", fake_youtube)
+    monkeypatch.setattr(dialogue, "cast", fake_cast)
+    monkeypatch.setattr(sfx, "resolve_many", lambda descs, log=print: {d: None for d in descs})
+    monkeypatch.setattr(pipeline_voice, "_spoken_tags", lambda slug, items: [])
+    return Studio()
+
+
+class Studio:
+    tts_calls = TTS_CALLS
+    image_calls = IMAGE_CALLS
+
+    @staticmethod
+    def wait(slug: str, timeout: float = 300) -> dict:
+        time.sleep(0.3)  # let a just-submitted job register before checking
+        t = time.time()
+        while time.time() - t < timeout:
+            try:
+                d = storage.load(slug)
+            except FileNotFoundError:
+                return {}
+            if (d.get("job") or {}).get("state") != "running" and not d.get("queue"):
+                assert (d.get("job") or {}).get("state") in ("done", "idle", None), d.get("job")
+                return d
+            time.sleep(0.2)
+        raise TimeoutError(slug)
+
+    def to_review(self, slug: str) -> dict:
+        """Approve every step from the script up to the review of the final video."""
+        from app.api import approvals as a
+        d = self.wait(slug)
+        if d["stage"] == "research":
+            a.approve_research(slug)
+            d = self.wait(slug)
+        a.approve_script(slug)
+        self.wait(slug)
+        a.approve_voice(slug)
+        self.wait(slug)
+        a.approve_test_image(slug)
+        self.wait(slug)
+        a.approve_images(slug)
+        d = self.wait(slug)
+        if d["stage"] != "review":
+            a.use_stills(slug)
+            d = self.wait(slug)
+        assert d["stage"] == "review", d["stage"]
+        return d
+
+    def finish(self, slug: str) -> dict:
+        from app.api import approvals as a
+        a.approve_final(slug)
+        return self.wait(slug)
+
+
+def project_dir(slug: str) -> Path:
+    return storage.project_dir(slug)

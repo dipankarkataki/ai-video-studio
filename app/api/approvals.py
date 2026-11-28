@@ -1,0 +1,347 @@
+"""The approval steps: research → script → voice → test image → images → test video → clips → final."""
+import time
+
+from fastapi import HTTPException
+
+from app.core import config
+from app.studio import dialogue
+from app.studio import genres
+from app import pipeline
+from app.studio import series
+from app.studio import storage
+from fastapi import APIRouter
+from app.api.deps import _busy, _load, _require_idle, _require_stage, _shot
+from app.api.schemas import Feedback, Rejection, ScriptEdit, ShotEdit
+
+router = APIRouter()
+
+
+@router.post("/api/projects/{slug}/research/revise")
+def revise_research(slug: str, body: Feedback):
+    d = _load(slug)
+    _require_idle(d)
+    _require_stage(d, "research")
+    pipeline.submit(slug, "research", lambda: pipeline.run_research(slug, body.feedback))
+    return {"ok": True}
+
+
+@router.post("/api/projects/{slug}/research/skip")
+def skip_research(slug: str):
+    d = _load(slug)
+    _require_stage(d, "research")
+    if _busy(d):  # research is running: stop using it - the script starts as soon as the current web call returns
+        if (d.get("job") or {}).get("name") != "research" or "script" in (d.get("queue") or []):
+            raise HTTPException(409, "A step is already running for this project - wait for it to finish.")
+
+    def fn(x):
+        x["research_skip"] = True
+        x["research"] = {"skipped": True}
+        x.setdefault("approvals", {})["research"] = {"status": "skipped", "at": time.time(), "note": "by user"}
+        x.setdefault("log", []).append({"at": time.time(), "event": "USER SKIPPED research - script facts are not web-verified"})
+    storage.update(slug, fn)
+    pipeline.submit(slug, "script", lambda: pipeline.write_script(slug))
+    return {"ok": True}
+
+
+@router.post("/api/projects/{slug}/research/approve")
+def approve_research(slug: str):
+    d = _load(slug)
+    _require_idle(d)
+    _require_stage(d, "research")
+    if not (d.get("research") or {}).get("facts"):
+        raise HTTPException(409, "No research yet")
+    pipeline.approve(slug, "research")
+    pipeline.submit(slug, "script", lambda: pipeline.write_script(slug))
+    return {"ok": True}
+
+
+@router.put("/api/projects/{slug}/script")
+def edit_script(slug: str, body: ScriptEdit):
+    d = _load(slug)
+    _require_idle(d)
+    _require_stage(d, "script")
+
+    def fn(data):
+        sc = data["script"]
+        if body.title_hi is not None:
+            sc["title_hi"] = body.title_hi
+        if body.style_bible is not None:
+            sc["style_bible"] = body.style_bible
+        if body.characters is not None:
+            sc["characters"] = body.characters
+        char_ids = [c["id"] for c in sc.get("characters", [])]
+        wpm = genres.get(data["settings"].get("genre"))["wpm"]
+        scenes = []
+        for s in body.scenes:
+            item = {"narration_hi": s.get("narration_hi", "").strip(), "visual_en": s.get("visual_en", "").strip(),
+                    "characters": [c for c in s.get("characters", []) if c in char_ids],
+                    "est_seconds": s.get("est_seconds") or round(len(s.get("narration_hi", "").split()) / 140 * 60, 1),
+                    "fact_ids": s.get("fact_ids", []),
+                    "space": s.get("space") if s.get("space") in dialogue.SPACES else "none"}
+            if s.get("beats") is not None:
+                item["beats"] = dialogue.clean(s["beats"], char_ids)
+                dialogue.sync(item, wpm)
+            if item["narration_hi"]:
+                scenes.append(item)
+        sc["scenes"] = [{"id": i, **s} for i, s in enumerate(scenes, 1)]
+    return storage.update(slug, fn)
+
+
+@router.post("/api/projects/{slug}/script/revise")
+def revise_script(slug: str, body: Feedback):
+    d = _load(slug)
+    _require_idle(d)
+    _require_stage(d, "script")
+    pipeline.submit(slug, "script", lambda: pipeline.write_script(slug, body.feedback))
+    return {"ok": True}
+
+
+@router.post("/api/projects/{slug}/script/approve")
+def approve_script(slug: str):
+    d = _load(slug)
+    _require_idle(d)
+    _require_stage(d, "script")
+    if not d.get("script"):
+        raise HTTPException(409, "No script yet")
+    pdir = storage.project_dir(slug)
+    (pdir / "script" / "script-approved.md").write_text(
+        pipeline.script_markdown(d["script"], d.get("research")), encoding="utf-8")
+    pipeline.approve(slug, "script", f"(draft v{d.get('script_version', 1)} + your edits) → script/script-approved.md")
+    pipeline.set_stage(slug, "voice")
+    pipeline.submit(slug, "voice", lambda: pipeline.record_voice(slug))
+    if d.get("part_of"):  # a long video: the next part starts now (it inherits this part's characters and look)
+        series.on_script_approved(slug)
+    return {"ok": True}
+
+
+@router.post("/api/projects/{slug}/voice/scene/{scene_id}")
+def rerecord_scene(slug: str, scene_id: int):
+    d = _load(slug)
+    _require_idle(d)
+    _require_stage(d, "voice", "test_image", "images", "test_video", "clips", "review")
+    pipeline.submit(slug, "voice", lambda: pipeline.record_voice(slug, [scene_id]))
+    return {"ok": True}
+
+
+@router.post("/api/projects/{slug}/voice/all")
+def rerecord_all(slug: str):
+    d = _load(slug)
+    _require_idle(d)
+    _require_stage(d, "voice", "test_image", "images", "test_video", "clips", "review")
+    ids = [sc["id"] for sc in d["script"]["scenes"]]
+    pipeline.submit(slug, "voice", lambda: pipeline.record_voice(slug, ids))
+    return {"ok": True}
+
+
+@router.post("/api/projects/{slug}/back-to-script")
+def back_to_script(slug: str):
+    d = _load(slug)
+    _require_idle(d)
+    _require_stage(d, "voice")
+
+    def fn(data):
+        data["stage"] = "script"
+        data.get("approvals", {}).pop("script", None)
+        for sc in data["script"]["scenes"]:
+            if sc.get("audio"):
+                (storage.project_dir(slug) / sc["audio"]).unlink(missing_ok=True)
+            for k in ("audio", "audio_v", "audio_duration", "scene_duration", "spoken_text"):
+                sc.pop(k, None)
+        data.setdefault("log", []).append({"at": time.time(), "event": "USER returned to script; voice-over deleted"})
+    storage.update(slug, fn)
+    return {"ok": True}
+
+
+@router.post("/api/projects/{slug}/voice/approve")
+def approve_voice(slug: str):
+    d = _load(slug)
+    _require_idle(d)
+    _require_stage(d, "voice")
+    if not all(sc.get("audio") for sc in d["script"]["scenes"]):
+        raise HTTPException(409, "Some scenes have no voice-over yet")
+    pipeline.approve(slug, "voice", f"(voice {d['settings'].get('voice')})")
+    pipeline.set_stage(slug, "test_image")
+    pipeline.submit(slug, "test image", lambda: pipeline.plan_and_test_image(slug))
+    return {"ok": True}
+
+
+@router.post("/api/projects/{slug}/test-image/reject")
+def reject_test_image(slug: str, body: Rejection):
+    d = _load(slug)
+    _require_idle(d)
+    _require_stage(d, "test_image")
+    pipeline.delete_rejected(slug, ((d.get("test") or {}).get("image") or {}).get("file"), "test image")
+    storage.update(slug, lambda x: x["test"]["image"].update(file=None, status="running"))
+    pipeline.submit(slug, "test image", lambda: pipeline.make_test_image(slug, body.feedback, body.prompt))
+    return {"ok": True}
+
+
+@router.post("/api/projects/{slug}/test-image/approve")
+def approve_test_image(slug: str):
+    d = _load(slug)
+    _require_idle(d)
+    _require_stage(d, "test_image")
+    if ((d.get("test") or {}).get("image") or {}).get("status") != "ready":
+        raise HTTPException(409, "No test image to approve yet")
+    rest = pipeline.approve_test_image(slug)
+    pipeline.submit(slug, "images", lambda: pipeline.generate_images(slug, rest))
+    return {"count": len(rest)}
+
+
+@router.patch("/api/projects/{slug}/shots/{shot_id}")
+def edit_shot(slug: str, shot_id: str, body: ShotEdit):
+    d = _load(slug)
+    _shot(d, shot_id)
+
+    def fn(x):
+        storage.find_shot(x, shot_id).update(body.model_dump(exclude_none=True))
+    storage.update(slug, fn)
+    return {"ok": True}
+
+
+@router.post("/api/projects/{slug}/shots/{shot_id}/image/reject")
+def reject_image(slug: str, shot_id: str, body: Rejection):
+    d = _load(slug)
+    _require_stage(d, "images", "clips", "review")
+    sh = _shot(d, shot_id)
+    if sh.get("image_status") == "running" or sh.get("clip_status") == "running":
+        raise HTTPException(409, "This shot is being generated right now")
+    pipeline.reject_image_now(slug, shot_id)  # deleted immediately
+    pipeline.submit(slug, f"image {shot_id}", lambda: pipeline.regenerate_image(slug, shot_id, body.feedback, body.prompt))
+    return {"ok": True}
+
+
+@router.post("/api/projects/{slug}/images/retry-failed")
+def retry_failed_images(slug: str):
+    d = _load(slug)
+    _require_idle(d)
+    ids = pipeline.pending_images(slug)
+    pipeline.submit(slug, "images", lambda: pipeline.generate_images(slug, ids))
+    return {"count": len(ids)}
+
+
+@router.post("/api/projects/{slug}/preview")
+def preview(slug: str):
+    d = _load(slug)
+    _require_idle(d)
+    if pipeline.pending_images(slug):
+        raise HTTPException(409, "All images are needed for the preview")
+    pipeline.submit(slug, "preview", lambda: pipeline.assemble(slug, preview=True))
+    return {"ok": True}
+
+
+@router.post("/api/projects/{slug}/images/approve")
+def approve_images(slug: str):
+    d = _load(slug)
+    _require_idle(d)
+    _require_stage(d, "images")
+    missing = pipeline.pending_images(slug)
+    if missing:
+        raise HTTPException(409, f"These shots have no image yet: {', '.join(missing)}")
+    storage.log(slug, "USER APPROVED: all images")
+    if config.STILLS_MODE:  # free mode: no AI video - straight to assembly with zoom/pan on each image
+        _build_with_stills(slug, d)
+        return {"ok": True}
+    pipeline.set_stage(slug, "test_video")
+    pipeline.submit(slug, "test video", lambda: pipeline.start_test_video(slug))
+    return {"ok": True}
+
+
+def _build_with_stills(slug: str, d: dict) -> None:
+    """Skip AI video: delete any unused test video, then assemble with zoom/pan on every image."""
+    t = (d.get("test") or {}).get("video") or {}
+    pipeline.delete_rejected(slug, t.get("file"), "test video (unused - switched to free stills mode)")
+
+    def fn(x):
+        if (x.get("test") or {}).get("video"):
+            x["test"]["video"].update(file=None, status="skipped")
+        x.setdefault("approvals", {})["test_video"] = {"status": "skipped", "at": time.time(),
+                                                       "note": "stills mode (no AI video)"}
+        x.setdefault("log", []).append({"at": time.time(), "event": "Stills mode: AI video skipped; images "
+                                        "animated with zoom/pan (no cost)"})
+        x["stage"] = "clips"
+    storage.update(slug, fn)
+    pipeline.submit(slug, "assemble", lambda: pipeline.assemble(slug))
+
+
+@router.post("/api/projects/{slug}/use-stills")
+def use_stills(slug: str):
+    """For a project already at the test-video/clips step: finish it free with zoom/pan stills."""
+    d = _load(slug)
+    _require_idle(d)
+    _require_stage(d, "test_video", "clips")
+    if not config.STILLS_MODE:
+        raise HTTPException(409, "Set VIDEO_MODE=stills in .env and restart the app first.")
+    if pipeline.pending_images(slug):
+        raise HTTPException(409, "Some shots have no image yet")
+    _build_with_stills(slug, d)
+    return {"ok": True}
+
+
+def _no_paid_video() -> None:
+    if config.STILLS_MODE:
+        raise HTTPException(409, "Free stills mode is on (VIDEO_MODE=stills) - AI video is disabled. "
+                                 "Use 'Build video free' instead, or set VIDEO_MODE=ai to pay for AI clips.")
+
+
+@router.post("/api/projects/{slug}/test-video/reject")
+def reject_test_video(slug: str, body: Rejection):
+    d = _load(slug)
+    _no_paid_video()
+    _require_idle(d)
+    _require_stage(d, "test_video")
+    pipeline.delete_rejected(slug, ((d.get("test") or {}).get("video") or {}).get("file"), "test video")
+    storage.update(slug, lambda x: x["test"]["video"].update(file=None, status="running"))
+    pipeline.submit(slug, "test video", lambda: pipeline.make_test_video(slug, body.feedback, body.prompt))
+    return {"ok": True}
+
+
+@router.post("/api/projects/{slug}/test-video/approve")
+def approve_test_video(slug: str):
+    d = _load(slug)
+    _no_paid_video()
+    _require_idle(d)
+    _require_stage(d, "test_video")
+    if ((d.get("test") or {}).get("video") or {}).get("status") != "ready":
+        raise HTTPException(409, "No test video to approve yet")
+    rest = pipeline.approve_test_video(slug)
+    pipeline.submit(slug, "videos", lambda: pipeline.generate_clips(slug, rest))
+    return {"count": len(rest)}
+
+
+@router.post("/api/projects/{slug}/shots/{shot_id}/clip/reject")
+def reject_clip(slug: str, shot_id: str, body: Rejection):
+    d = _load(slug)
+    _no_paid_video()
+    _require_stage(d, "clips", "review")
+    sh = _shot(d, shot_id)
+    if sh.get("clip_status") == "running":
+        raise HTTPException(409, "This clip is being generated right now")
+    pipeline.reject_clip_now(slug, shot_id)  # deleted immediately
+    pipeline.submit(slug, f"clip {shot_id}", lambda: pipeline.regenerate_clip(slug, shot_id, body.feedback, body.prompt))
+    return {"ok": True}
+
+
+@router.post("/api/projects/{slug}/clips/make-pending")
+def make_pending_clips(slug: str):
+    d = _load(slug)
+    _no_paid_video()
+    _require_idle(d)
+    _require_stage(d, "clips", "review")
+    ids = pipeline.pending_clips(slug)
+    pipeline.submit(slug, "videos", lambda: pipeline.generate_clips(slug, ids))
+    return {"count": len(ids)}
+
+
+@router.post("/api/projects/{slug}/final/approve")
+def approve_final(slug: str):
+    d = _load(slug)
+    _require_idle(d)
+    _require_stage(d, "review")
+    if not d.get("final"):
+        raise HTTPException(409, "No review copy yet")
+    if d["final"].get("stale"):
+        raise HTTPException(409, "The voice-over changed after this review copy was made - click Re-assemble first.")
+    pipeline.approve(slug, "final", f"(publish/{d['final']['video'].split('?')[0].split('/')[-1]})")
+    pipeline.submit(slug, "finalize", lambda: pipeline.finalize(slug))
+    return {"ok": True}

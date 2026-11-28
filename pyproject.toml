@@ -1,0 +1,36 @@
+[project]
+name = "ai-video-studio"
+version = "2.0.0"
+description = "AI Video Studio: research → script → voice → images → video, with the creator's approval at every step"
+requires-python = ">=3.10"
+readme = "README.md"
+
+[tool.pytest.ini_options]
+pythonpath = [".", "tests"]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = ["ignore::DeprecationWarning"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+extend-exclude = ["workspace", "projects", ".venv"]
+
+[tool.ruff.lint]
+# F: real errors (undefined names, unused imports); E/W: style; B: likely bugs; S: security
+select = ["F", "E", "W", "B", "S"]
+ignore = [
+  "E501",   # long lines: the formatter's job, not the linter's
+  "E731",   # small lambdas are fine
+  "B008",   # FastAPI's File(...) defaults
+  "B023",   # closures in loops are intentional (storage.update callbacks run immediately)
+  "S101",   # asserts
+  "S603", "S607",  # subprocess with fixed args (ffmpeg, pip) - inputs are never shell-interpreted
+  "S108",   # temp paths
+  "S311",   # random for visuals, not security
+  "S110", "S112",  # try/except/pass at best-effort cleanup points
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "B"]
+"app/pipeline/__init__.py" = ["F401"]

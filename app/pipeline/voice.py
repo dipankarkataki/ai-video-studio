@@ -1,0 +1,200 @@
+"""Step 3 - casting character voices and recording narration, dialogue and sound effects."""
+import json
+import shutil
+import time
+from pathlib import Path
+from typing import List, Optional
+
+from app.studio import dialogue
+from app.ai import gemini
+from app.studio import genres
+from app.media import ffmpeg as media
+from app.studio import series
+from app.media import sfx
+from app.studio import storage
+from app.core.config import GEMINI_TEXT_MODEL
+from app.pipeline.jobs import _log, _p, _progress, delete_rejected
+
+
+def cast_characters(slug: str, only_missing: bool = True) -> None:
+    """AI casting: a voice for every speaking character (gender, age, personality, genre mood)."""
+    d = storage.load(slug)
+    known = series.known_voices(d)  # characters cast in earlier parts keep their voice
+    if known and only_missing:
+        def keep(x):
+            for c in x["script"].get("characters", []):
+                if not c.get("voice") and known.get(c["id"]):
+                    c["voice"], c["voice_why"] = known[c["id"]], "same voice as in the earlier parts"
+        d = storage.update(slug, keep)
+    try:
+        picks = dialogue.cast(d["script"], d["settings"].get("genre", ""), d["settings"].get("voice") or "Kore",
+                              only_missing)
+    except Exception as e:  # noqa: BLE001 - characters then speak in the narrator's voice
+        _log(slug, f"Voice casting failed ({str(e)[:120]}) - characters use the narrator's voice for now")
+        return
+    if not picks:
+        return
+
+    def fn(x):
+        for c in x["script"].get("characters", []):
+            if c["id"] in picks:
+                c["voice"], c["voice_why"] = picks[c["id"]]["voice"], picks[c["id"]]["why"]
+    d = storage.update(slug, fn)
+    series.remember_voices(d, {c["id"]: c["voice"] for c in d["script"].get("characters", []) if c.get("voice")})
+    _log(slug, "Voices cast: " + ", ".join(f"{k} → {v['voice']}" for k, v in picks.items()))
+
+
+def _resolve_sfx(slug: str, scene_ids: List[int]) -> None:
+    """Find every sound effect these scenes need (your library → free online libraries, checked by listening)."""
+    d = storage.load(slug)
+    need = []
+    for sc in d["script"]["scenes"]:
+        if sc["id"] not in scene_ids:
+            continue
+        for b in sc.get("beats") or []:
+            r = b.get("resolved") or {}
+            if b["kind"] == "sfx" and not (r.get("path") and Path(r["path"]).exists()):
+                need.append(b["sound_en"])
+    if not need:
+        return
+    found = sfx.resolve_many(need, log=lambda m: _log(slug, m))
+
+    def fn(x):
+        for sc in x["script"]["scenes"]:
+            for b in sc.get("beats") or []:
+                if b["kind"] == "sfx" and b["sound_en"].strip() in found:
+                    b["resolved"] = found[b["sound_en"].strip()] or {"missing": True}
+    storage.update(slug, fn)
+    ok = sum(1 for v in found.values() if v)
+    _log(slug, f"Sound effects: {ok}/{len(found)} found")
+
+
+def _record_beats(slug: str, d: dict, sc: dict, wav: Path, g: dict, fixes: dict) -> dict:
+    """Narrator and character lines (each in their own voice and delivery) on one timeline, plus the sound
+    effects track. Returns the fields to store on the scene."""
+    work = _p(slug) / "work" / f"beats-{sc['id']:03}"
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+    speech, effects, timeline, spoken_all = [], [], [], []
+    t, prev, held = 0.0, None, False
+    for i, b in enumerate(sc["beats"]):
+        if b["kind"] == "line":
+            if prev is not None and not held:
+                t += dialogue.GAP_SAME if prev == b["speaker"] else dialogue.GAP_CHANGE
+            spoken = media.apply_pronunciations(b["text_hi"], fixes)
+            seg = work / f"l{i:02}.wav"
+            gemini.tts(dialogue.tts_text(b, spoken), dialogue.voice_for(d, b["speaker"]), seg)
+            media.change_tempo(seg, g["tempo"])
+            if b["speaker"] != dialogue.NARRATOR and dialogue.reverb(sc):  # characters sound inside the scene
+                media.apply_filter(seg, dialogue.reverb(sc) + ",apad=pad_dur=0.4")
+            dur = media.duration(seg)
+            speech.append((seg, t, 1.0))
+            timeline.append({"i": i, "kind": "line", "speaker": b["speaker"], "start": round(t, 3),
+                             "end": round(t + dur, 3), "text_hi": b["text_hi"]})
+            spoken_all.append(spoken)
+            t += dur
+            prev, held = b["speaker"], False
+        else:
+            r = b.get("resolved") or {}
+            if not (r.get("path") and Path(r["path"]).exists()):
+                continue  # not found - skipped (logged when searching)
+            sdur = media.duration(Path(r["path"]))
+            start = t + (0.05 if prev is not None else 0.0)
+            effects.append((Path(r["path"]), start, float(b.get("volume") or 0.7)))
+            timeline.append({"i": i, "kind": "sfx", "sound_en": b["sound_en"], "start": round(start, 3),
+                             "end": round(start + sdur, 3)})
+            if b.get("pause"):
+                t = start + float(b["pause"])
+                held = True
+    if not speech:
+        raise RuntimeError(f"Scene {sc['id']} has no spoken lines")
+    # the TTS model sometimes SAYS a delivery tag ("excited…") instead of performing it: listen and redo those
+    tagged = [(k, e) for k, e in enumerate(timeline) if e["kind"] == "line" and sc["beats"][e["i"]].get("emotion")]
+    if tagged:
+        bad = _spoken_tags(slug, [(speech[[x for x, y in enumerate(timeline) if y["kind"] == "line"].index(k)][0],
+                                   sc["beats"][e["i"]]["emotion"]) for k, e in tagged])
+        if bad:
+            return _record_beats(slug, d, _without_tags(sc, [tagged[j][1]["i"] for j in bad]), wav, g, fixes)
+    # effects: level-matched (your files and downloads differ a lot), then the beat's volume
+    for j, (p, start, vol) in enumerate(effects):
+        norm = work / f"fx{j:02}.wav"
+        media.run(["-i", str(p), "-af", "loudnorm=I=-24:TP=-4:LRA=11,aresample=48000", "-ac", "2", str(norm)])
+        effects[j] = (norm, start, vol)
+    last_fx = max((e["end"] for e in timeline if e["kind"] == "sfx"), default=0.0)
+    total = max(t, min(last_fx, t + 2.0))  # let a final effect ring out a little
+    media.mix_at(speech, wav, total)
+    fx_path = None
+    if effects:
+        fx_path = wav.with_name(wav.stem + "-sfx.wav")
+        media.mix_at(effects, fx_path, total)
+    shutil.rmtree(work, ignore_errors=True)
+    return {"audio_duration": round(total, 3), "spoken_text": " ".join(spoken_all), "timeline": timeline,
+            "sfx_audio": f"audio/{fx_path.name}" if fx_path else None}
+
+
+def _spoken_tags(slug: str, items: List[tuple]) -> List[int]:
+    """Listen to lines recorded with a delivery tag; return the indexes where the tag word was SPOKEN."""
+    from google.genai import types
+    parts = []
+    for k, (seg, tag) in enumerate(items):
+        parts += [f"Clip {k} (direction given: {tag}):", types.Part.from_bytes(data=Path(seg).read_bytes(), mime_type="audio/wav")]
+    schema = {"type": "object", "properties": {"spoken_direction_clips": {"type": "array", "items": {"type": "integer"}}},
+              "required": ["spoken_direction_clips"]}
+    try:
+        r = gemini._retry(lambda: gemini.client().models.generate_content(
+            model=GEMINI_TEXT_MODEL,
+            contents=[*parts, "These are Hindi voice lines. Each was given an English acting direction that must be "
+                              "PERFORMED, never pronounced. List the clips where the speaker actually SAYS the direction "
+                              "word (or any English word like it) aloud."],
+            config=types.GenerateContentConfig(response_mime_type="application/json", response_json_schema=schema)))
+        bad = [k for k in json.loads(r.text).get("spoken_direction_clips", []) if 0 <= k < len(items)]
+    except Exception:  # noqa: BLE001 - can't check → keep the take
+        return []
+    if bad:
+        _log(slug, f"Delivery tag spoken aloud in {len(bad)} line(s) - re-recorded without the tag")
+    return bad
+
+
+def _without_tags(sc: dict, beat_idx: List[int]) -> dict:
+    sc = json.loads(json.dumps(sc))
+    for i in beat_idx:
+        sc["beats"][i]["emotion"] = ""
+    return sc
+
+
+def record_voice(slug: str, scene_ids: Optional[List[int]] = None) -> None:
+    d = storage.load(slug)
+    voice = d["settings"].get("voice") or "Kore"
+    fixes = d["settings"].get("pronunciations") or {}
+    g = genres.get(d["settings"].get("genre"))
+    ids = [sc["id"] for sc in d["script"]["scenes"] if scene_ids is None or sc["id"] in scene_ids]
+    if any(sc.get("beats") for sc in d["script"]["scenes"]):
+        _progress(slug, 0, max(1, len(ids)), "Casting character voices and finding sound effects…")
+        cast_characters(slug)
+        _resolve_sfx(slug, ids)
+        d = storage.load(slug)
+    scenes = [sc for sc in d["script"]["scenes"] if sc["id"] in ids]
+    for i, sc in enumerate(scenes):
+        _progress(slug, i, len(scenes), f"Recording Hindi voice-over: scene {sc['id']} ({i + 1}/{len(scenes)})")
+        wav = _p(slug) / "audio" / f"scene-{sc['id']:03}.wav"
+        wav.parent.mkdir(exist_ok=True)
+        if sc.get("audio") and scene_ids is not None:
+            delete_rejected(slug, sc["audio"], f"voice-over of scene {sc['id']}")
+        delete_rejected(slug, sc.get("sfx_audio"), f"sound effects of scene {sc['id']}")
+        if sc.get("beats"):
+            fields = _record_beats(slug, d, sc, wav, g, fixes)
+        else:
+            spoken = media.apply_pronunciations(sc["narration_hi"], fixes)
+            gemini.tts(spoken, voice, wav)
+            media.change_tempo(wav, g["tempo"])  # genre pacing (e.g. slower horror, faster comedy)
+            fields = {"audio_duration": round(media.duration(wav), 3), "spoken_text": spoken, "timeline": None,
+                      "sfx_audio": None}
+
+        def fn(data, sid=sc["id"], wav=wav, fields=fields):
+            s = next(x for x in data["script"]["scenes"] if x["id"] == sid)
+            s.update(audio=f"audio/{wav.name}", audio_v=int(time.time()), voice=voice, **fields,
+                     scene_duration=round(fields["audio_duration"] + g["pause"], 3))
+        storage.update(slug, fn)
+    if scene_ids is not None:
+        storage.update(slug, lambda x: x["final"].__setitem__("stale", True) if x.get("final") else None)
+    _log(slug, f"Voice-over recorded ({voice}): " + (f"scenes {scene_ids}" if scene_ids else "all scenes"))

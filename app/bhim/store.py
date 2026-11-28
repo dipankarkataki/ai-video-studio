@@ -11,7 +11,7 @@ import uuid
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
-from ..config import ROOT
+from app.core.config import ROOT
 
 WORKSPACE = ROOT / "workspace" / "bhim"
 SESSIONS = WORKSPACE / "sessions"

@@ -7,7 +7,6 @@ Two layers:
 """
 import ast
 import json
-import os
 import resource
 import shutil
 import subprocess
@@ -15,7 +14,7 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-from ..config import ROOT
+from app.core.config import ROOT
 
 VENV = ROOT / ".venv"
 PYTHON = str(VENV / "bin" / "python")
@@ -91,16 +90,38 @@ def _limits():
     resource.setrlimit(resource.RLIMIT_FSIZE, (800 * 1024 * 1024, 800 * 1024 * 1024))
 
 
+_AVAILABLE: Optional[bool] = None
+
+
+def available() -> bool:
+    """True only if the OS sandbox exists AND actually works here (checked once)."""
+    global _AVAILABLE
+    if _AVAILABLE is None:
+        _AVAILABLE = False
+        if SANDBOX_EXEC:
+            try:
+                p = subprocess.run([SANDBOX_EXEC, "-p", "(version 1) (allow default)", "/usr/bin/true"],
+                                   capture_output=True, timeout=10)
+                _AVAILABLE = p.returncode == 0
+            except (OSError, subprocess.SubprocessError):
+                _AVAILABLE = False
+    return _AVAILABLE
+
+
 def run(script: str, work: Path, stdin: str = "", timeout: int = 180, readable: Optional[List[Path]] = None) -> dict:
-    """Run a Python script (already checked) inside the sandbox with `work` as the current folder."""
+    """Run a Python script (already checked) inside the sandbox with `work` as the current folder.
+
+    Without a working OS sandbox nothing runs: the static check alone is not a security boundary."""
+    if not available():
+        return {"ok": False, "stdout": "", "code": -1, "sandboxed": False,
+                "stderr": "Code can't run on this computer: no OS sandbox is available (macOS sandbox-exec). "
+                          "Running AI-written code without it could read your files or API keys, so it was refused."}
     work.mkdir(parents=True, exist_ok=True)
     runner = work / ".bhim_run.py"
     runner.write_text(script, encoding="utf-8")
     env = {"PATH": "/usr/bin:/bin", "HOME": str(work), "MPLCONFIGDIR": str(work / ".mpl"),
            "PYTHONDONTWRITEBYTECODE": "1", "LANG": "en_US.UTF-8"}
-    cmd = [PYTHON, "-I", str(runner)]
-    if SANDBOX_EXEC:
-        cmd = [SANDBOX_EXEC, "-p", _profile(work, readable or []), *cmd]
+    cmd = [SANDBOX_EXEC, "-p", _profile(work, readable or []), PYTHON, "-I", str(runner)]
     try:
         p = subprocess.run(cmd, cwd=work, input=stdin, capture_output=True, text=True, timeout=timeout,
                            env=env, preexec_fn=_limits)
@@ -110,7 +131,7 @@ def run(script: str, work: Path, stdin: str = "", timeout: int = 180, readable: 
     finally:
         runner.unlink(missing_ok=True)
         removed = scrub(work)
-    out["sandboxed"] = bool(SANDBOX_EXEC)
+    out["sandboxed"] = True
     if removed:
         out["stderr"] += f"\n[security] removed links that pointed outside the folder: {', '.join(removed)}"
     return out

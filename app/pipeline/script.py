@@ -1,0 +1,91 @@
+"""Step 2 - the Hindi script (written from research or adapted from the creator's own script)."""
+import time
+from typing import Optional
+
+from app.studio import dialogue
+from app.studio import genres
+from app.ai import llm
+from app.studio import series
+from app.studio import storage
+from app.pipeline.jobs import _channel_brief, _log, _p, _progress, delete_rejected
+
+
+def write_script(slug: str, feedback: str = "") -> None:
+    d = storage.load(slug)
+    s = d["settings"]
+    source = _p(slug) / "script" / "source-script.md"
+    if source.exists():  # the creator's own script: keep their words, add the production layer
+        _progress(slug, 0, 1, "Reading your script…")
+        script = llm.adapt_script(source.read_text(encoding="utf-8"), s["language_style"], genre=s.get("genre", ""),
+                                  notes=s.get("notes", ""), channel_brief=_channel_brief(d), feedback=feedback,
+                                  on_progress=lambda m: _progress(slug, 0, 1, m))
+        chk = script.get("source_check") or {}
+        _log(slug, f"Your script adapted: {chk.get('words_kept', 0):.1%} of your words kept"
+                   + (f"; parts narrated exactly as written: {[c['part'] for c in chk.get('parts', []) if c['fallback']]}"
+                      if any(c["fallback"] for c in chk.get("parts", [])) else ""))
+    else:
+        _progress(slug, 0, 1, "Gemini is writing the Hindi script…" if not feedback else "Gemini is revising the script…")
+        research = None if (d.get("research") or {}).get("skipped") else d.get("research")
+        script = llm.generate_script(
+            topic=d["topic"], duration_min=s["duration_min"], language_style=s["language_style"],
+            audience=s.get("audience", ""), research_brief=research, notes=s.get("notes", ""),
+            previous=_script_for_llm(d.get("script")) if feedback else None, feedback=feedback,
+            genre=s.get("genre", ""), channel_brief=_channel_brief(d),
+        )
+    script = series.inherit_script(d, script)  # a later part of a long video: same look, same characters
+    char_ids = [c["id"] for c in script.get("characters", [])]
+    g = genres.get(s.get("genre"))
+    for i, sc in enumerate(script["scenes"], 1):
+        sc["id"] = i
+        sc["beats"] = dialogue.clean(sc.get("beats"), char_ids)
+        sc["space"] = sc.get("space") if sc.get("space") in dialogue.SPACES else "none"
+        if not sc["beats"]:  # a model that ignored the format → plain narration
+            sc["beats"] = [{"kind": "line", "speaker": dialogue.NARRATOR, "text_hi": sc.get("narration_hi", ""), "emotion": ""}]
+        dialogue.sync(sc, g["wpm"])
+    script["scenes"] = [sc for sc in script["scenes"] if sc.get("narration_hi")]
+
+    version = d.get("script_version", 0) + 1
+    if feedback and d.get("script_version"):  # the previous draft was rejected → delete it
+        delete_rejected(slug, f"script/script-draft-{d['script_version']:02}.md", f"script draft v{d['script_version']}")
+    draft = _p(slug) / "script" / f"script-draft-{version:02}.md"
+    draft.write_text(script_markdown(script, d.get("research")), encoding="utf-8")
+
+    def fn(data):
+        data["script"] = script
+        data["script_version"] = version
+        data["stage"] = "script"
+        data.setdefault("log", []).append({"at": time.time(), "event": f"Script draft v{version} written"
+                                           + (f" (feedback: {feedback[:150]})" if feedback else "")})
+    storage.update(slug, fn)
+
+
+def _script_for_llm(script: dict) -> dict:
+    if not script:
+        return {}
+    keep = {k: script[k] for k in ("title_hi", "title_en", "slug_en", "style_bible") if k in script}
+    keep["characters"] = [{k: c.get(k) for k in ("id", "name", "description_en", "gender", "age", "personality")}
+                          for c in script.get("characters", [])]
+    keep["scenes"] = [{**{k: sc.get(k) for k in ("visual_en", "characters", "est_seconds", "fact_ids")},
+                       "beats": [{k: v for k, v in b.items() if k != "resolved"} for b in dialogue.beats_of(sc)]}
+                      for sc in script["scenes"]]
+    return keep
+
+
+def script_markdown(script: dict, research: Optional[dict]) -> str:
+    facts = {f["id"]: f for f in (research or {}).get("facts", [])}
+    names = {c["id"]: c["name"] for c in script.get("characters", [])}
+    total = sum(sc.get("est_seconds") or 0 for sc in script["scenes"])
+    out = [f"# {script['title_hi']}", "", f"_{script['title_en']}_", "",
+           f"**Estimated runtime:** {total / 60:.1f} min ({total:.0f}s)", "",
+           f"**Visual style:** {script['style_bible']}", ""]
+    t = 0.0
+    for sc in script["scenes"]:
+        est = sc.get("est_seconds") or 0
+        out += [f"## दृश्य {sc['id']}  ({int(t // 60)}:{int(t % 60):02} · ~{est:.0f}s)", "",
+                dialogue.transcript(sc, names), "",
+                f"> Visual: {sc['visual_en']}", ""]
+        if sc.get("fact_ids"):
+            out += ["Sources: " + "; ".join(f"{fid} ({', '.join(facts[fid]['source_ids'])})" if fid in facts else fid
+                                           for fid in sc["fact_ids"]), ""]
+        t += est
+    return "\n".join(out)

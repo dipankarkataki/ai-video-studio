@@ -7,11 +7,11 @@ from typing import Dict, List
 
 from google.genai import types
 
-from .. import config
-from ..errors import QuotaExhausted
-from ..gemini import _retry, client
-from . import store, tools
-from .tools import BHIM, CONTENT, CREATOR, MEDIA, TOOLS_MGR, Cancelled, Ctx
+from app.core import config
+from app.core.errors import QuotaExhausted
+from app.ai.gemini import _retry, client
+from app.bhim import store, tools
+from app.bhim.tools import BHIM, CONTENT, CREATOR, MEDIA, TOOLS_MGR, Cancelled, Ctx
 
 AGENTS: Dict[str, dict] = {
     CONTENT: {
@@ -259,7 +259,7 @@ def _call(name: str, args: dict, ctx: Ctx, task: dict) -> dict:
     if name == "start_video_project":
         return orch.start_video_project(ctx, args)
     if name == "install_package":
-        from . import packages
+        from app.bhim import packages
         return packages.request(ctx.sid, ctx.task_id, args.get("package", "").strip(), args.get("reason", ""))
     if name == "list_tools":
         return {"ok": True, "result": tools.tool_list()}

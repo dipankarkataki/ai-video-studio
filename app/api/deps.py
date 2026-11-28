@@ -1,0 +1,33 @@
+"""Helpers shared by the routers: load a project, check that it is idle and at the right stage."""
+
+from fastapi import HTTPException
+
+from app.studio import storage
+
+
+def _load(slug: str) -> dict:
+    try:
+        return storage.load(slug)
+    except FileNotFoundError:
+        raise HTTPException(404, "Project not found")
+
+
+def _busy(d: dict) -> bool:
+    return (d.get("job") or {}).get("state") == "running" or bool(d.get("queue"))
+
+
+def _require_idle(d: dict) -> None:
+    if _busy(d):
+        raise HTTPException(409, "A step is already running for this project - wait for it to finish.")
+
+
+def _require_stage(d: dict, *stages: str) -> None:
+    if d.get("stage") not in stages:
+        raise HTTPException(409, f"Not possible at this stage ({d.get('stage')}).")
+
+
+def _shot(d: dict, shot_id: str) -> dict:
+    try:
+        return storage.find_shot(d, shot_id)
+    except KeyError:
+        raise HTTPException(404, "Shot not found")

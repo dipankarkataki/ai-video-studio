@@ -1,17 +1,18 @@
 """BHIM - the studio manager. Understand → Plan → Delegate → Execute (parallel where possible) → Validate →
 Assemble → Deliver. BHIM is the single point of contact; agents only talk to each other through it."""
 import json
-import threading
 import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List, Optional
 
-from .. import config, genres, llm
-from ..errors import QuotaExhausted
-from . import agents, store, tools
-from .store import (ASSIGNED, AWAITING_USER, CANCELLED, COMPLETED, FAILED, IN_PROGRESS, PENDING, WAITING)
-from .tools import Cancelled, Ctx
+from app.core import config
+from app.studio import genres
+from app.ai import llm
+from app.core.errors import QuotaExhausted
+from app.bhim import agents, store, tools
+from app.bhim.store import (ASSIGNED, AWAITING_USER, CANCELLED, COMPLETED, FAILED, IN_PROGRESS, PENDING, WAITING)
+from app.bhim.tools import Cancelled, Ctx
 
 MAX_PARALLEL = 3
 _turn_queues: Dict[str, ThreadPoolExecutor] = {}
@@ -360,8 +361,8 @@ class Orchestrator:
                 "note": "The tool is now in your tool list - call it directly."}
 
     def start_video_project(self, ctx: Ctx, args: dict) -> dict:
-        from .. import main  # lazy: main imports this package
-        from .. import channels
+        from app.api import projects as main  # lazy: the API imports this package
+        from app.studio import channels
         script_text = None
         if args.get("script_file"):
             p = ctx.path(args["script_file"])
@@ -410,7 +411,7 @@ ORCH = Orchestrator()
 
 
 def _video_context(sid: str) -> str:
-    from . import bridge
+    from app.bhim import bridge
     try:
         return bridge.plan_context(sid)
     except Exception:  # noqa: BLE001
@@ -418,12 +419,12 @@ def _video_context(sid: str) -> str:
 
 
 def _channels():
-    from .. import channels
+    from app.studio import channels
     return channels.list_all()
 
 
 def _valid_voice(v) -> bool:
-    from .. import voices
+    from app.ai import voices
     return bool(v) and voices.is_valid(v)
 
 
@@ -434,7 +435,7 @@ def _say(sid: str, text: str, kind: str = "answer", turn: str = "", files: Optio
     msg = {"role": "bhim", "text": text, "kind": kind, "turn": turn, "files": files or [], "links": links or [],
            "at": time.time()}
     store.update(sid, lambda d: d["messages"].append(msg))
-    from . import bridge
+    from app.bhim import bridge
     bridge.mirror(sid, msg)  # chats linked to a video project also report in its Video Assistant panel
 
 

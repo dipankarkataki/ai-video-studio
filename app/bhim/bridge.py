@@ -11,9 +11,9 @@ import shutil
 import time
 from typing import List
 
-from .. import storage
-from . import sandbox, store
-from .tools import BHIM, CONTENT, CREATOR, MEDIA, S, SL, Ctx, tool
+from app.studio import storage
+from app.bhim import sandbox, store
+from app.bhim.tools import BHIM, CONTENT, CREATOR, MEDIA, S, SL, Ctx, tool
 
 
 # ================================================================ links
@@ -37,7 +37,7 @@ def linked_session(slug: str) -> str:
 
 def ask_bhim(slug: str, task: str, upload_ids: List[str]) -> str:
     """Called by the Video Assistant. Copies the attached uploads into the chat and posts the brief."""
-    from . import orchestrator
+    from app.bhim import orchestrator
     d = storage.load(slug)
     sid = linked_session(slug)
     files = []
@@ -134,7 +134,7 @@ def _project_files(slug: str) -> List[str]:
       "characters, style, background sounds and its files. With no project (and no project linked to this chat) "
       "it lists the projects.", {"project": S}, {MEDIA, CREATOR, BHIM, CONTENT})
 def video_project_info(ctx: Ctx, project: str = ""):
-    from .. import assistant
+    from app.studio import assistant
     try:
         slug = _slug(ctx, project)
     except ValueError:
@@ -172,7 +172,7 @@ def import_from_video_project(ctx: Ctx, path: str, project: str = ""):
       "Video Studio. Be explicit, e.g. 'Use the attached image as the image of shot 3a'.",
       {"instruction": S, "files": SL, "project": S}, {MEDIA, CREATOR, BHIM}, required=("instruction",))
 def apply_to_video_project(ctx: Ctx, instruction: str, files: List[str] = None, project: str = ""):
-    from .. import assistant
+    from app.studio import assistant
     slug = _slug(ctx, project)
     ids = []
     for f in files or []:

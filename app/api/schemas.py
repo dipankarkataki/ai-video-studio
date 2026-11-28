@@ -1,0 +1,62 @@
+"""Request bodies shared by several routers."""
+from typing import Dict, List, Optional
+
+from pydantic import BaseModel, Field
+
+from app.core import config
+from app.studio import genres
+from app.studio import series
+
+
+class NewProject(BaseModel):
+    topic: str = Field(min_length=3)
+    channel_id: Optional[str] = None
+    genre: str = genres.DEFAULT_GENRE
+    research: Optional[bool] = None  # None = genre default (facts: yes, fiction: no)
+    duration_min: Optional[float] = Field(None, ge=0.5, le=series.MAX_TOTAL_MIN)  # over 30 min → made in parts   # not needed with script_text (measured from it)
+    script_text: Optional[str] = Field(None, max_length=300_000)  # the creator's own finished script
+    language_style: str = "conversational"
+    audience: str = ""
+    notes: str = ""
+    voice: str = config.DEFAULT_VOICE
+
+
+class ScriptEdit(BaseModel):
+    title_hi: Optional[str] = None
+    style_bible: Optional[str] = None
+    characters: Optional[List[dict]] = None
+    scenes: List[dict]
+
+
+class Feedback(BaseModel):
+    feedback: str = Field(min_length=2)
+
+
+class Rejection(BaseModel):
+    feedback: str = ""
+    prompt: Optional[str] = None  # the creator's own edited prompt (optional)
+
+
+class Settings(BaseModel):
+    voice: Optional[str] = None
+    pronunciations: Optional[Dict[str, str]] = None
+    burn_subtitles: Optional[bool] = None
+    music_volume: Optional[float] = None
+    genre: Optional[str] = None
+    ambience_volume: Optional[float] = None  # background sounds level, 0 = off
+    sfx_volume: Optional[float] = None       # sound effects level, 0 = off
+    title_card: Optional[bool] = None        # cinematic title over the opening of the story
+    title_card_text: Optional[str] = Field(None, max_length=120)  # "" = the script's Hindi title
+    channel_id: Optional[str] = None
+    intro_mode: Optional[str] = None   # default | custom | channel | none
+    outro_mode: Optional[str] = None   # default | custom | none | same_as_intro
+
+
+class ShotEdit(BaseModel):
+    image_prompt_en: Optional[str] = None
+    motion_prompt_en: Optional[str] = None
+
+
+class VoicePreview(BaseModel):
+    voice: str
+    text: str = "नमस्ते दोस्तों! आज हम एक बहुत ही दिलचस्प विषय के बारे में बात करेंगे।"

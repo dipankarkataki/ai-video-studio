@@ -6,14 +6,16 @@ returns a dict {"ok": bool, "result"/"error": ..., "files": [paths relative to t
 import json
 import re
 import shutil
-import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-from .. import config, gemini, media, sounds
-from . import docs, sandbox, store
+from app.core import config
+from app.ai import gemini
+from app.media import ffmpeg as media
+from app.media import sounds
+from app.bhim import docs, sandbox, store
 
 TOOLS_DIR = store.WORKSPACE / "tools"
 TOOLS_DIR.mkdir(parents=True, exist_ok=True)
@@ -252,7 +254,7 @@ def edit_image(ctx: Ctx, file: str, instruction: str, filename: str = ""):
                                                "hi-in-podcaster-6 (see list_voices), or classic names like Kore"}, "filename": S,
        "speed": {**N, "description": "0.85-1.15, 1 = normal"}}, {MEDIA}, ["text"])
 def generate_speech(ctx: Ctx, text: str, voice: str = "", filename: str = "voice", speed: float = 1.0):
-    from .. import voices
+    from app.ai import voices
     if voice and not voices.is_valid(voice):
         return {"ok": False, "error": f"Unknown voice '{voice}' - call list_voices"}
     out = ctx.out(filename, ".wav")
@@ -266,7 +268,7 @@ def generate_speech(ctx: Ctx, text: str, voice: str = "", filename: str = "voice
       "fit best. Optional filters.", {"genre": S, "gender": {"type": "string", "enum": ["female", "male", "neutral"]}},
       {MEDIA, CREATOR})
 def list_voices(ctx: Ctx, genre: str = "", gender: str = ""):
-    from .. import voices
+    from app.ai import voices
     vs = [v for v in voices.data()["voices"] if not gender or v["gender"] == gender]
     if genre:
         vs.sort(key=lambda v: -int(v.get("fit", {}).get(genre, 0)))
@@ -465,7 +467,7 @@ def convert_file(ctx: Ctx, file: str, to: str):
       "conflicts and claims that could not be verified.",
       {"topic": S, "focus": {**S, "description": "what to find out / questions to answer"}}, {CONTENT, BHIM}, ["topic"])
 def web_research(ctx: Ctx, topic: str, focus: str = ""):
-    from .. import llm
+    from app.ai import llm
     brief = llm.research(topic, 3, "", notes=focus)
     out = ctx.out(f"research-{topic[:30]}", ".json")
     out.write_text(json.dumps(brief, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -646,13 +648,13 @@ def execute(ctx: Ctx, name: str, args: dict) -> dict:
     except Cancelled:
         raise
     except Exception as e:  # noqa: BLE001 - report to the agent so it can recover
-        from ..errors import QuotaExhausted
+        from app.core.errors import QuotaExhausted
         if isinstance(e, QuotaExhausted):
             raise
         return {"ok": False, "error": f"{type(e).__name__}: {str(e)[:800]}"}
 
 
-from . import packages  # noqa: E402
-from . import bridge  # noqa: E402,F401  - registers the Video Studio tools
+from app.bhim import packages  # noqa: E402
+from app.bhim import bridge  # noqa: E402,F401  - registers the Video Studio tools
 packages.allow_installed()
 load_dynamic()

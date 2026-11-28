@@ -13,8 +13,8 @@ import time
 from pathlib import Path
 from typing import Dict, List
 
-from ..config import ROOT
-from . import sandbox, store
+from app.core.config import ROOT
+from app.bhim import sandbox, store
 
 REQS = ROOT / "requirements-bhim.txt"
 STATE = store.WORKSPACE / "packages.json"

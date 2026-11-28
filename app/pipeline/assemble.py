@@ -1,0 +1,209 @@
+"""Joining scenes into the video: sound design, music bed, title card, subtitles, quality checks."""
+import shutil
+import time
+from pathlib import Path
+from typing import List, Optional
+
+from app.studio import branding
+from app.studio import genres
+from app.ai import llm
+from app.media import ffmpeg as media
+from app.media import sounds
+from app.studio import storage
+from app.media import titlecard
+from app.core.config import (MUSIC_DIR, STILLS_MODE)
+from app.pipeline.jobs import _log, _p, _progress
+
+
+def assemble(slug: str, preview: bool = False) -> None:
+    """preview=True builds a free animatic from the still images (no Veo needed)."""
+    d = storage.load(slug)
+    pdir = _p(slug)
+    work = pdir / "work"
+    work.mkdir(exist_ok=True)
+    scenes = d["script"]["scenes"]
+    scene_files, srt_scenes, t = [], [], 0.0
+    total = len(scenes)
+    fallbacks = []
+    order = {x["id"]: k for k, x in enumerate(storage.all_shots(d))}
+    g = genres.get(d["settings"].get("genre"))
+    bed_volume = float(d["settings"].get("ambience_volume", g["bed"]))
+    suffix_tag = "p" if preview else "f"
+    if bed_volume > 0 and any("sound" not in sc for sc in scenes):
+        _progress(slug, 0, total, "Choosing background sounds for each scene…")
+        design_sound(slug)
+        d = storage.load(slug)
+        scenes = d["script"]["scenes"]
+
+    for i, sc in enumerate(scenes):
+        _progress(slug, i, total, f"Assembling scene {i + 1}/{total}")
+        parts = []
+        for sh in sc["shots"]:
+            norm = work / f"norm_{storage.shot_stem(sh)}.mp4"
+            clip = pdir / sh["clip"].split("?")[0] if sh.get("clip") else None
+            if not preview and not STILLS_MODE and clip and clip.exists() and sh.get("clip_status") == "done":
+                media.normalize_clip(clip, norm)
+            else:
+                if not preview and not STILLS_MODE:
+                    fallbacks.append(sh["id"])
+                # stills: the shot is exactly as long as its share of the narration (no 4/6/8s clip rounding)
+                secs = sh["duration"] if not STILLS_MODE else sc["scene_duration"] / len(sc["shots"]) + 0.1
+                media.still_to_clip(storage.image_file(slug, sh), secs, norm,
+                                    motion=media.kb_motion(sh.get("motion_prompt_en", ""), order[sh["id"]]),
+                                    amount=g["kb"])
+            parts.append(norm)
+        scene_out = work / f"scene_{sc['id']:03}.mp4"
+        bed = _scene_bed(sc, work, f"{suffix_tag}{sc['id']:03}") if bed_volume > 0 else None
+        fx = pdir / sc["sfx_audio"] if sc.get("sfx_audio") and (pdir / sc["sfx_audio"]).exists() else None
+        media.build_scene(parts, pdir / sc["audio"], sc["scene_duration"], scene_out, fade=g["fade"],
+                          bed=bed, bed_volume=bed_volume, sfx=fx,
+                          sfx_volume=float(d["settings"].get("sfx_volume", 1.0)))
+        if i == 0 and d["settings"].get("title_card", True):  # cinematic title over the opening, then it fades
+            _progress(slug, i, total, "Adding the cinematic title…")
+            sc_ = d["script"]
+            if not titlecard.apply(scene_out, d["settings"].get("title_card_text") or sc_["title_hi"],
+                                   sc_.get("title_en", ""), d["settings"].get("genre", ""), work):
+                _log(slug, "Title card skipped: Hindi text can't be drawn on this computer (brew install fribidi)")
+        scene_files.append(scene_out)
+        if sc.get("timeline"):  # one subtitle cue group per spoken line, timed exactly
+            srt_scenes += [{"narration_hi": e["text_hi"], "start": t + e["start"], "speech": e["end"] - e["start"]}
+                           for e in sc["timeline"] if e["kind"] == "line"]
+        else:
+            srt_scenes.append({"narration_hi": sc["narration_hi"], "start": t, "speech": sc["audio_duration"]})
+        t += sc["scene_duration"]
+
+    _progress(slug, total, total, "Joining all scenes…")
+    name = d["script"].get("slug_en") or slug
+    suffix = "_preview" if preview else ""
+    joined = work / f"joined{suffix}.mp4"
+    media.concat_scenes(scene_files, joined)
+
+    music = _pick_music(pdir)
+    current = joined
+    if music:
+        _progress(slug, total, total, "Mixing background music…")
+        mixed = work / f"mixed{suffix}.mp4"
+        media.mix_music(joined, music, mixed, d["settings"].get("music_volume", 0.18))
+        current = mixed
+
+    out_dir = work if preview else pdir / "publish"
+    intro = None if preview else branding.resolve(d, "intro")
+    outro = None if preview else branding.resolve(d, "outro")
+    intro_s = round(media.duration(intro), 3) if intro else 0.0
+    outro_s = round(media.duration(outro), 3) if outro else 0.0
+
+    main_srt = work / f"main{suffix}.hi.srt"  # timed for the generated part (burned into it)
+    media.make_srt(srt_scenes, main_srt)
+    srt = out_dir / f"{name}.hi.srt"           # timed for the full video (for YouTube captions)
+    media.make_srt(srt_scenes, srt, offset=intro_s)
+    final = out_dir / f"{name}{suffix}.mp4"
+    main_out = work / f"main{suffix}.mp4" if (intro or outro) else final
+    burned = False
+    if d["settings"].get("burn_subtitles", True):
+        _progress(slug, total, total, "Burning Hindi subtitles…")
+        burned = media.burn_subtitles(current, main_srt, main_out)
+    if not burned:
+        shutil.copyfile(current, main_out)
+    if intro or outro:
+        _progress(slug, total, total, "Adding intro and ending videos…")
+        media.join_with_bumpers(intro, main_out, outro, final)
+
+    result = {"video": storage.rel(final, slug), "srt": storage.rel(srt, slug, bust=False),
+              "duration": round(media.duration(final), 1), "subtitles_burned": burned,
+              "music": music.name if music else None, "fallback_shots": fallbacks,
+              "intro": intro.name if intro else None, "intro_seconds": intro_s,
+              "outro": outro.name if outro else None, "outro_seconds": outro_s}
+
+    if not preview:
+        _progress(slug, total, total, "Running quality checks…")
+        checks = media.quality_check(final, t + intro_s + outro_s, d["settings"]["duration_min"] * 60 + intro_s + outro_s,
+                                     stills=STILLS_MODE)
+        if STILLS_MODE:
+            checks.insert(0, {"name": "All scenes present, in order", "ok": True,
+                              "detail": f"{len(scenes)} scenes, {len(storage.all_shots(d))} images with zoom/pan "
+                                        "(free stills mode - no AI video)"})
+        else:
+            checks.insert(0, {"name": "All scenes present, in order, every shot animated", "ok": not fallbacks,
+                              "detail": (f"{len(scenes)} scenes; still-image fallback used for: {', '.join(fallbacks)}"
+                                         if fallbacks else f"{len(scenes)} scenes, {len(storage.all_shots(d))} clips")})
+        checks.append({"name": "Subtitles match approved narration", "ok": True,
+                       "detail": "generated directly from the approved script text"
+                                 + (f"; .srt shifted {intro_s:.1f}s for the intro" if intro_s else "")})
+        checks.append({"name": "Intro / ending", "ok": True,
+                       "detail": (f"intro {intro.name} ({intro_s:.1f}s)" if intro else "no intro") + " · "
+                                 + (f"ending {outro.name} ({outro_s:.1f}s)" if outro else "no ending")})
+        result["checks"] = checks
+        _write_quality_report(slug, checks, result)
+
+    def fn(data):
+        data["preview" if preview else "final"] = result
+        if not preview:
+            data["stage"] = "review"
+    storage.update(slug, fn)
+    if not preview:
+        failed = [c["name"] for c in result["checks"] if not c["ok"]]
+        _log(slug, f"Review copy assembled: publish/{final.name} ({result['duration']}s). "
+                   + (f"Checks needing attention: {', '.join(failed)}" if failed else "All quality checks passed."))
+
+
+def design_sound(slug: str) -> None:
+    """AI sound designer: pick background layers for every scene (never fails the step)."""
+    d = storage.load(slug)
+    try:
+        picks = llm.design_sound(d["script"], d["settings"].get("genre", ""), sounds.catalog())
+    except Exception as e:  # noqa: BLE001 - background sound is a bonus
+        _log(slug, f"Background sound design failed ({str(e)[:120]}) - video will have no background sounds")
+        picks = {}
+
+    def fn(x):
+        for sc in x["script"]["scenes"]:
+            sc["sound"] = picks.get(sc["id"], {"layers": [], "mood": ""})
+    storage.update(slug, fn)
+    used = sorted({l["id"] for p in picks.values() for l in p["layers"]})
+    _log(slug, f"Background sounds chosen: {', '.join(used) or 'none'}")
+
+
+def set_scene_sound(slug: str, scene_id: int, layers: List[dict], mood: str = "") -> None:
+    ids = {c["id"] for c in sounds.catalog()}
+    bad = [l["id"] for l in layers if l["id"] not in ids]
+    if bad:
+        raise ValueError(f"Unknown sound(s): {', '.join(bad)}")
+
+    def fn(x):
+        sc = next(s for s in x["script"]["scenes"] if s["id"] == scene_id)
+        sc["sound"] = {"layers": [{"id": l["id"], "volume": max(0.1, min(1.0, float(l.get("volume", 0.6))))}
+                                  for l in layers][:3], "mood": mood or (sc.get("sound") or {}).get("mood", "")}
+        if x.get("final"):
+            x["final"]["stale"] = True
+    storage.update(slug, fn)
+
+
+def _scene_bed(sc: dict, work: Path, tag: str) -> Optional[Path]:
+    layers = []
+    tonal = ("pad_", "om_drone", "playful_pluck", "tension_pulse", "dark_drone")
+    for l in (sc.get("sound") or {}).get("layers", []):
+        f = sounds.resolve(l["id"])
+        if f:  # tonal layers compete with voices (same frequencies) → quieter
+            layers.append((f, l["volume"] * (0.4 if any(t in l["id"] for t in tonal) else 1.0)))
+    if not layers:
+        return None
+    out = work / f"bed_{tag}.wav"
+    media.make_bed(layers, sc["scene_duration"], out)
+    return out
+
+
+def _write_quality_report(slug: str, checks: List[dict], result: dict) -> None:
+    lines = ["# Quality checks", "", f"Checked: {time.strftime('%Y-%m-%d %H:%M')}",
+             f"Video: {result['video'].split('?')[0]} ({result['duration']}s)", "",
+             "| Check | Result | Detail |", "|---|---|---|"]
+    lines += [f"| {c['name']} | {'PASS' if c['ok'] else 'CHECK'} | {c['detail']} |" for c in checks]
+    (_p(slug) / "production" / "quality-checks.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _pick_music(pdir: Path):
+    for folder in (pdir, MUSIC_DIR):
+        for ext in ("mp3", "m4a", "wav", "aac", "ogg"):
+            found = sorted(folder.glob(f"*.{ext}"))
+            if found:
+                return found[0]
+    return None

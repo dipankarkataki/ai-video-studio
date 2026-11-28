@@ -10,3 +10,6 @@ workspace/
 assets/sounds/_builtin/
 assets/sfx/_found/
 *.log
+logs/
+.pytest_cache/
+.ruff_cache/

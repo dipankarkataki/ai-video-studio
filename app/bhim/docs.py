@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Callable, List, Optional
 from xml.etree import ElementTree
 
-from ..config import FONTS_DIR
+from app.core.config import FONTS_DIR
 
 FONT_REG = FONTS_DIR / "Mukta-SemiBold.ttf"
 FONT_BOLD = FONTS_DIR / "Mukta-Bold.ttf"

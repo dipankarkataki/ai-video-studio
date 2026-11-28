@@ -1,0 +1,133 @@
+"""Genre presets: one place that sets the mood of every step.
+
+The TTS model speaks every word it is given (it can't take instructions), so pace and mood in the
+voice come from: how the script is written (sentence length, punctuation, pauses), the voice chosen,
+a small tempo change applied to the recording, and the pause between scenes.
+"""
+from typing import Dict
+
+GENRES: Dict[str, dict] = {
+    "devotional": {
+        "label": "🙏 Devotional / Mythology", "fiction": False, "voice": "Sulafat",
+        "wpm": 125, "tempo": 0.97, "pause": 0.9, "kb": 0.08, "fade": 0.6, "bed": 0.22,
+        "script": "Reverent, warm and devotional storytelling of Hindu scriptures, deities and legends. Measured, "
+                  "graceful sentences; let moments of wonder breathe with pauses (…). Respect all traditions; when "
+                  "texts differ, say so ('पुराणों के अनुसार…'). End with a gentle, uplifting thought.",
+        "visual": "Divine, luminous, richly coloured Indian devotional art: golden light, temples, soft glow, "
+                  "intricate traditional details, majestic and serene.",
+        "camera": "Slow, graceful moves: gentle push-ins on deities, slow reveals, calm pans.",
+        "sound": "om drone, temple bells, warm pads, soft wind; peaceful and sacred.",
+    },
+    "educational": {
+        "label": "📚 Educational / Explainer", "fiction": False, "voice": "Charon",
+        "wpm": 145, "tempo": 1.0, "pause": 0.5, "kb": 0.12, "fade": 0.35, "bed": 0.14,
+        "script": "Clear, curious, friendly explainer. Hook with a question, explain step by step with everyday "
+                  "examples and analogies, recap at the end. Conversational, confident pace.",
+        "visual": "Clean, bright, modern illustration or 3D explainer look; clear subjects, simple backgrounds.",
+        "camera": "Steady, clear framing; moderate push-ins and pans that follow the explanation.",
+        "sound": "light, positive pads; subtle ambience that fits each topic.",
+    },
+    "history": {
+        "label": "🏛️ History / Documentary", "fiction": False, "voice": "Rasalgethi",
+        "wpm": 135, "tempo": 0.98, "pause": 0.7, "kb": 0.1, "fade": 0.5, "bed": 0.18,
+        "script": "Authoritative documentary narration. Set the scene with time and place, build the story "
+                  "chronologically, add human detail, close with the event's legacy. Only verified facts.",
+        "visual": "Cinematic, realistic historical scenes with period-accurate clothing and architecture, "
+                  "muted film-like colours, dramatic natural light.",
+        "camera": "Slow documentary moves: Ken Burns style pans across scenes, slow push-ins on key details.",
+        "sound": "wind, distant ambience of the setting, low warm or tense pads depending on the moment.",
+    },
+    "horror": {
+        "label": "👻 Horror", "fiction": True, "voice": "Algenib",
+        "wpm": 115, "tempo": 0.93, "pause": 1.3, "kb": 0.07, "fade": 0.8, "bed": 0.32,
+        "script": "Slow-burn suspense in the style of a Hindi horror story told at night. Short sentences. Long "
+                  "pauses written as '…'. Build dread with small eerie details and sounds, use the second person "
+                  "('आप') to pull the listener in, delay the reveal, end on a chilling twist. Creepy, not gory: "
+                  "no graphic violence or blood (YouTube-safe).",
+        "visual": "Dark, eerie, cinematic horror look: low-key lighting, deep shadows, cold desaturated blue-green "
+                  "tones, fog, moonlight, abandoned places; unsettling but not gory.",
+        "camera": "Very slow creeping push-ins, lingering wide shots, off-centre framing, shapes half-hidden in shadow.",
+        "sound": "dark drone, wind, heartbeat, clock ticks, night crickets; silence-heavy and tense.",
+    },
+    "mystery": {
+        "label": "🕵️ Thriller / Mystery", "fiction": True, "voice": "Orus",
+        "wpm": 135, "tempo": 0.98, "pause": 0.9, "kb": 0.1, "fade": 0.5, "bed": 0.26,
+        "script": "Gripping mystery/thriller. Open with an intriguing question or crime, plant clues, raise the stakes "
+                  "scene by scene, cliffhanger lines between scenes, satisfying reveal. Tight, punchy sentences.",
+        "visual": "Moody neo-noir: high contrast, rain-wet streets, neon and lamp light, silhouettes, deep shadows.",
+        "camera": "Tense slow push-ins, reveals from behind objects, close-ups on clues.",
+        "sound": "tension pulse, clock ticks, rain, city hum, tense pads.",
+    },
+    "fantasy": {
+        "label": "🐉 Fantasy / Adventure", "fiction": True, "voice": "Gacrux",
+        "wpm": 135, "tempo": 0.98, "pause": 0.8, "kb": 0.12, "fade": 0.5, "bed": 0.25,
+        "script": "Epic, wondrous fantasy adventure. Vivid world-building, a hero's journey, magic, mythical "
+                  "creatures, rising action and a triumphant or bittersweet ending. Rich but easy-to-follow Hindi.",
+        "visual": "Epic painterly fantasy art: magical glowing light, vast landscapes, castles and forests, rich "
+                  "saturated colours, cinematic scale.",
+        "camera": "Sweeping wide reveals, slow push-ins on magical moments, grand pans across landscapes.",
+        "sound": "magical shimmer pads, wind, fire, ocean waves for journeys; adventurous mood.",
+    },
+    "scifi": {
+        "label": "🚀 Sci-Fi", "fiction": True, "voice": "Iapetus",
+        "wpm": 140, "tempo": 1.0, "pause": 0.7, "kb": 0.1, "fade": 0.45, "bed": 0.24,
+        "script": "Imaginative science fiction: a big 'what if', futuristic technology, space or the future, a "
+                  "human dilemma at its heart, thought-provoking ending.",
+        "visual": "Sleek futuristic sci-fi: neon and cool blue light, spaceships, high-tech cities, vast space vistas.",
+        "camera": "Smooth gliding moves, slow reveals of huge structures, steady push-ins on tech details.",
+        "sound": "space hum, tense or wondrous pads, city hum for future cities.",
+    },
+    "comedy": {
+        "label": "😂 Comedy", "fiction": True, "voice": "Puck",
+        "wpm": 165, "tempo": 1.07, "pause": 0.35, "kb": 0.16, "fade": 0.2, "bed": 0.2,
+        "script": "Fast-paced, family-friendly Hindi comedy. Relatable everyday situations, funny characters, "
+                  "exaggeration, quick back-and-forth, setups and punchlines, a running gag, short snappy "
+                  "sentences with '!' and '?' energy. Clean humour - no insults to religion, caste, gender or body.",
+        "visual": "Bright, colourful, exaggerated cartoon style with expressive faces and funny poses, saturated colours.",
+        "camera": "Snappy, energetic moves: quick zooms on reactions, bouncy framing.",
+        "sound": "playful plucks, light warm pads, everyday ambience of the scene.",
+    },
+    "kids": {
+        "label": "🧸 Kids story", "fiction": True, "voice": "Leda",
+        "wpm": 120, "tempo": 0.97, "pause": 0.8, "kb": 0.1, "fade": 0.45, "bed": 0.2,
+        "script": "Gentle, cheerful children's story (ages 4-10). Very simple Hindi words, short sentences, cute "
+                  "animal or child characters, repetition kids enjoy, friendly sounds, a clear moral at the end "
+                  "('इस कहानी से हमें सीख मिलती है…'). Nothing scary, violent or sad without a happy resolution.",
+        "visual": "Soft, cute, colourful storybook / 3D animated style for kids, rounded friendly characters, "
+                  "bright cheerful lighting.",
+        "camera": "Gentle, bouncy, playful moves; clear and simple framing.",
+        "sound": "playful plucks, warm pads, birds-like night crickets for night scenes, soft wind.",
+    },
+    "motivational": {
+        "label": "🔥 Motivational", "fiction": False, "voice": "Alnilam",
+        "wpm": 140, "tempo": 1.0, "pause": 0.7, "kb": 0.13, "fade": 0.4, "bed": 0.26,
+        "script": "Powerful, emotional motivational speech. Start with a struggle the viewer feels, build intensity, "
+                  "short punchy lines, repetition for impact, end with a strong call to action. Only real, "
+                  "verified quotes and stories.",
+        "visual": "Cinematic, inspiring imagery: sunrise, mountains, athletes, determined people, warm golden light.",
+        "camera": "Rising, building moves: slow push-ins that speed up toward the climax, uplifting reveals.",
+        "sound": "warm pads building in intensity, heartbeat for tension, wind on mountain tops.",
+    },
+}
+
+DEFAULT_GENRE = "devotional"
+
+
+def get(genre: str) -> dict:
+    g = dict(GENRES.get(genre or DEFAULT_GENRE, GENRES[DEFAULT_GENRE]))
+    g["id"] = genre if genre in GENRES else DEFAULT_GENRE
+    return g
+
+
+def default_voice(genre: str) -> str:
+    try:
+        from app.ai import voices
+        return voices.best_for(genre) or GENRES[genre]["voice"]
+    except Exception:  # noqa: BLE001
+        return GENRES.get(genre, GENRES[DEFAULT_GENRE])["voice"]
+
+
+def public() -> list:
+    """For the UI: id, label, fiction flag, default voice, words-per-minute, short description."""
+    return [{"id": k, "label": v["label"], "fiction": v["fiction"], "voice": default_voice(k), "wpm": v["wpm"],
+             "about": v["script"].split(".")[0] + "."} for k, v in GENRES.items()]

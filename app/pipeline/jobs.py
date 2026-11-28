@@ -1,5 +1,6 @@
 """Background jobs for a project: one queue per project, progress, log, approvals and shared helpers."""
 import contextvars
+import math
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -27,6 +28,21 @@ def _set_job(slug: str, **kw) -> None:
         job.update(kw)
         job["updated_at"] = time.time()
     storage.update(slug, fn)
+
+
+def shots_for(scene_seconds: float, settings: dict) -> tuple:
+    """How many pictures a scene gets and each one's clip length. AI video: one clip per ≤8 s (the model's limit).
+    Stills: one picture per ~STILL_SECONDS (the video's own choice), never held longer than the maximum - every
+    picture drawn is one that is used, and none are drawn just to fill time."""
+    from app.core.config import STILL_RANGE, STILL_SECONDS, STILLS_MODE, VEO_DURATIONS, VEO_MAX_SECONDS
+    if STILLS_MODE:
+        lo, hi = STILL_RANGE
+        target = min(hi, max(lo, float(settings.get("still_seconds") or STILL_SECONDS)))
+        n = max(1, round(scene_seconds / target), math.ceil(scene_seconds / hi))
+        return n, round(scene_seconds / n, 1)
+    n = max(1, math.ceil(scene_seconds / VEO_MAX_SECONDS))
+    per = scene_seconds / n
+    return n, next((x for x in VEO_DURATIONS if x >= per), VEO_MAX_SECONDS)
 
 
 def _progress(slug: str, done: int, total: int, message: str) -> None:

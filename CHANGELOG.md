@@ -2,6 +2,7 @@
 
 ## 2.3.0 — 28 Nov 2026 · Stop, BHIM everywhere, mixed genres
 
+- **Lower Gemini cost - only what the video uses:** in stills mode a picture now stays on screen ~14 s (choose 6-20 s per video in New video or Details; a long video uses one pace for all parts) instead of the AI-video 8 s limit: about 45% fewer images (a 22-min part: ~95 instead of ~180). Instagram/Status images are made only when you click their button on the Publish tab. Light tasks (script line sorting, sound design, prompt fixes, spoken-direction check) use the fast model `gemini-3.8-flash` (`GEMINI_FAST_MODEL`), priced separately on the spend page. New-video estimates use the measured ~$0.085 per image.
 - **Approved videos stay editable:** approval no longer deletes images, clips, voice or uploads, and merging a long video no longer deletes its parts. Files are deleted only when the project is deleted (via the Trash). New **✏️ Re-open for editing** on an approved video or part (also via BHIM): back to review, edit, re-assemble, approve again. Re-opening a part re-opens the long video for a new merge. Videos approved earlier had their files deleted and can't be re-opened.
 - **One channel per long video:** assigning a channel on the whole video or any part applies it to all parts; the channel's intro and ending go once on the complete video.
 - Fixed: the 🧠 BHIM button inside a video didn't show its panel.

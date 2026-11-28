@@ -1,5 +1,4 @@
 """Steps 4-5 - style reference, character sheets, the test image and all shot images."""
-import math
 import shutil
 from pathlib import Path
 from typing import List, Optional
@@ -8,11 +7,11 @@ from app.ai import gemini
 from app.ai import llm
 from app.studio import series
 from app.studio import storage
-from app.core.config import (IMAGE_CONCURRENCY, VEO_DURATIONS,
-                     VEO_MAX_SECONDS)
+from app.core.config import IMAGE_CONCURRENCY
 from app.core.errors import GenerationBlocked
 from app.pipeline.assemble import design_sound
-from app.pipeline.jobs import _channel_brief, _log, _p, _parallel, _progress, _update_shot, approve, delete_rejected
+from app.pipeline.jobs import (_channel_brief, _log, _p, _parallel, _progress, _update_shot, approve, delete_rejected,
+                               shots_for)
 
 
 def plan_and_test_image(slug: str) -> None:
@@ -22,9 +21,7 @@ def plan_and_test_image(slug: str) -> None:
     # --- 4a. shot count from the measured narration, then Gemini writes the shots
     specs = []
     for sc in d["script"]["scenes"]:
-        n = max(1, math.ceil(sc["scene_duration"] / VEO_MAX_SECONDS))
-        per = sc["scene_duration"] / n
-        clip_len = next((x for x in VEO_DURATIONS if x >= per), VEO_MAX_SECONDS)
+        n, clip_len = shots_for(sc["scene_duration"], d["settings"])
         specs.append({"scene_id": sc["id"], "narration_hi": sc["narration_hi"], "visual_en": sc["visual_en"],
                       "characters": sc.get("characters", []), "duration_seconds": round(sc["audio_duration"], 1),
                       "n_shots": n, "_clip_len": clip_len})

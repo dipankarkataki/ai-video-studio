@@ -13,7 +13,7 @@ from app.media import ffmpeg as media
 from app.studio import series
 from app.media import sfx
 from app.studio import storage
-from app.core.config import GEMINI_TEXT_MODEL, GEMINI_TTS_MODEL
+from app.core.config import GEMINI_FAST_MODEL, GEMINI_TTS_MODEL
 from app.pipeline.jobs import _log, _p, _progress, delete_rejected
 
 
@@ -166,7 +166,7 @@ def _spoken_tags(slug: str, items: List[tuple]) -> List[int]:
               "required": ["spoken_direction_clips"]}
     try:
         r = gemini._retry(lambda: gemini.client().models.generate_content(
-            model=GEMINI_TEXT_MODEL,
+            model=GEMINI_FAST_MODEL,   # a yes/no listening check: the fast model is plenty
             contents=[*parts, "These are Hindi voice lines. Each was given an English acting direction that must be "
                               "PERFORMED, never pronounced. List the clips where the speaker actually SAYS the direction "
                               "word (or any English word like it) aloud."],

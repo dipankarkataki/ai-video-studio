@@ -1,6 +1,5 @@
 """Editing, adding and removing scenes after the script is approved."""
 import json
-import math
 import shutil
 from typing import List, Optional
 
@@ -9,10 +8,9 @@ from app.studio import genres
 from app.ai import llm
 from app.media import sounds
 from app.studio import storage
-from app.core.config import (STILLS_MODE, VEO_DURATIONS,
-                     VEO_MAX_SECONDS)
+from app.core.config import STILLS_MODE
 from app.pipeline.images import generate_images, write_scene_plan
-from app.pipeline.jobs import _channel_brief, _log, _p, _set_job, delete_rejected
+from app.pipeline.jobs import _channel_brief, _log, _p, _set_job, delete_rejected, shots_for
 from app.pipeline.script import script_markdown
 from app.pipeline.voice import record_voice
 
@@ -63,9 +61,7 @@ def _replan_scene(slug: str, scene_id: int) -> None:
     d = storage.load(slug)
     sc = next(x for x in d["script"]["scenes"] if x["id"] == scene_id)
     _delete_scene_media(slug, sc, "scene re-planned", audio=False)
-    n = max(1, math.ceil(sc["scene_duration"] / VEO_MAX_SECONDS))
-    per = sc["scene_duration"] / n
-    clip_len = next((x for x in VEO_DURATIONS if x >= per), VEO_MAX_SECONDS)
+    n, clip_len = shots_for(sc["scene_duration"], d["settings"])
     spec = {"scene_id": sc["id"], "narration_hi": sc["narration_hi"], "visual_en": sc["visual_en"],
             "characters": sc.get("characters", []), "duration_seconds": round(sc["audio_duration"], 1), "n_shots": n}
     _set_job(slug, message=f"Planning the shots for scene {scene_id}…")
@@ -143,7 +139,7 @@ def edit_scene(slug: str, scene_id: int, narration_hi: Optional[str], visual_en:
     sc = next(x for x in d["script"]["scenes"] if x["id"] == scene_id)
     if d["stage"] != "voice":
         # the AI-video path needs the right number of clips for the new length; stills just stretch to fit
-        n_needed = max(1, math.ceil(sc["scene_duration"] / VEO_MAX_SECONDS))
+        n_needed = shots_for(sc["scene_duration"], d["settings"])[0]
         if redraw_images or new_visual or not sc.get("shots") or (not STILLS_MODE and n_needed != len(sc["shots"])):
             _replan_scene(slug, scene_id)
     _after_scene_change(slug)

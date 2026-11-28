@@ -20,6 +20,7 @@ class NewProject(BaseModel):
     notes: str = ""
     voice: str = config.DEFAULT_VOICE
     continue_from: Optional[str] = Field(None, max_length=80)  # the earlier episode this video continues
+    still_seconds: Optional[float] = Field(None, ge=6, le=20)  # stills mode: seconds each picture stays on screen
 
 
 class ScriptEdit(BaseModel):
@@ -49,6 +50,7 @@ class Settings(BaseModel):
     title_card: Optional[bool] = None        # cinematic title over the opening of the story
     title_card_text: Optional[str] = Field(None, max_length=120)  # "" = the script's Hindi title
     channel_id: Optional[str] = None
+    still_seconds: Optional[float] = Field(None, ge=6, le=20)  # stills mode: seconds per picture (next images planned)
     intro_mode: Optional[str] = None   # default | custom | channel | none
     outro_mode: Optional[str] = None   # default | custom | none | same_as_intro
 

@@ -36,6 +36,7 @@ def system():
         "veo_max_seconds": config.VEO_MAX_SECONDS,
         "veo_price_per_second": config.VEO_PRICE_PER_SECOND,
         "stills_mode": config.STILLS_MODE,
+        "still_seconds": config.STILL_SECONDS,
         "genres": genres.public(),
         "dialogue": dialogue.public(),
         "max_video_min": config.MAX_VIDEO_MIN, "max_total_min": series.MAX_TOTAL_MIN,

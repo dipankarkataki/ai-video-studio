@@ -51,6 +51,9 @@ DEFAULT_VOICE = _env("DEFAULT_VOICE", "Kore")
 # Veo clip lengths it accepts (seconds). The longest is used as the max shot length.
 VEO_DURATIONS = sorted(int(x) for x in _env("VEO_DURATIONS", "4,6,8").split(","))
 VEO_MAX_SECONDS = VEO_DURATIONS[-1]
+# stills mode: how long one picture stays on screen (zoom/pan keeps it alive). Fewer pictures = lower image cost.
+STILL_SECONDS = float(_env("STILL_SECONDS", "14"))
+STILL_RANGE = (6.0, 20.0)        # allowed per-video choices; no picture is held longer than the maximum
 VEO_RESOLUTION = _env("VEO_RESOLUTION", "720p")
 VEO_CONCURRENCY = int(_env("VEO_CONCURRENCY", "2"))
 VEO_USE_LAST_FRAME = _env("VEO_USE_LAST_FRAME", "false").lower() == "true"
@@ -64,6 +67,8 @@ PRICES = {
     "image": (float(_env("PRICE_IMAGE_INPUT", "0.50")), float(_env("PRICE_IMAGE_OUTPUT", "60.00"))),
     "voice": (float(_env("PRICE_TTS_INPUT", "0.50")), float(_env("PRICE_TTS_OUTPUT", "10.00"))),
     "video": (0.0, 0.0),  # charged per second: VEO_PRICE_PER_SECOND
+    # GEMINI_FAST_MODEL (light tasks) - a flash-class model; set your real price here
+    "text_fast": (float(_env("PRICE_FAST_INPUT", "0.30")), float(_env("PRICE_FAST_OUTPUT", "2.50"))),
 }
 # daily backups of scripts, research, project records, channels, spend and chats (no media, no .env)
 BACKUP_DIR = _env("BACKUP_DIR", "") or str(ROOT / "backups")

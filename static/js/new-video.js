@@ -65,6 +65,10 @@ function renderNewVideo(tplId, fromSlug) {
             <span class="meta">- on for factual genres, off for stories and your own script</span></label></div>
           <div class="frow"><label>Visuals</label><div>${SYS.stills_mode ? "Stills with smooth zoom/pan - <b>free</b>" : "AI video clips - <b>paid</b> (stills are offered at review)"}
             <span class="meta">· set in .env (VIDEO_MODE)</span></div></div>
+          ${SYS.stills_mode ? `<div class="frow"><label for="nStill">Pictures</label><div class="row"><select id="nStill">
+            ${[[10, "One every ~10 s - more variety"], [SYS.still_seconds || 14, `One every ~${SYS.still_seconds || 14} s - recommended`], [20, "One every ~20 s - cheapest"]]
+              .map(([v, l]) => `<option value="${v}" ${v === (SYS.still_seconds || 14) ? "selected" : ""}>${l}</option>`).join("")}</select>
+            <span class="meta" id="nStillInfo"></span></div></div>` : ""}
         </div></div>
 
       <details class="card"><summary><b>More options</b> <span class="meta">- audience and extra instructions</span></summary>
@@ -106,9 +110,12 @@ function renderNewVideo(tplId, fromSlug) {
     const g = genre(), m = minutes();
     const parts = m > SYS.max_video_min ? Math.ceil(m / (SYS.max_video_min - 2)) : 1;
     const research = $("#nResearch").checked;
-    $$("#lenChips [data-len]").forEach((b) => b.classList.toggle("on", !st.own && +b.dataset.len === st.minutes && !$("#nDur").value));
+    if ($("#nStill")) $("#nStill").onchange = update;
+  $$("#lenChips [data-len]").forEach((b) => b.classList.toggle("on", !st.own && +b.dataset.len === st.minutes && !$("#nDur").value));
     $("#nWords").textContent = st.own ? `measured from your script: ≈ ${m.toFixed(1)} min` : `≈ ${Math.round(m * g.wpm)} Hindi words`;
-    const shots = Math.ceil((m * 60) / 8);
+    const per = SYS.stills_mode ? +($("#nStill")?.value || SYS.still_seconds || 14) : 8;
+    const shots = Math.ceil((m * 60) / per);
+    if ($("#nStillInfo")) $("#nStillInfo").textContent = `≈ ${shots} pictures ≈ ${money(shots * IMAGE_USD)}`;
     $("#nextSteps").innerHTML = [
       st.tpl === "episode" && st.prev ? `Continues episode ${st.prev.next_n - 1}: story so far, characters, voices &amp; look` : null,
       research ? "Research &amp; fact-check → <span class=approve>your approval</span>" : null,
@@ -120,7 +127,7 @@ function renderNewVideo(tplId, fromSlug) {
       "Upload kit: title, tags, thumbnails, .srt",
     ].filter(Boolean).map((x) => `<li>${x}</li>`).join("")
       + (parts > 1 ? `<div class="meta">Over ${SYS.max_video_min} min: made in <b>${parts} parts</b>, one after another, then merged into one video.</div>` : "");
-    const cost = shots * 0.067 + m * 0.02 + (research ? 0.15 : 0) + 0.25 * parts;
+    const cost = shots * IMAGE_USD + m * 0.02 + (research ? 0.15 : 0) + 0.25 * parts;
     $("#estCost").textContent = `≈ ${money(cost)}`;
     $("#estApprovals").textContent = `${(research ? 6 : 5) * parts}${parts > 1 ? ` (${parts} parts)` : ""}`;
     const running = OVERVIEW.runs?.running || 0;
@@ -265,6 +272,7 @@ function renderNewVideo(tplId, fromSlug) {
         genre: genre().id, research: $("#nResearch").checked, channel_id: chSel.value || null,
         audience: $("#nAud").value, notes: $("#nNotes").value, voice: $("#nVoice").value,
         continue_from: st.tpl === "episode" && st.prev ? st.prev.slug : null,
+        still_seconds: $("#nStill") ? +$("#nStill").value : null,
       });
       await loadOverview();
       openProject(r.slug);
@@ -322,6 +330,7 @@ function voiceOptions(selected, genre) {
 
 // ------------------------------------------------------------------ channels on the new-video form
 
+const IMAGE_USD = 0.085;   // measured average per picture (Gemini image model)
 let CHANNELS = [];
 async function loadChannels() {
   try { CHANNELS = await api("GET", "/api/channels"); } catch (e) { CHANNELS = []; }

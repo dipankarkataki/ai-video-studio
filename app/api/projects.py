@@ -75,7 +75,8 @@ def create(body: NewProject):
             "pronunciations": {}, "burn_subtitles": True, "music_volume": 0.18, "title_card": True,
             "intro_mode": "channel" if ch and ch.get("intro") else "default",
             "outro_mode": "channel" if ch and ch.get("outro") else "default",
-            "genre": body.genre, "ambience_volume": g["bed"], "channel_id": ch["id"] if ch else None}}
+            "genre": body.genre, "ambience_volume": g["bed"], "channel_id": ch["id"] if ch else None,
+            "still_seconds": body.still_seconds or config.STILL_SECONDS}}
         if episode:
             base["episode"] = episode["record"]
         main_slug = series.create(base, body.duration_min, own or None, do_research)
@@ -90,7 +91,8 @@ def create(body: NewProject):
                      "pronunciations": {}, "burn_subtitles": True, "music_volume": 0.18,
                      "intro_mode": "channel" if ch and ch.get("intro") else "default",
                      "outro_mode": "channel" if ch and ch.get("outro") else "default",
-                     "genre": body.genre, "ambience_volume": g["bed"], "channel_id": ch["id"] if ch else None},
+                     "genre": body.genre, "ambience_volume": g["bed"], "channel_id": ch["id"] if ch else None,
+                     "still_seconds": body.still_seconds or config.STILL_SECONDS},
         "approvals": {},
         "job": {"state": "idle"},
         **({"episode": episode["record"]} if episode else {}),
@@ -246,7 +248,20 @@ def update_settings(slug: str, body: Settings):
             d["settings"][k] = v
     if "channel_id" in vals:
         _channel_to_long_video(slug, vals["channel_id"])
+    if "still_seconds" in vals:   # one picture pace for a whole long video (used by images not drawn yet)
+        for other in _long_video_slugs(slug):
+            storage.update(other, lambda x: x["settings"].__setitem__("still_seconds", vals["still_seconds"]))
     return storage.update(slug, fn)["settings"]
+
+
+def _long_video_slugs(slug: str) -> list:
+    """The other projects of the same long video (main project and parts), without `slug`."""
+    d = _load(slug)
+    main = d["part_of"]["id"] if d.get("part_of") else slug if d.get("kind") == "series" else None
+    if not main or not storage.project_dir(main).exists():
+        return []
+    slugs = [main] + [p["slug"] for p in storage.load(main).get("series", {}).get("parts", []) if p.get("slug")]
+    return [s for s in slugs if s != slug and storage.project_dir(s).exists()]
 
 
 def _channel_to_long_video(slug: str, channel_id: Optional[str]) -> None:

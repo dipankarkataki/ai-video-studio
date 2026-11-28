@@ -47,7 +47,8 @@ def record(model: str, tokens_in: int = 0, tokens_out: int = 0, usd: Optional[fl
            seconds: float = 0.0, note: str = "") -> dict:
     kind = kind_of(model)
     if usd is None:
-        usd = price(kind, tokens_in, tokens_out)
+        fast = kind == "text" and model == config.GEMINI_FAST_MODEL != config.GEMINI_TEXT_MODEL
+        usd = price("text_fast" if fast else kind, tokens_in, tokens_out)
     e = {"at": round(time.time(), 2), "project": project.get() or "other", "step": step.get() or "",
          "model": model, "kind": kind, "in": int(tokens_in), "out": int(tokens_out),
          "seconds": round(seconds, 2), "usd": round(usd, 6)}

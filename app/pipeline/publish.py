@@ -58,8 +58,8 @@ def finalize(slug: str) -> None:
     _progress(slug, 1, 3, "Drawing the thumbnails…")
     thumbs = make_thumbnails(slug, d, meta)
     _log(slug, "Publishing materials saved: publish/youtube-metadata.md, publish/thumbnail.jpg, "
-               f"publish/thumbnail-title.jpg (title text check: {'passed' if thumbs['title_ok'] else 'NEEDS A LOOK'}), "
-               f"social: {', '.join(s['label'] for s in thumbs['social'].values()) or 'none'} in publish/social/")
+               f"publish/thumbnail-title.jpg (title text check: {'passed' if thumbs['title_ok'] else 'NEEDS A LOOK'}). "
+               "Instagram/Status versions: on request (Publish tab)")
 
     # --- verify before deleting anything
     _progress(slug, 2, 3, "Verifying final files, then cleaning up…")
@@ -300,7 +300,7 @@ def make_thumbnails(slug: str, d: dict, meta: dict) -> dict:
     raw.unlink(missing_ok=True)
     title = d["settings"].get("thumbnail_title") or d["script"]["title_hi"]
     ok = add_title(slug, title)
-    social = make_social(slug, title)
+    social = {}   # Instagram / Status versions are made only when asked for (Publish tab) - 2-8 more paid images
     v = int(time.time())
     return {"thumbnail": f"publish/thumbnail.jpg?v={v}", "thumbnail_title": f"publish/thumbnail-title.jpg?v={v}",
             "thumbnail_title_text": title, "title_ok": ok, "social": social}

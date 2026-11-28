@@ -527,7 +527,8 @@ SHOTS_SCHEMA = {
 
 SHOTS_SYSTEM = """You are a storyboard artist for animated YouTube videos.
 Each scene's Hindi narration has a measured duration. You split each scene into EXACTLY the
-requested number of shots; each shot becomes one AI-generated video clip of up to 8 seconds.
+requested number of shots; each shot is one picture on screen for its share of the scene (animated with a
+subtle camera move, or an AI video clip of up to 8 seconds).
 Do not change the narration.
 
 - Shots inside a scene follow the narration's progression in order; together they cover all of it.

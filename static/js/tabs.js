@@ -26,6 +26,14 @@ function bindTab() {
     catch (e) { toast("⚠️ " + e.message); }
     refresh(true);
   };
+  const ps = $("#detailStill");
+  if (ps) ps.onchange = async () => {
+    try {
+      await api("PATCH", `/api/projects/${current}/settings`, { still_seconds: +ps.value });
+      toast(`One picture every ~${ps.value} s${longVideo() ? " in every part" : ""} - used for images not drawn yet`);
+    } catch (e) { toast("⚠️ " + e.message); }
+    refresh(true);
+  };
   const del = $("#delProject");
   if (del) del.onclick = removeProject;
 }
@@ -115,6 +123,9 @@ function detailsCard() {
   return `<div class="card"><h3>Details</h3><dl class="kv">
     <dt>Channel${longVideo() ? ` <span class="meta" title="One channel for the whole long video">· all parts</span>` : ""}</dt><dd><select id="detailChannel" class="small" ${busy() || d.stage === "done" ? "disabled" : ""} style="padding:5px 8px">
       <option value="">- none -</option>${CHANNELS.map((c) => `<option value="${esc(c.id)}" ${c.id === s.channel_id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></dd>
+    ${SYS.stills_mode ? `<dt>Pictures${longVideo() ? ` <span class="meta">· all parts</span>` : ""}</dt><dd><select id="detailStill" class="small" ${busy() ? "disabled" : ""} style="padding:5px 8px"
+        title="How long each picture stays on screen. Used for images not drawn yet; fewer pictures cost less.">
+      ${[6, 8, 10, 12, 14, 16, 20].map((v) => `<option value="${v}" ${v === Math.round(s.still_seconds || SYS.still_seconds || 14) ? "selected" : ""}>one every ~${v} s</option>`).join("")}</select></dd>` : ""}
     ${d.part_of ? `<dt>Series</dt><dd><a href="#p/${d.part_of.id}">Part ${d.part_of.k} of ${d.part_of.n}</a></dd>` : ""}
     <dt>Genre</dt><dd>${esc(g.label || "")}</dd>
     <dt>Language</dt><dd>${esc(style)}</dd>

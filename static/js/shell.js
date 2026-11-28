@@ -61,6 +61,7 @@ function route() {
   window.scrollTo(0, 0);
   const view = { chat: "dashboard", channels: "channels", agents: "agents" }[r] || "studio";
   document.body.dataset.view = view;
+  if (window.bhimButtonUpdate) { bhimButtonUpdate(); if (document.body.classList.contains("dock-open")) dockLoad(); }
   if (r === "chat") return showChat(a);
   if (r === "projects") return renderProjectsPage();
   if (r === "new") return (OVERVIEW.projects.length ? Promise.resolve() : loadOverview()).then(() => renderNewVideo(a, b));

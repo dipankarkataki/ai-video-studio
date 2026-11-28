@@ -245,6 +245,16 @@ def update_settings(slug: str, body: Settings):
     return storage.update(slug, fn)["settings"]
 
 
+@router.post("/api/projects/{slug}/stop")
+def stop(slug: str):
+    """Stop the running step and anything queued (for a long video: in every part). Nothing more is spent;
+    finished work is kept and Resume continues from the same point."""
+    d = _load(slug)
+    slugs = [slug] + [p["slug"] for p in (d.get("series") or {}).get("parts", []) if p.get("slug")]
+    out = {s: pipeline.stop(s) for s in slugs if s == slug or (storage.PROJECTS_DIR / s / 'project.json').exists()}
+    return {"stopped": any(r["stopped"] for r in out.values()), "projects": out}
+
+
 @router.post("/api/projects/{slug}/resume")
 def resume(slug: str):
     d = _load(slug)

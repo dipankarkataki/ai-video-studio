@@ -13,6 +13,7 @@ from app.pipeline.jobs import (  # noqa: F401
     approve,
     delete_rejected,
     set_stage,
+    stop,
     submit,
 )
 from app.pipeline.research import (  # noqa: F401

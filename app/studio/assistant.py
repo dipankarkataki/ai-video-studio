@@ -60,6 +60,7 @@ images → (test_video → clips, only in paid AI-video mode) → review → don
 You help the creator change the project by calling tools. Rules:
 - Make direct changes with the edit tools when the creator asks (settings, requirements, pronunciations,
   script text while in the script stage, style, characters, shot prompts, using uploaded files).
+- When the creator says stop / cancel / रोको / band karo, call stop_work at once (no confirmation needed).
 - NEVER approve, reject, regenerate, assemble or delete on your own: use propose_action. The creator
   confirms it with a button. Explain what it will do (and that rejected files are deleted).
 - When the creator wants an image or script changed, prefer a precise prompt edit or a proposal with clear
@@ -171,6 +172,9 @@ TOOLS = [types.Tool(function_declarations=[
             "volume": {"type": "number", "description": "0.1-1.0"}}, "required": ["sound_id", "volume"]}},
         "mood": {"type": "string"},
     }, ["scene_id", "layers"]),
+    _fn("stop_work", "STOP the step that is running now and anything queued (e.g. the creator started something "
+        "by mistake, or says stop/cancel/रोको). Takes effect at once, before the next paid AI call. Finished work "
+        "is kept; resume later with propose_action resume.", {}),
     _fn("propose_action", "Propose a step the creator must confirm with a button (approvals, rejections, "
         "regeneration, assembly, re-recording, resume).", {
         "action": {"type": "string", "enum": list(ACTIONS)},
@@ -488,7 +492,17 @@ def t_ask_bhim(slug: str, a: dict) -> str:
     return bridge.ask_bhim(slug, a["task"], a.get("upload_ids") or [])
 
 
-TOOL_FUNCS = {"set_scene_sound": t_set_scene_sound, "ask_bhim": t_ask_bhim,
+def t_stop_work(slug: str, args: dict) -> str:
+    from app.pipeline import jobs
+    r = jobs.stop(slug)
+    if not r["stopped"]:
+        return "Nothing was running or queued."
+    return (f"Stopped{' ' + repr(r['running']) if r['running'] else ''}"
+            f"{' and dropped the queued ' + ', '.join(r['queued']) if r['queued'] else ''}. Finished work is kept; "
+            "nothing more is spent. Resume continues from here.")
+
+
+TOOL_FUNCS = {"set_scene_sound": t_set_scene_sound, "ask_bhim": t_ask_bhim, "stop_work": t_stop_work,
               "update_settings": t_update_settings, "edit_scene": t_edit_scene, "edit_style": t_edit_style,
               "edit_character": t_edit_character, "edit_shot_prompt": t_edit_shot_prompt, "use_upload": t_use_upload}
 

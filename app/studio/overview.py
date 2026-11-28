@@ -41,6 +41,9 @@ def attention(d: dict) -> Optional[dict]:
     if job.get("state") == "error":
         return {"kind": "failed", "text": f"Stopped with an error during {job.get('name', 'a step')}",
                 "action": {"label": "Resume", "method": "POST", "url": f"{P}/resume"}}
+    if job.get("state") == "stopped":
+        return {"kind": "stopped", "text": f"Stopped by you during {job.get('name', 'a step')}",
+                "action": {"label": "Resume", "method": "POST", "url": f"{P}/resume"}}
     if job.get("state") == "paused":
         return {"kind": "paused", "text": "Paused - the AI quota was reached",
                 "action": {"label": "Resume", "method": "POST", "url": f"{P}/resume"}}
@@ -119,8 +122,8 @@ def runs(project_cards: List[dict], chats: List[dict]) -> dict:
         state = j.get("state")
         if state == "running" or c["queue"]:
             status = "running" if state == "running" else "queued"
-        elif state in ("error", "paused"):
-            status = "failed" if state == "error" else "paused"
+        elif state in ("error", "paused", "stopped"):
+            status = {"error": "failed", "paused": "paused", "stopped": "stopped"}[state]
         elif c["attention"]:
             status = "waiting"
         else:
@@ -137,5 +140,5 @@ def runs(project_cards: List[dict], chats: List[dict]) -> dict:
         elif st == "awaiting_user":
             rows.append({"type": "chat", "id": ch["id"], "title": ch["title"], "status": "waiting", "step": "BHIM",
                          "message": "BHIM needs your answer", "progress": None})
-    count = {k: sum(1 for r in rows if r["status"] == k) for k in ("running", "waiting", "queued", "failed", "paused")}
+    count = {k: sum(1 for r in rows if r["status"] == k) for k in ("running", "waiting", "queued", "failed", "paused", "stopped")}
     return {"rows": rows, "count": count, "today": today}

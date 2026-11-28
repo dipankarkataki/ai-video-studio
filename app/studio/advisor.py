@@ -48,6 +48,9 @@ def review(d: dict) -> List[dict]:
     elif job.get("state") == "paused":
         _tip(tips, "warn", "Paused: the AI quota or rate limit was reached", job.get("message", ""),
              _a("Resume", "POST", f"{P}/resume"), "job")
+    elif job.get("state") == "stopped":
+        _tip(tips, "info", f"You stopped '{job.get('name', 'a step')}'", "Finished work is kept. Resume continues "
+             "from the same point; nothing is spent until then.", _a("Resume", "POST", f"{P}/resume"), "job")
 
     # ---- long video: what the creator can do next
     if d.get("kind") == "series" and stage != "done":

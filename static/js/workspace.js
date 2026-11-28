@@ -22,6 +22,7 @@ function stateOf(p) {
   if (j.state === "running" || p.queue?.length) return ["run", j.name ? j.name[0].toUpperCase() + j.name.slice(1) + "…" : "Working…"];
   if (j.state === "error") return ["bad", "Stopped"];
   if (j.state === "paused") return ["wait", "Paused"];
+  if (j.state === "stopped") return ["wait", "Stopped by you"];
   if (p.stage === "done") return ["done", "Complete"];
   if (p.attention) return ["wait", p.attention.action?.label || "Needs you"];
   return ["", stageLabel(p.stage).replace(/^\d · /, "")];
@@ -36,7 +37,7 @@ function projectCard(p, label) {
     <div class="body"><div class="title">${esc(projectTitle(p))}</div>
       <div class="meta">${p.part_of ? `Part ${p.part_of.k} · ` : p.kind === "series" ? `${p.parts.length} parts · ` : p.episode ? `Episode ${p.episode.n} · ` : ""}${esc((p.genre_label || "").replace(/^\S+\s/, ""))} · ${esc(chName(p.channel_id))}</div>
       <div class="foot"><div class="progress ${cls === "wait" ? "warn" : cls === "done" ? "done" : ""}"><span style="width:${Math.round((p.progress || 0) * 100)}%"></span></div>
-        <span class="state ${cls}">${esc(st)}</span></div></div></div>`;
+        <span class="state ${cls}">${esc(st)}</span>${cls === "run" ? `<button class="small danger icon-stop" data-stop="${esc(p.slug)}" title="Stop - nothing more is spent">■</button>` : ""}</div></div></div>`;
 }
 
 function drawProjects() {
@@ -127,14 +128,14 @@ async function renderRunsPage() {
   if (ROUTE[0] !== "runs") return;
   const c = r.count;
   const rows = r.rows.filter((x) => RFILTER === "active" ? ["running", "queued"].includes(x.status) : RFILTER === "waiting" ? x.status === "waiting"
-    : ["failed", "paused"].includes(x.status));
-  const pill = { running: "run", queued: "", waiting: "wait", failed: "bad", paused: "wait" };
+    : ["failed", "paused", "stopped"].includes(x.status));
+  const pill = { running: "run", queued: "", waiting: "wait", failed: "bad", paused: "wait", stopped: "wait" };
   $("#main").innerHTML = `
     <div class="ph"><div><h1>Runs &amp; queue</h1><div class="sub">Everything BHIM and the studio are doing, across all chats and projects.</div></div></div>
     <div class="stats"><div class="stat run"><div class="meta">Running</div><div class="n">${c.running}</div></div>
       <div class="stat wait"><div class="meta">Waiting on you</div><div class="n">${c.waiting}</div></div>
       <div class="stat"><div class="meta">Queued</div><div class="n">${c.queued}</div></div>
-      <div class="stat bad"><div class="meta">Stopped / paused</div><div class="n">${c.failed + c.paused}</div></div></div>
+      <div class="stat bad"><div class="meta">Stopped / paused</div><div class="n">${c.failed + c.paused + (c.stopped || 0)}</div></div></div>
     <div class="toolbar" style="margin-top:0"><div class="seg">${[["active", "Active"], ["waiting", "Waiting on you"], ["failed", "Stopped"]]
       .map(([k, l]) => `<button data-rtab="${k}" class="${RFILTER === k ? "on" : ""}">${l}</button>`).join("")}</div></div>
     <div class="card flush"><table class="grid"><tr><th>Run</th><th>Status</th><th style="width:22%">Progress</th><th>Step</th><th></th></tr>
@@ -143,7 +144,9 @@ async function renderRunsPage() {
         <td><span class="pill ${pill[x.status]}">${esc(x.status === "waiting" ? "waiting on you" : x.status)}</span></td>
         <td>${x.progress != null ? `<div class="progress"><span style="width:${Math.round(x.progress * 100)}%"></span></div>` : x.status === "running" ? `<div class="progress"><span style="width:12%"></span></div>` : ""}</td>
         <td class="meta">${esc(x.step || "")}${x.queue?.length ? ` · next: ${esc(x.queue.join(", "))}` : ""}</td>
-        <td style="text-align:right">${x.attention && !x.attention.action.open ? actBtn(x.attention.action) : `<button class="small">Open</button>`}</td></tr>`).join("")
+        <td style="text-align:right;white-space:nowrap">${["running", "queued"].includes(x.status)
+          ? (x.type === "chat" ? `<button class="small danger" data-action='${esc(JSON.stringify({ label: "Stop", method: "POST", url: `/api/bhim/sessions/${x.id}/cancel` }))}'>■ Stop</button>`
+            : `<button class="small danger" data-stop="${esc(x.id)}">■ Stop</button>`) + " " : ""}${x.attention && !x.attention.action.open ? actBtn(x.attention.action) : `<button class="small">Open</button>`}</td></tr>`).join("")
         || `<tr><td colspan="5" class="meta" style="text-align:center;padding:28px">${RFILTER === "active" ? "Nothing running right now." : RFILTER === "waiting" ? "Nothing is waiting for you." : "Nothing has stopped."}</td></tr>`}</table></div>`;
   $$("[data-rtab]").forEach((b) => (b.onclick = () => { RFILTER = b.dataset.rtab; renderRunsPage(); }));
   $$("[data-go]").forEach((tr) => (tr.onclick = (e) => { if (!e.target.closest("[data-action]")) location.hash = tr.dataset.go; }));

@@ -1,6 +1,7 @@
 """BHIM - the studio manager. Understand → Plan → Delegate → Execute (parallel where possible) → Validate →
 Assemble → Deliver. BHIM is the single point of contact; agents only talk to each other through it."""
 import json
+import re
 import time
 import traceback
 import contextvars
@@ -77,6 +78,8 @@ For each message: understand the real objective, expected deliverable, format, c
   * changing an EXISTING Video Studio project (new/edited images, music, intro, script changes…) → the media
     agent, creator or bhim (direct) using video_project_info / import_from_video_project /
     apply_to_video_project; messages starting "[From the Video Studio" come from that project's Video Assistant;
+  * controlling a project's work - stop/cancel, resume/continue, start the next part, merge parts, "what is
+    running" → ONE bhim (direct) task using control_video_project (stop never needs confirmation);
   * the user's OWN script → creator using start_video_project with script_file = the chat file holding their
     full script (their words are kept; never rewrite it; over 30 minutes is made automatically in parts, one after another, and joined into one video - up to 120);
   * a full Hindi YouTube video with approvals → creator using start_video_project (genres: """ + \
@@ -146,8 +149,48 @@ def cancel(sid: str) -> None:
 
 # ================================================================ a full turn
 
+_STOP_WORDS = re.compile(r"^\W*(please\s+)?(stop|cancel|abort|halt|रोको|रोक\s*दो|रुको|बंद\s*करो|band\s*karo|ruko|roko)"
+                         r"(\s+(it|this|that|now|the\s+video|the\s+process|everything|all|सब|अभी|प्रोसेस|वीडियो))*\W*$", re.I)
+
+
+def _quick_stop(sid: str) -> bool:
+    """'stop' / 'रोको' as the whole message: stop at once, without asking the AI (instant and free)."""
+    d = store.load(sid)
+    users = [m for m in d["messages"] if m["role"] == "user"]
+    if not users or not _STOP_WORDS.match(users[-1]["text"].strip()):
+        return False
+    from app.api import projects as api
+    from app.studio import storage
+    linked = d.get("project")
+    busy = [p for p in storage.list_projects()
+            if (p.get("job") or {}).get("state") == "running" or p.get("queue")]
+    targets = [linked] if linked else [p["slug"] for p in busy]
+    if not targets:
+        _say(sid, "Nothing is running in the Video Studio right now, so there is nothing to stop.")
+        return True
+    if len(targets) > 1 and re.search(r"\b(all|everything)\b|सब", users[-1]["text"], re.I):
+        for t in targets:
+            api.stop(t)
+        _say(sid, f"⏹ Stopped all {len(targets)} running videos. Finished work is kept - Resume each when you want.")
+        return True
+    if len(targets) > 1:
+        _say(sid, "Several videos are working - which one should I stop? " + "; ".join(
+            f"**{p.get('title_hi') or p.get('topic')}**" for p in busy) + ". (Or say \"stop all\".)")
+        return True
+    r = api.stop(targets[0])
+    tp = storage.load(targets[0])
+    name = (tp.get("script") or {}).get("title_hi") or tp.get("topic") or targets[0]
+    _say(sid, (f"⏹ Stopped the work on **{name}**. Finished work is kept and nothing more is spent - "
+               "say \"resume\" or click Resume to continue from the same point.") if r["stopped"]
+         else "That video isn't running anything right now.", links=[f"/#p/{targets[0]}"])
+    return True
+
+
 def _turn(sid: str) -> None:
     try:
+        if _quick_stop(sid):
+            _state(sid, "idle")
+            return
         plan = _plan(sid)
         if plan["mode"] != "execute" or not plan.get("tasks"):
             _say(sid, plan["reply"], kind=plan["mode"])

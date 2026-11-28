@@ -413,3 +413,22 @@ table.grid tr.click:hover td { background: var(--hover); }
 .srow input.fcheck, .srow input[type="checkbox"] { width: 16px; flex: none; }
 .srow input[type="radio"], .check input[type="radio"] { width: 16px; flex: none; accent-color: var(--accent); }
 .attn a.t { color: var(--ink) !important; }
+
+.icon-stop { padding: 2px 8px; margin-left: 6px; line-height: 1.2; }
+
+/* ---------- BHIM on every page ---------- */
+.bhim-btn { margin-left: 10px; border-color: var(--violet); }
+.bhim-btn.on { background: var(--violet); color: #fff; }
+#bhimDock { display: none; position: fixed; right: 0; top: var(--top); bottom: 0; width: 380px; z-index: 30; flex-direction: column;
+  background: var(--side); border-left: 1px solid var(--line); box-shadow: -12px 0 30px rgba(0,0,0,.25); }
+body.dock-open:not(.in-project):not([data-view="dashboard"]) #bhimDock { display: flex; }
+body.dock-open:not(.in-project):not([data-view="dashboard"]) .view { margin-right: 380px; }
+#dockLog { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+#dockLog .msg-a ul { margin: 6px 0 6px 18px; padding: 0; }
+#dockLog .msg-a.error { border-color: var(--bad); }
+#dockLog .msg-thumbs img { max-width: 120px; border-radius: 8px; }
+.dock-tasks { list-style: none; margin: 8px 0 0 !important; padding: 0; font-size: 13px; }
+#bhimDock .as-head a.small { padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); text-decoration: none; }
+#bhimDock .as-input textarea { min-height: 64px; }
+#dockLog .msg-a { white-space: normal; max-width: 100%; }
+#dockLog .msg-a li { color: var(--ink); }

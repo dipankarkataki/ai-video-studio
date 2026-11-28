@@ -116,6 +116,7 @@ def list_projects() -> List[dict]:
                 "stage": d.get("stage"),
                 "created_at": d.get("created_at"),
                 "job": d.get("job"),
+                "queue": d.get("queue") or [],
                 "kind": d.get("kind"),
                 "part_of": d.get("part_of"),
                 "parts": len((d.get("series") or {}).get("parts", [])) or None,

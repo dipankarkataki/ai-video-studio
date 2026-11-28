@@ -41,8 +41,8 @@ def status(d: dict) -> str:
     j = d.get("job") or {}
     if d.get("stage") == "done":
         return "COMPLETE"
-    if j.get("state") == "paused":
-        return "PAUSED"
+    if j.get("state") in ("paused", "stopped"):
+        return "PAUSED" if j["state"] == "paused" else "STOPPED"
     if j.get("state") == "running" or d.get("queue"):
         return "IN_PROGRESS"
     return "AWAITING_APPROVAL"
@@ -117,6 +117,8 @@ def render(d: dict) -> str:
         current, waiting = j.get("message", ""), "The app (a step is running)."
     elif j.get("state") == "paused":
         current, waiting = f"PAUSED during '{j.get('name')}'", "Quota/service to recover, then click Resume."
+    elif j.get("state") == "stopped":
+        current, waiting = f"STOPPED by you during '{j.get('name')}'", "You: click Resume to continue."
     elif j.get("state") == "error":
         current, waiting = f"FAILED during '{j.get('name')}'", "You: retry the step (Resume)."
     else:

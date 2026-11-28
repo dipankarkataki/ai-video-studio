@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.3.0 — 28 Nov 2026 · Stop, BHIM everywhere, mixed genres
+
+- **Stop:** a **■ Stop** button on any running or queued step (the project's progress bar, running project cards, Runs & queue). Work stops before the next paid AI call; a call already in flight finishes and is kept (an AI video clip Google is already rendering is collected). Queued steps are dropped. Half-done shots go back to "not done", and **Resume** continues from the same point. A long video's Stop also stops its parts. A Stop that finds no live worker ends at once.
+- **BHIM on every page:** a **🧠 BHIM** button in the top bar (⌘J). Inside a video it opens that video's BHIM panel; everywhere else it opens a BHIM drawer for the whole studio. BHIM can start videos, stop, resume, start the next part, merge parts (new `control_video_project` tool) and change any video. Approvals still wait for your click.
+- Typing just "stop" / "रोको" / "band karo" to BHIM stops at once, without an AI call. "stop all" stops every running video. The project's BHIM panel stops right away when asked.
+- **Mixed genres:** a main genre plus up to 2 mixed in (stored as `horror+mystery`). The main genre sets pace, narrator and research default; the others blend into tone, look, camera and sounds.
+
 ## 2.2.0 — 28 Nov 2026 · Episodes and Library
 
 - **Episodes:**

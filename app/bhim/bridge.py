@@ -183,3 +183,46 @@ def apply_to_video_project(ctx: Ctx, instruction: str, files: List[str] = None, 
     return {"ok": True, "project": slug, "assistant_reply": r["reply"], "applied": r["applied"],
             "waiting_for_creator_confirmation": [p["label"] for p in r["proposals"]],
             "note": "Tell the user what was applied and which buttons are waiting in the Video Studio panel."}
+
+
+@tool("control_video_project", "Control a Video Studio project's work directly: 'stop' (stop the running step and "
+      "anything queued at once - nothing more is spent, finished work is kept), 'resume' (continue a stopped, paused "
+      "or failed step from its checkpoint), 'start_part' (start the next part of a long video; give part), 'merge' "
+      "(join all approved parts of a long video into one), 'status' (what is running/waiting). Use it when the user "
+      "says stop/cancel/resume/continue/start the next part/merge. Approvals are NOT done here - the creator "
+      "approves each step in the Video Studio.",
+      {"action": {"type": "string", "enum": ["stop", "resume", "start_part", "merge", "status"]},
+       "project": S, "part": {"type": "integer"}}, {MEDIA, CREATOR, BHIM, CONTENT}, required=("action",))
+def control_video_project(ctx: Ctx, action: str, project: str = "", part: int = 0):
+    from fastapi import HTTPException
+
+    from app.api import projects as api
+    from app.studio import overview
+    slug = _slug(ctx, project)
+    try:
+        if action == "stop":
+            r = api.stop(slug)
+            storage.log(slug, "Stopped by BHIM at the creator's request")
+            return {"ok": True, "project": slug, **r,
+                    "note": "Stopped. Tell the user finished work is kept and Resume continues later."
+                    if r["stopped"] else "Nothing was running."}
+        if action == "resume":
+            return {"ok": True, "project": slug, **api.resume(slug)}
+        if action == "start_part":
+            d = storage.load(slug)
+            main = (d.get("part_of") or {}).get("id") or slug
+            k = part or next((p["k"] for p in storage.load(main).get("series", {}).get("parts", []) if not p.get("slug")), 0)
+            if not k:
+                raise ValueError("All parts are already started")
+            return {"ok": True, "project": main, "part": k, **api.start_part(main, k)}
+        if action == "merge":
+            d = storage.load(slug)
+            main = (d.get("part_of") or {}).get("id") or slug
+            return {"ok": True, "project": main, **(api.merge_parts(main) or {})}
+        if action == "status":
+            d = storage.load(slug)
+            return {"ok": True, "project": slug, "stage": d.get("stage"), "job": d.get("job"),
+                    "queue": d.get("queue"), "next_for_creator": overview.attention(d)}
+    except HTTPException as e:
+        raise ValueError(str(e.detail))
+    raise ValueError(f"Unknown action {action}")

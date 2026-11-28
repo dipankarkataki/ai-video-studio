@@ -25,7 +25,9 @@ def recover_interrupted_jobs() -> None:
     """If the server stopped mid-job, mark unfinished work and reconcile the record with the files."""
     for p in storage.list_projects():
         def fn(d):
-            if (d.get("job") or {}).get("state") == "running":
+            if (d.get("job") or {}).get("state") == "running" and d["job"].get("message", "").startswith("Stopping"):
+                d["job"].update(state="stopped", message="Stopped by you. Resume continues from here.")
+            elif (d.get("job") or {}).get("state") == "running":
                 d["job"].update(state="error", message="Interrupted (server restarted). Click Resume.")
                 d.setdefault("log", []).append({"at": time.time(), "event": "Server restarted mid-step; marked for resume"})
             d["queue"] = []

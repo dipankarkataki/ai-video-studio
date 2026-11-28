@@ -7,11 +7,12 @@ from typing import Callable, Dict, List, Optional
 
 from app.studio import channels
 from app.studio import storage
-from app.core import costs, logs
+from app.core import cancel, costs, logs
 from app.core.errors import QuotaExhausted
 
 
 _queues: Dict[str, ThreadPoolExecutor] = {}
+_active: Dict[str, str] = {}   # slug → the step whose worker is running right now
 
 
 def _queue(slug: str) -> ThreadPoolExecutor:
@@ -29,6 +30,7 @@ def _set_job(slug: str, **kw) -> None:
 
 
 def _progress(slug: str, done: int, total: int, message: str) -> None:
+    cancel.check()   # a checkpoint: stop here if the creator pressed Stop
     _set_job(slug, message=message, done=done, total=total)
 
 
@@ -36,22 +38,45 @@ def _log(slug: str, event: str) -> None:
     storage.log(slug, event)
 
 
+def _after_stop(d: dict) -> None:
+    """Shots and tests left half-way are put back to 'not done', so Resume picks them up."""
+    for s in storage.all_shots(d):
+        for k in ("image_status", "clip_status"):
+            if s.get(k) == "running":
+                s[k] = "pending"
+    for t in (d.get("test") or {}).values():
+        if isinstance(t, dict) and t.get("status") == "running":
+            t["status"] = "failed"
+            t["error"] = "Stopped by you"
+
+
 def submit(slug: str, name: str, fn: Callable[[], None]) -> None:
     storage.update(slug, lambda d: d.setdefault("queue", []).append(name))
+    tok = (slug, cancel.epoch(slug))   # stopping the project before this job starts cancels it too
 
     def wrapper():
         costs.project.set(slug)  # spend made by this job is recorded against this project
         costs.step.set(name)
+        if cancel.stale(tok):
+            return                # stopped while it was waiting in the queue
+        cancel.token.set(tok)
 
         def start(d):
             q = d.get("queue", [])
             if name in q:
                 q.remove(name)
         storage.update(slug, start)
+        _active[slug] = name
         _set_job(slug, name=name, state="running", message="Starting…", done=0, total=0, error=None, warnings=None)
         try:
             fn()
+            cancel.check()        # stopped during the last call: report it as stopped, not finished
             _set_job(slug, state="done", message="Finished")
+        except cancel.Stopped:
+            storage.update(slug, _after_stop)
+            _set_job(slug, state="stopped", message="Stopped by you. Finished work is kept - Resume continues from here.",
+                     error=None)
+            _log(slug, f"STOPPED by the creator during '{name}'. Nothing more is spent until Resume.")
         except QuotaExhausted as e:
             _set_job(slug, state="paused", message=f"{e} - paused here. Click Resume when quota is available.",
                      error=None)
@@ -61,8 +86,29 @@ def submit(slug: str, name: str, fn: Callable[[], None]) -> None:
             eid = logs.record(f"job.{name}", e)  # full traceback → logs/app.log only
             _set_job(slug, state="error", message=f"{str(e)[:600]} (error {eid})", error=eid)
             _log(slug, f"FAILED during '{name}': {str(e)[:200]} (error {eid})")
+        finally:
+            _active.pop(slug, None)
 
     _queue(slug).submit(wrapper)
+
+
+def stop(slug: str) -> dict:
+    """Stop the running step and drop the queued ones. Safe to call when nothing runs."""
+    d = storage.load(slug)
+    job, queued = d.get("job") or {}, list(d.get("queue") or [])
+    running = job.get("state") == "running"
+    cancel.stop(slug)
+    storage.update(slug, lambda x: x.__setitem__("queue", []))
+    if running and slug in _active:
+        _set_job(slug, message="Stopping… (the call already in progress finishes and is kept)")
+    elif running:   # the record says running but no worker is alive (e.g. left over) - stopped at once
+        storage.update(slug, _after_stop)
+        _set_job(slug, state="stopped", message="Stopped by you. Resume continues from here.", error=None)
+    elif queued:
+        _set_job(slug, state="stopped", name=queued[0], message="Stopped by you before it started.", error=None)
+    if running or queued:
+        _log(slug, f"USER pressed Stop: {job.get('name') if running else ''}{' + queued: ' + ', '.join(queued) if queued else ''}")
+    return {"stopped": running or bool(queued), "running": job.get("name") if running else None, "queued": queued}
 
 
 def _channel_brief(d: dict) -> str:
@@ -101,7 +147,7 @@ def _update_shot(slug: str, shot_id: str, **kw) -> None:
 
 
 def _parallel(slug: str, ids: List[str], fn, workers: int, label: str, status_key: str) -> None:
-    total, done, errors, quota = len(ids), 0, [], None
+    total, done, errors, quota, stopped = len(ids), 0, [], None, None
     _progress(slug, 0, total, f"{label}: 0/{total}")
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         futures = {pool.submit(contextvars.copy_context().run, fn, slug, sid): sid for sid in ids}
@@ -109,6 +155,10 @@ def _parallel(slug: str, ids: List[str], fn, workers: int, label: str, status_ke
             sid = futures[fut]
             try:
                 fut.result()
+            except cancel.Stopped as e:   # not a failure: the shot goes back to 'not done'
+                stopped = e
+                _update_shot(slug, sid, **{status_key: "pending"})
+                continue
             except Exception as e:  # noqa: BLE001 - one failed shot must not kill the rest
                 logs.record("shot", e)
                 errors.append(sid)
@@ -116,7 +166,10 @@ def _parallel(slug: str, ids: List[str], fn, workers: int, label: str, status_ke
                     quota = e
                 _update_shot(slug, sid, **{status_key: "failed", "error": str(e)[:400]})
             done += 1
-            _progress(slug, done, total, f"{label}: {done}/{total}")
+            if not stopped:
+                _progress(slug, done, total, f"{label}: {done}/{total}")
+    if stopped:
+        raise stopped
     if quota:
         raise quota
     if errors:

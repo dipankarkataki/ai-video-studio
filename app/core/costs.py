@@ -115,11 +115,15 @@ def wrap_client(client) -> None:
     orig, orig_stream = models.generate_content, models.generate_content_stream
 
     def generate_content(*a, **k):
+        from app.core import cancel
+        cancel.check()   # every paid text/image/voice call is a checkpoint for Stop
         resp = orig(*a, **k)
         record_response(k.get("model") or (a[0] if a else ""), resp)
         return resp
 
     def generate_content_stream(*a, **k):
+        from app.core import cancel
+        cancel.check()
         last = None
         for chunk in orig_stream(*a, **k):
             last = chunk

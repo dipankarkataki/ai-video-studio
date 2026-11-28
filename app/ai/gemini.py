@@ -15,7 +15,7 @@ from PIL import Image
 
 from app.core.errors import GenerationBlocked, QuotaExhausted  # noqa: F401 (GenerationBlocked re-exported)
 
-from app.core import costs
+from app.core import cancel, costs
 from app.core.config import (GEMINI_API_KEY, GEMINI_IMAGE_MODEL, GEMINI_MAX_PARALLEL, GEMINI_TTS_MODEL, HEIGHT, VEO_MODEL,
                              VEO_PRICE_PER_SECOND, VEO_RESOLUTION, WIDTH)
 
@@ -63,13 +63,17 @@ def client() -> genai.Client:
 _slots = threading.BoundedSemaphore(GEMINI_MAX_PARALLEL)  # across ALL projects and BHIM
 
 
-def _retry(fn, attempts: int = 4, base_delay: float = 8.0):
+def _retry(fn, attempts: int = 4, base_delay: float = 8.0, stoppable: bool = True):
     """Retry transient API errors (rate limits, 5xx) with backoff and jitter. Safety blocks are not retried.
     At most GEMINI_MAX_PARALLEL calls run at once in the whole app, so several projects working together don't
     trip Google's rate limits (which would pause them all)."""
     for i in range(attempts):
+        if stoppable:
+            cancel.check()   # Stop pressed → no new paid call
         try:
             with _slots:
+                if stoppable:
+                    cancel.check()   # (may have waited for a free slot)
                 return fn()
         except GenerationBlocked:
             raise
@@ -83,7 +87,7 @@ def _retry(fn, attempts: int = 4, base_delay: float = 8.0):
                 if any(k in msg for k in ("429", "RESOURCE_EXHAUSTED", "quota")):
                     raise QuotaExhausted("Gemini", msg)
                 raise
-            time.sleep(base_delay * (2 ** i) * random.uniform(0.8, 1.2))
+            (cancel.sleep if stoppable else time.sleep)(base_delay * (2 ** i) * random.uniform(0.8, 1.2))
 
 
 # ---------------------------------------------------------------- TTS
@@ -218,7 +222,7 @@ def video(prompt: str, start_image: Path, duration: int, out_path: Path,
         if time.time() > deadline:
             raise TimeoutError("Veo did not finish within 15 minutes")
         time.sleep(10)
-        op = _retry(lambda: client().operations.get(op))
+        op = _retry(lambda: client().operations.get(op), stoppable=False)
 
     if getattr(op, "error", None):
         msg = str(op.error)
@@ -235,7 +239,7 @@ def video(prompt: str, start_image: Path, duration: int, out_path: Path,
     if v.video_bytes:
         out_path.write_bytes(v.video_bytes)
     else:
-        data = _retry(lambda: client().files.download(file=v))
+        data = _retry(lambda: client().files.download(file=v), stoppable=False)
         if data:
             out_path.write_bytes(data)
         else:

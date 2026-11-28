@@ -63,12 +63,15 @@ function renderJob() {
   if (j.state === "running" || q.length) {
     const pct = j.total ? Math.round((100 * j.done) / j.total) : 5;
     box.className = "job";
-    box.innerHTML = `<div class="msg">${esc(j.message || "Working…")}</div>
+    const stopping = /^Stopping/.test(j.message || "");
+    box.innerHTML = `<div class="row"><div class="msg grow">${esc(j.message || "Working…")}</div>
+        <button class="small danger" id="stopJobBtn" ${stopping ? "disabled" : ""} title="Stop before the next paid AI call">${stopping ? "Stopping…" : "■ Stop"}</button></div>
       ${q.length ? `<div class="meta">Queued next: ${esc(q.join(", "))}</div>` : ""}
       <div class="bar"><div style="width:${pct}%"></div></div>`;
-  } else if (j.state === "error" || j.state === "paused") {
+    $("#stopJobBtn").onclick = () => stopProject(current);
+  } else if (j.state === "error" || j.state === "paused" || j.state === "stopped") {
     box.className = "job error";
-    box.innerHTML = `<div class="row"><div class="msg grow">${j.state === "paused" ? "⏸ Paused" : "⚠️ Stopped"} during "${esc(j.name)}": ${esc(j.message)}</div>
+    box.innerHTML = `<div class="row"><div class="msg grow">${j.state === "paused" ? "⏸ Paused" : j.state === "stopped" ? "■ Stopped by you" : "⚠️ Stopped"} during "${esc(j.name)}": ${esc(j.state === "stopped" ? (j.message || "").replace(/^Stopped by you\.?\s*/, "") : j.message)}</div>
       <button class="primary small" id="resumeBtn">↻ Resume</button></div>`;
     $("#resumeBtn").onclick = () => act(() => api("POST", `/api/projects/${current}/resume`), "Resuming from the saved checkpoint…");
   } else {
@@ -82,6 +85,7 @@ function statusPill(d) {
   if (j.state === "running" || (d.queue || []).length) return `<span class="pill run">${esc(j.name ? j.name[0].toUpperCase() + j.name.slice(1) : "Working")}</span>`;
   if (j.state === "error") return `<span class="pill bad">Stopped</span>`;
   if (j.state === "paused") return `<span class="pill wait">Paused</span>`;
+  if (j.state === "stopped") return `<span class="pill wait">Stopped by you</span>`;
   if (d.stage === "done") return `<span class="pill ok">✓ Complete</span>`;
   const a = card(d.slug)?.attention;
   return a ? `<span class="pill wait">Waiting on you</span>` : "";
@@ -95,8 +99,7 @@ function render() {
   setTop([["Projects", "#projects"], ...(mainId ? [[esc(mainCard ? projectTitle(mainCard) : "Long video"), `#p/${mainId}`]] : []),
     [`<span class="hi">${esc(title)}</span>`]],
     `${statusPill(d)}
-     <a href="/api/projects/${encodeURIComponent(d.slug)}/download.zip${d.final ? "?folder=publish" : ""}"><button class="small">⬇ Download</button></a>
-     <button class="small" id="asToggle">✦ Assistant</button>`);
+     <a href="/api/projects/${encodeURIComponent(d.slug)}/download.zip${d.final ? "?folder=publish" : ""}"><button class="small">⬇ Download</button></a>`);
   const n = d.script?.scenes?.length;
   const tabs = PROJECT_TABS.filter(([k]) => d.kind !== "series" || ["overview", "publish", "files", "history"].includes(k))
     .map(([k, label]) => `<a href="#p/${d.slug}${k === "overview" ? "" : "/" + k}" class="${TAB === k ? "on" : ""}">${label}${
@@ -119,11 +122,7 @@ function render() {
   renderSeriesBar();
   bindTab();
   loadProjectSpend();
-  $("#asToggle").onclick = () => {
-    const open = !document.body.classList.contains("as-open");
-    document.body.classList.toggle("as-open", open);
-    localStorage.setItem("asOpen", open ? "1" : "");
-  };
+  if (window.bhimButtonUpdate) bhimButtonUpdate();
   const pc = $("#projChannel");
   if (pc) pc.onchange = async () => {
     try {
@@ -198,6 +197,24 @@ function nextPartCta(s) {
 }
 
 // one handler for every action button the server describes ({label, method, url, confirm, open, tab, open_result})
+async function stopProject(slug, btn) {
+  if (!confirm("Stop now? Nothing more is spent. Finished work is kept and Resume continues from the same point.")) return;
+  if (btn) btn.disabled = true;
+  try {
+    const r = await api("POST", `/api/projects/${encodeURIComponent(slug)}/stop`);
+    toast(r.stopped ? "Stopping - the call already in progress finishes and is kept" : "Nothing was running");
+    await loadOverview();
+    if (current === slug) refresh(true); else if (ROUTE[0] === "runs") renderRunsPage(); else route();
+  } catch (e) { toast("⚠️ " + e.message); if (btn) btn.disabled = false; }
+}
+
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-stop]");
+  if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  stopProject(b.dataset.stop, b);
+}, true);
+
 async function runAction(a, btn) {
   if (a.confirm && !confirm(a.confirm)) return;
   if (a.open) return openProject(a.open, a.tab);

@@ -53,3 +53,19 @@ def voice_preview(body: VoicePreview):
     except Exception as e:  # noqa: BLE001
         raise HTTPException(502, f"TTS failed: {e}")
     return {"url": f"/files/_voice_previews/{out.name}?v={int(time.time())}"}
+
+
+# ---------------------------------------------------------------- is the running server up to date?
+
+def _code_stamp() -> float:
+    """Newest change to the server's Python code."""
+    return max((p.stat().st_mtime for p in (config.ROOT / "app").rglob("*.py")), default=0.0)
+
+
+LOADED_STAMP = _code_stamp()   # when this server process loaded its code
+
+
+@router.get("/api/version")
+def version():
+    """The page asks this so it can say "restart to finish updating" instead of failing with "Not Found"."""
+    return {"restart_needed": _code_stamp() > LOADED_STAMP + 1}

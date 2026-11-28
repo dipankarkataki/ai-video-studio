@@ -190,16 +190,21 @@ async function renderLibraryPage(tab = "all") {
 
 let LFILTER = { q: "", kind: "", sel: null };
 let LCHECK = new Set();   // urls of ticked files
+let LOPEN = new Set();    // groups whose "Show more" is open (kept across redraws)
 
 function drawLibrary() {
   const f = LFILTER;
   const ok = (x) => (!f.q || x.name.toLowerCase().includes(f.q.toLowerCase())) && (!f.kind || x.kind === f.kind);
-  const group = (title, sub, files, extra) => {
+  const group = (key, title, sub, files, extra) => {
     const shown = files.filter(ok);
     if (!shown.length) return "";
-    return `<div class="card flush fgroup"><div class="card-head"><span class="hi">${esc(title)}</span><span class="meta">${esc(sub)}</span><span class="grow"></span>${extra}</div>
-      ${shown.slice(0, 12).map((x) => fileRow(x)).join("")}
-      ${shown.length > 12 ? `<details><summary class="meta" style="padding:10px 20px">Show ${shown.length - 12} more</summary>${shown.slice(12).map(fileRow).join("")}</details>` : ""}</div>`;
+    const open = LOPEN.has(key);
+    const allOn = shown.every((x) => LCHECK.has(x.url)), someOn = shown.some((x) => LCHECK.has(x.url));
+    return `<div class="card flush fgroup"><div class="card-head">
+        <input type="checkbox" class="fcheck" data-gcheck="${esc(key)}" ${allOn ? "checked" : ""} ${someOn && !allOn ? "data-partial" : ""} title="Select all in this group">
+        <span class="hi">${esc(title)}</span><span class="meta">${esc(sub)}</span><span class="grow"></span>${extra}</div>
+      ${(open ? shown : shown.slice(0, 12)).map(fileRow).join("")}
+      ${shown.length > 12 ? `<button class="link meta" data-more="${esc(key)}" style="padding:10px 20px">${open ? "Show fewer" : `Show ${shown.length - 12} more`}</button>` : ""}</div>`;
   };
   const fileRow = (x) => `<div class="frow2 ${f.sel === x.url ? "on" : ""}" data-file="${esc(x.url)}">
     <input type="checkbox" class="fcheck" data-check="${esc(x.url)}" ${LCHECK.has(x.url) ? "checked" : ""} title="Select"><span class="fi" style="${x.kind === "image" ? `background-image:url('${esc(x.url)}')` : ""}">${x.kind === "image" ? "" : KIND_ICON[x.kind] || "📦"}</span>
@@ -210,14 +215,18 @@ function drawLibrary() {
   const all = [...LIB.projects.flatMap((p) => p.files), ...LIB.chats.flatMap((c) => c.files)];
   [...LCHECK].forEach((u) => { if (!all.some((x) => x.url === u)) LCHECK.delete(u); });
   const selFile = all.find((x) => x.url === f.sel);
+  const visible = all.filter(ok);
+  const groupFiles = (key) => (key.startsWith("p:") ? LIB.projects.find((p) => "p:" + p.slug === key)?.files
+    : LIB.chats.find((c) => "c:" + c.id === key)?.files || []).filter(ok);
   $("#libBody").innerHTML = `<div class="lib-grid"><div>
     <div class="toolbar" style="margin-top:0"><input class="search" id="lSearch" placeholder="Search files" value="${esc(f.q)}">
       <select id="lKind"><option value="">All types</option>${["video", "image", "audio", "text", "document"].map((k) => `<option ${f.kind === k ? "selected" : ""}>${k}</option>`).join("")}</select>
+      <label class="check" style="margin:0 0 0 6px"><input type="checkbox" id="lAll" ${visible.length && visible.every((x) => LCHECK.has(x.url)) ? "checked" : ""}> Select all</label>
       <span class="grow"></span>${LCHECK.size ? `<span class="meta">${LCHECK.size} selected</span><button class="small ghost" id="lClear">Clear</button>
         <button class="small danger" id="lDelete">Delete</button>` : `<span class="meta">Tick files to delete several at once</span>`}</div>
-    ${LIB.projects.map((p) => group(p.title, `${p.part_of ? `part ${p.part_of.k} · ` : ""}${p.files.length} files · ${fmtMB(p.size)}`, p.files,
+    ${LIB.projects.map((p) => group("p:" + p.slug, p.title, `${p.part_of ? `part ${p.part_of.k} · ` : ""}${p.files.length} files · ${fmtMB(p.size)}`, p.files,
       `<a href="#p/${esc(p.slug)}"><button class="small ghost">Open project</button></a><a href="/api/projects/${esc(p.slug)}/download.zip"><button class="small">Download ZIP</button></a>`)).join("")}
-    ${LIB.chats.map((c) => group(c.title, `BHIM chat · ${c.files.length} files · ${fmtMB(c.size)}`, c.files,
+    ${LIB.chats.map((c) => group("c:" + c.id, c.title, `BHIM chat · ${c.files.length} files · ${fmtMB(c.size)}`, c.files,
       `<a href="#chat/${esc(c.id)}"><button class="small ghost">Open chat</button></a><a href="/api/bhim/sessions/${esc(c.id)}/download.zip"><button class="small">Download ZIP</button></a>`)).join("")}
     ${!all.length ? `<div class="empty">No files yet.</div>` : ""}</div>
     <aside class="preview card">${selFile ? `<div class="pv">${selFile.kind === "image" ? `<img src="${esc(selFile.url)}">`
@@ -232,6 +241,12 @@ function drawLibrary() {
       : `<div class="meta">Select a file to preview it.</div>`}</aside></div>`;
   $$("[data-file]").forEach((r) => (r.onclick = (e) => { if (e.target.tagName !== "A" && e.target.tagName !== "INPUT") { LFILTER.sel = r.dataset.file; drawLibrary(); } }));
   $$("[data-check]").forEach((c) => (c.onchange = () => { c.checked ? LCHECK.add(c.dataset.check) : LCHECK.delete(c.dataset.check); drawLibrary(); }));
+  $$("[data-gcheck]").forEach((c) => {
+    c.indeterminate = c.hasAttribute("data-partial");
+    c.onchange = () => { groupFiles(c.dataset.gcheck).forEach((x) => (c.checked ? LCHECK.add(x.url) : LCHECK.delete(x.url))); drawLibrary(); };
+  });
+  $$("[data-more]").forEach((b) => (b.onclick = () => { const k = b.dataset.more; LOPEN.has(k) ? LOPEN.delete(k) : LOPEN.add(k); drawLibrary(); }));
+  $("#lAll").onchange = (e) => { visible.forEach((x) => (e.target.checked ? LCHECK.add(x.url) : LCHECK.delete(x.url))); drawLibrary(); };
   const delFiles = async (files) => {
     if (!files.length || !confirm(`Move ${files.length === 1 ? `"${files[0].name}"` : `${files.length} files`} to the trash?\n\nYou can restore ${files.length === 1 ? "it" : "them"} from Library → Trash for 30 days.`)) return;
     try {

@@ -91,3 +91,10 @@ def test_library_delete_is_safe_and_restorable(studio, client):
     assert client.post(f"/api/library/trash/{items[0]['id']}/restore").status_code == 200
     assert (pdir / "publish/youtube-metadata.md").exists()
     assert client.get("/api/library/trash").json()["items"] == []
+
+
+def test_version_says_when_a_restart_is_needed(client, monkeypatch):
+    from app.api import system
+    assert client.get("/api/version").json() == {"restart_needed": False}
+    monkeypatch.setattr(system, "LOADED_STAMP", 0.0)   # as if the code changed after the server started
+    assert client.get("/api/version").json() == {"restart_needed": True}

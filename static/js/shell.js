@@ -158,7 +158,23 @@ function openPalette() {
 
 // ------------------------------------------------------------------ start
 
+async function checkVersion() {
+  try {
+    const v = await api("GET", "/api/version");
+    let b = $("#updateBanner");
+    if (v.restart_needed && !b) {
+      document.body.insertAdjacentHTML("afterbegin", `<div id="updateBanner">⟳ The studio was updated. Restart it to finish:
+        press <b>Ctrl+C</b> in the terminal, then run <b>./run.sh</b>. Until then some new buttons won't work.</div>`);
+    } else if (!v.restart_needed && b) b.remove();
+  } catch { /* an old server has no /api/version - the 404 is itself the sign */
+    if (!$("#updateBanner")) document.body.insertAdjacentHTML("afterbegin", `<div id="updateBanner">⟳ The studio was updated. Restart it to finish:
+      press <b>Ctrl+C</b> in the terminal, then run <b>./run.sh</b>.</div>`);
+  }
+}
+
 function startShell() {
+  checkVersion();
+  setInterval(checkVersion, 60000);
   window.addEventListener("hashchange", route);
   $("#searchBtn").onclick = openPalette;
   document.addEventListener("keydown", (e) => {

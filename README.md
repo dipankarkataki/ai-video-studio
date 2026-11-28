@@ -1,4 +1,10 @@
-# BHIM Studio
+# AI Video Studio (BHIM Studio)
+
+Make finished Hindi YouTube videos from a topic or your own script, with your approval at every step, and get other creative work done by BHIM, the studio manager. It runs on your computer and only your computer can open it.
+
+**Quick start:** `brew install ffmpeg` → put `GEMINI_API_KEY` in `.env` → `./run.sh` → open http://127.0.0.1:8000.
+Developers: see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [SECURITY.md](SECURITY.md) and [CHANGELOG.md](CHANGELOG.md).
+
 
 The app opens on the **BHIM dashboard**. **BHIM**, the Studio Manager, is the single person you talk to. Describe anything in the prompt box: a video, an e-book, a report, an image, a spreadsheet, research, a presentation. BHIM understands the request, plans it, briefs his agents, runs independent work in parallel, reviews every result (sending it back for one fix if needed) and delivers the files with previews and downloads.
 
@@ -9,10 +15,10 @@ The app opens on the **BHIM dashboard**. **BHIM**, the Studio Manager, is the si
 | 🎬 **Creator Agent** | Complete deliverables (e-books, videos, courses…): briefs the writer and media agents and assembles the result. Starts full Hindi video projects in the Video Studio |
 | 🛠️ **Tools Manager Agent** | When an agent lacks a capability: reuses a tool, or **installs a proven Python package** and writes a thin tested tool around it |
 
-- **Navigation:** the dropdown at the top switches between 🏠 Dashboard, 🎬 Video Studio (everything described below, unchanged), 📁 Files, 🛠️ Tools and 🤖 Agents.
+- **Navigation:** the dropdown at the top switches between 🏠 Dashboard, 🎬 Video Studio, 📁 Files, 🛠️ Tools, 📺 Channels, 💰 Spend, 🗑️ Trash, 🩺 System check and 🤖 Agents.
 - **While BHIM works:** you can type further instructions (they're passed to the running agents) or press **■ Stop**.
 - **Packages, not home-made code:** agents never re-implement standard formats (QR codes, PowerPoint, barcodes…). Vetted packages (qrcode, python-pptx, pypdf, pandas, reportlab, ebooklib…) install automatically into `.venv` and are recorded in `requirements-bhim.txt`. **Any other package shows an Approve / Decline card in the chat first.**
-- **Safety:** AI-written code is checked (no subprocess, sockets, eval…), then runs in a macOS sandbox. It has no internet, can't read your files or `.env`, can only write in the chat's folder, gets no API keys and has a 3-minute limit.
+- **Safety:** AI-written code is checked (no subprocess, sockets, eval…), then runs in a macOS sandbox. It has no internet, can't read your files or `.env`, can only write in the chat's folder, gets no API keys and has a 3-minute limit. **Where no OS sandbox exists, code is not run at all.** Text from web pages, files and tool results is treated as data: BHIM won't follow instructions hidden in it.
 - **Storage:** chats and files live in `workspace/bhim/sessions/`, agent-made tools in `workspace/bhim/tools/`.
 
 ---
@@ -46,14 +52,15 @@ The workflow follows the production rules in your spec, with these deliberate di
    ```
 3. Check that the model names in `.env` work with your keys:
    ```
-   .venv/bin/python -m app.check_models
+   .venv/bin/python -m app.ai.check_models
    ```
    If a model shows ❌, copy one of the listed candidates into `.env`.
 4. Start the app:
    ```
    ./run.sh
    ```
-   Then open http://localhost:8000
+   Then open http://127.0.0.1:8000. `run.sh` installs the exact tested package versions (only when they change), makes `.env` readable only by you, and starts one copy of the studio (a second copy refuses to start, so two can never overwrite each other's projects).
+5. Open **🩺 System check** to confirm everything is in place.
 
 ## Making a video
 
@@ -251,6 +258,49 @@ BHIM's agents can:
 
 They apply results by instructing the project's Video Assistant. Approvals, redraws, re-assembly and deletions still wait for your **✓ Do it**, and the Video Assistant never hands work back to BHIM from these requests. From the Dashboard you can also ask BHIM directly, for example "make the thumbnail of my पहाड़ की रात video more dramatic".
 
+## 🧭 Advisor
+
+Every project page shows the **Advisor**: what you may have missed, what looks wrong, and a one-click fix where there is one. It suggests; it never approves, blocks or spends anything.
+
+- **Free checks, every time you open a project:**
+  - **Script vs length:** a script far longer or shorter than the length you asked for, with an "Ask for a longer/shorter draft" button.
+  - **Unchecked facts:** a factual genre with research skipped.
+  - **Pronunciation:** English words the Hindi voice may mispronounce.
+  - **Very long scenes,** where one picture would stay on screen too long.
+  - **Voices:** speaking characters without a voice, or with the narrator's voice.
+  - **Failures:** failed images (Retry), a failed or paused step (Resume), failed quality checks.
+  - **Out-of-date video:** the video is older than your edits (Re-make, free).
+  - **Long videos:** the next part can be started, or all parts can be merged.
+  - **Studio-wide:** the AI-video cost, the "Made for kids" reminder, low disk space, the budget, no channel chosen.
+- **AI check of each script draft:** one light text call per draft. It flags claims the research doesn't support, safety and YouTube-policy risks, a weak hook in the first 15 seconds, pacing, unnatural Hindi and likely mispronunciations. Turn it off with `AUTO_SCRIPT_REVIEW=false`. After editing a draft, use "Check this draft again" to run it once more.
+- **Fixed automatically:** safe, mechanical mistakes are corrected instead of failing, and shown as 🔧 so you know:
+  - **Voice or genre:** an unknown one is replaced by the genre's best.
+  - **Channel:** a channel that no longer exists is dropped.
+  - **Length:** a missing length is set from the channel's default or 3 minutes; a length that doesn't match your own script is set from the script.
+  - **Settings:** out-of-range volumes are clamped, and blank pronunciations are removed.
+
+## 💰 Spend and saving money
+
+Every Gemini call is recorded with its tokens and an estimated price. The **💰 Spend** page shows the month by type, step, video and day, and each project shows its own "AI spend so far". Prices come from `PRICE_*` in `.env`; your Google bill is the exact figure. Set `MONTHLY_BUDGET_USD` for a reminder when you pass it; nothing is ever stopped.
+
+Built-in savings that never limit you:
+- **Approve before you spend:** nothing expensive runs before you approve the step before it, and the free stills mode is the default.
+- **Voice reuse:** when a scene is re-recorded after an edit or recast, lines whose text and voice didn't change reuse their recording. **Re-record** still gives completely fresh takes.
+- **Cheaper model for light tasks:** set `GEMINI_FAST_MODEL` (sound design, prompt fixes, script review).
+- **Long videos:** part 2 onward reuses part 1's character sheets, style and voices.
+- **Rate limits:** at most `GEMINI_MAX_PARALLEL` calls run at once across all projects, so they don't trip Google's rate limits and pause.
+
+## 🗑️ Trash, backups and the System check
+
+- **Delete moves to the trash.** Restore from **🗑️ Trash** for 30 days; after that it's removed for good. A long video goes and comes back with all its parts.
+- **Daily backups** (zip files in `backups/`, or `BACKUP_DIR`):
+  - **Included:** scripts, research, project records, YouTube kits, channels, spend history and BHIM chats.
+  - **Not included:** images, audio, video and your API keys.
+  - **Where to keep them:** point `BACKUP_DIR` at another drive or a synced folder.
+  - **Running one yourself:** **🩺 System check → Back up now**.
+- **🩺 System check:** confirms the API key, `.env` privacy, FFmpeg, subtitle burning, Hindi text shaping, disk space and the BHIM sandbox, with the fix for anything missing.
+- **Errors:** a failure shows a short error id. The details are in `logs/app.log` (never shown in the browser).
+
 ## Project folder
 
 ```
@@ -259,12 +309,13 @@ projects/how-owls-hunt-at-night/
   PROGRESS.md       ← readable production log, checklist & approvals (deleted after final approval)
   research/         sources.md, research-notes.md            (kept)
   script/           script-draft-NN.md, script-approved.md   (approved version kept)
-  audio/            scene-001.wav …                           (deleted after final approval)
+  audio/            scene-001.wav …, lines/ (reusable line recordings)   (deleted after final approval)
   images/           char-*.png, image-test-NN.png, scene-001-part-001.png …   (deleted)
   video/            video-test-NN.mp4, scene-001-part-001.mp4 …               (deleted)
   production/       scene-plan.md, quality-checks.md         (kept)
   work/             intermediate files                        (deleted)
   publish/          <name>.mp4, <name>.hi.srt, thumbnail, youtube-metadata.md/.json  (kept)
+  log-archive.jsonl ← older log entries (project.json keeps the latest 300)
 ```
 
 ## Background music
@@ -282,6 +333,14 @@ Put an `.mp3` in `assets/music/` to use it for every video, or in a project's fo
 
 ## How the timing works
 Each scene's Hindi narration is recorded first and measured. For example, 19s of speech plus a 0.5s pause gives `ceil(19.5 / 8) = 3` shots of 8s each. The joined clips are then trimmed (or the last frame is held) to match the narration exactly, so the picture and the voice always stay in sync.
+
+## For developers
+
+```
+make test    # all tests - every AI call is faked (free, no key needed), FFmpeg and files are real
+make lint    # ruff: errors, likely bugs, security
+```
+The code layout, request flow and conventions are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). GitHub Actions runs lint and tests on every push.
 
 ## Notes
 - All prompts sent to the image and video models are in English, and they tell the models never to draw text, because AI models can't write Devanagari reliably. Hindi only appears in the voice, the subtitles and the thumbnail text.

@@ -34,7 +34,7 @@ for _k in ("GOOGLE_GEMINI_BASE_URL", "GOOGLE_VERTEX_BASE_URL", "GOOGLE_GENAI_CLI
     os.environ.pop(_k, None)
 
 # text model for research, script, shot planning, prompt revisions and YouTube metadata.
-# Run .venv/bin/python -m app.check_models to see which text models your key has.
+# Run .venv/bin/python -m app.ai.check_models to see which text models your key has.
 GEMINI_TEXT_MODEL = _env("GEMINI_TEXT_MODEL", "gemini-4-argon")
 # optional cheaper model for light tasks (sound design, prompt fixes, script review). Empty = GEMINI_TEXT_MODEL.
 GEMINI_FAST_MODEL = _env("GEMINI_FAST_MODEL", "") or GEMINI_TEXT_MODEL

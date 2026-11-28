@@ -314,13 +314,26 @@ function render() {
     <div id="jobBox"></div>
     ${d.part_of ? `<div class="card">🧩 <b>Part ${d.part_of.k} of ${d.part_of.n}</b> of a long video -
       <a href="#" data-openpart="${esc(d.part_of.id)}">open the main project</a>. The intro, title, ending, YouTube kit and thumbnails are made once, for the complete video.
-      ${d.part_of.k < d.part_of.n ? `Part ${d.part_of.k + 1} starts when you approve this part's script.` : "This is the last part: when you approve it, the complete video is built."}</div>` : ""}
+      ${d.part_of.k < d.part_of.n ? `After you approve this part's script you can start part ${d.part_of.k + 1} from the main project.`
+        : "This is the last part: when every part is approved, merge them from the main project."}
+      <div style="margin-top:8px"><button class="small" data-openpart="${esc(d.part_of.id)}">🧩 Go to the main project ›</button></div></div>` : ""}
     ${d.stage !== "done" && !d.part_of ? bumperCard() : ""}
     ${RR()}
     ${downloadsCard()}`;
   renderJob();
   $$("#delBtn, #delBtn2").forEach((b) => (b.onclick = removeProject));
   $$("[data-openpart]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); openProject(a.dataset.openpart); }));
+  $$("[data-startpart]").forEach((b) => (b.onclick = async () => {
+    b.disabled = true;
+    try {
+      const r = await api("POST", `/api/projects/${current}/parts/${b.dataset.startpart}/start`);
+      await loadSidebar();
+      openProject(r.slug);
+    } catch (e) { toast("⚠️ " + e.message); b.disabled = false; }
+  }));
+  const mg = $("#mergeParts");
+  if (mg) mg.onclick = () => confirm("Merge all parts into one complete video? Afterwards the part projects are removed (their scripts are kept).")
+    && act(() => api("POST", `/api/projects/${current}/parts/merge`), "Joining the parts into one video…");
   const pc = $("#projChannel");
   if (pc) pc.onchange = async () => {
     try {
@@ -1560,6 +1573,11 @@ function bindCast() {
 function renderParts() {
   const s = data.series;
   const stageOf = (slug) => (PROJECTS.find((p) => p.slug === slug) || {}).stage;
+  const ready = (k) => { // part k can start: part k-1 exists and its script is approved
+    if (k === 1) return true;
+    const prev = s.parts[k - 2];
+    return !!prev.slug && (prev.status === "done" || !["research", "script", undefined].includes(stageOf(prev.slug)));
+  };
   const rows = s.parts.map((p) => {
     const st = p.status === "done" ? `<span class="badge done">approved</span>`
       : p.slug ? `<span class="badge running">${esc(stageLabel(stageOf(p.slug) || "research"))}</span>`
@@ -1567,14 +1585,20 @@ function renderParts() {
     const what = s.outline ? `<div class="meta">${esc(s.outline[p.k - 1]?.title_en || "")} - ${esc(s.outline[p.k - 1]?.covers || "")}</div>`
       : s.texts ? `<div class="meta hi">${esc((s.texts[p.k - 1] || "").slice(0, 140))}…</div>` : "";
     return `<div class="card"><div class="row"><b>भाग ${p.k}</b><span class="grow"></span>${st}
-        ${p.slug ? `<button class="small" data-openpart="${esc(p.slug)}">Open part ${p.k} ›</button>` : ""}</div>${what}
-      ${!p.slug && p.k > 1 ? `<div class="meta">Starts when you approve part ${p.k - 1}'s script (it inherits the voices, characters and look).</div>` : ""}</div>`;
+        ${p.slug ? `<button class="small" data-openpart="${esc(p.slug)}">${p.status === "done" ? "Open" : "Continue"} part ${p.k} ›</button>`
+          : `<button class="small ${ready(p.k) ? "primary" : ""}" data-startpart="${p.k}" ${ready(p.k) && !busy() ? "" : "disabled"}>▶ Start part ${p.k}</button>`}</div>${what}
+      ${!p.slug && !ready(p.k) ? `<div class="meta">You can start it once part ${p.k - 1}'s script is approved (it continues from there and inherits the voices, characters and look).</div>` : ""}</div>`;
   }).join("");
+  const allDone = s.parts.every((p) => p.status === "done" || p.status === "joined");
+  const left = s.parts.filter((p) => p.status !== "done" && p.status !== "joined").map((p) => p.k);
   return `
     <div class="card"><b>🧩 Long video - ${s.n} parts</b> (${data.settings.duration_min} min in total)
       <div class="meta">Each part goes through the usual steps and approvals, one after another, keeping the same narrator,
       character voices and look. When the last part is approved, they are joined into <b>one complete video</b>: the intro
       and title once at the start, the ending once at the end, one set of subtitles, chapters, YouTube kit and thumbnails.
       The part projects are then removed (their scripts are kept here).</div></div>
-    ${rows}`;
+    ${rows}
+    ${footer(`<span class="grow meta">${allDone ? "All parts are approved - merge them into the complete video."
+        : `Merge becomes available when every part's final video is approved (waiting for part ${left.join(", ")}).`}</span>
+      <button class="primary" id="mergeParts" ${allDone && !busy() ? "" : "disabled"}>🔗 Merge all parts → complete video</button>`)}`;
 }

@@ -1,2 +1,4 @@
 qrcode>=8.2
 python-pptx>=1.0.2
+av>=18.1.1
+moviepy>=2.2.1

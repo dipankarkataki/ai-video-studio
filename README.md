@@ -122,11 +122,11 @@ One project makes a video of up to 30 minutes. Longer videos, up to 120 minutes,
 - A **🧩 main project** holds the whole video's settings: intro and ending, title card, channel and genre.
   - With your own script, it's split at paragraph breaks into balanced parts, words unchanged.
   - With a topic, the AI first plans an outline. Part 1 has the hook, the last part has the conclusion and like/subscribe line, and each part continues from where the previous one ended.
-- **Parts are made one after another.** Each part is a normal project with all its approvals. Part 2 starts when you approve part 1's script, and it inherits:
+- **Parts are made one after another.** Each part is a normal project with all its approvals. On the main project, click **▶ Start part 2** once part 1's script is approved. Part 2 inherits:
   - the narrator, settings and pronunciation fixes
   - the characters' voices, looks and reference sheets
   - the approved style reference
-- **When the last part is approved,** the parts are joined automatically: intro once, title once, ending once, and subtitles merged and re-timed. Then the YouTube kit (chapters across the whole video), thumbnails and Instagram/Status images are made for the complete video.
+- **When every part's final video is approved,** click **🔗 Merge all parts → complete video** on the main project: intro once, title once, ending once, and subtitles merged and re-timed. Then the YouTube kit (chapters across the whole video), thumbnails and Instagram/Status images are made for the complete video.
 - **Afterwards,** the part projects are deleted and only the complete video is kept. Their scripts and research are in `script/part-N/` and `research/part-N/` of the main project.
 - **Deleting:** delete the whole video from the main project; a single part can't be deleted on its own.
 

@@ -239,24 +239,54 @@ def inherit_script(d: dict, script: dict) -> dict:
 
 # ================================================================ progress of the parts
 
+def can_start(m: dict, k: int) -> Optional[str]:
+    """None if part k can be started now, else the reason it can't."""
+    s = m["series"]
+    if not 1 <= k <= s["n"]:
+        return f"There is no part {k}."
+    if s["parts"][k - 1]["slug"]:
+        return f"Part {k} has already been started."
+    if k > 1:
+        prev = s["parts"][k - 2]
+        if not prev["slug"]:
+            return f"Start part {k - 1} first."
+        if prev["status"] != "done":
+            try:
+                pd = storage.load(prev["slug"])
+            except FileNotFoundError:
+                return f"Part {k - 1} is missing."
+            if (pd.get("approvals") or {}).get("script", {}).get("status") != "approved":
+                return (f"Approve part {k - 1}'s script first - part {k} continues from where it ends and reuses "
+                        "its characters.")
+    return None
+
+
+def can_merge(m: dict) -> Optional[str]:
+    left = [str(p["k"]) for p in m["series"]["parts"] if p["status"] not in ("done", "joined")]
+    if left:
+        return "Not all parts are approved yet (waiting for part " + ", ".join(left) + ")."
+    if m.get("stage") == "done":
+        return "The complete video has already been made."
+    return None
+
+
 def on_script_approved(slug: str) -> None:
+    """The next part is started by the creator (Start part N on the main project) - nothing automatic."""
     d = storage.load(slug)
     p = d.get("part_of")
     if p and p["k"] < p["n"]:
-        start_part(p["id"], p["k"] + 1)
+        storage.log(p["id"], f"Part {p['k']}'s script approved - part {p['k'] + 1} can be started now")
 
 
 def on_part_done(slug: str) -> None:
-    from . import pipeline
     d = storage.load(slug)
     p = d["part_of"]
 
     def fn(x):
         x["series"]["parts"][p["k"] - 1]["status"] = "done"
     m = storage.update(p["id"], fn)
-    storage.log(p["id"], f"Part {p['k']}/{p['n']} approved")
-    if all(x["status"] == "done" for x in m["series"]["parts"]):
-        pipeline.submit(p["id"], "complete video", lambda: build_complete(p["id"]))
+    storage.log(p["id"], f"Part {p['k']}/{p['n']} approved"
+                + (" - all parts are ready: merge them into the complete video" if can_merge(m) is None else ""))
 
 
 def _read_srt(path: Path, offset: float) -> List[tuple]:

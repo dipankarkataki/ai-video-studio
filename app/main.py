@@ -344,6 +344,32 @@ def resume(slug: str):
     return {"resumed": pipeline.resume(slug)}
 
 
+# ---------------------------------------------------------------- long video: parts
+
+@app.post("/api/projects/{slug}/parts/{k}/start")
+def start_part(slug: str, k: int):
+    d = _load(slug)
+    if d.get("kind") != "series":
+        raise HTTPException(409, "This video is not made in parts.")
+    why = series.can_start(d, k)
+    if why:
+        raise HTTPException(409, why)
+    return {"slug": series.start_part(slug, k)}
+
+
+@app.post("/api/projects/{slug}/parts/merge")
+def merge_parts(slug: str):
+    d = _load(slug)
+    _require_idle(d)
+    if d.get("kind") != "series":
+        raise HTTPException(409, "This video is not made in parts.")
+    why = series.can_merge(d)
+    if why:
+        raise HTTPException(409, why)
+    pipeline.submit(slug, "complete video", lambda: series.build_complete(slug))
+    return {"ok": True}
+
+
 # ---------------------------------------------------------------- 1. research
 
 @app.post("/api/projects/{slug}/research/revise")

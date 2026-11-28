@@ -119,3 +119,10 @@ def resolve(sound_id: str) -> Optional[Path]:
         p = (LIB_DIR / sound_id.split(":", 1)[1]).resolve()
         return p if p.exists() and LIB_DIR.resolve() in p.parents else None
     return None
+
+
+def areas() -> dict:
+    """Where your own audio lives: background sounds (ambience), background music, sound effects."""
+    from app.core.config import MUSIC_DIR
+    from app.media import sfx
+    return {"ambience": LIB_DIR, "music": MUSIC_DIR, "sfx": sfx.LIB}

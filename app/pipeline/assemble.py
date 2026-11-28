@@ -201,7 +201,18 @@ def _write_quality_report(slug: str, checks: List[dict], result: dict) -> None:
 
 
 def _pick_music(pdir: Path):
-    for folder in (pdir, MUSIC_DIR):
+    """The project's own music file first; then the one chosen in Library → Music & sounds (or none)."""
+    from app.studio import prefs
+    for ext in ("mp3", "m4a", "wav", "aac", "ogg"):
+        found = sorted(pdir.glob(f"*.{ext}"))
+        if found:
+            return found[0]
+    chosen = prefs.load().get("music_file")
+    if chosen == "none":
+        return None
+    if chosen and (MUSIC_DIR / chosen).is_file():
+        return MUSIC_DIR / chosen
+    for folder in (MUSIC_DIR,):
         for ext in ("mp3", "m4a", "wav", "aac", "ogg"):
             found = sorted(folder.glob(f"*.{ext}"))
             if found:

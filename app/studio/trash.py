@@ -144,6 +144,9 @@ def restore_file(tid: str) -> dict:
     o = m["origin"]
     if o["type"] == "project":
         base = storage.project_dir(o["id"])
+    elif o["type"] == "asset":
+        from app.media import sounds
+        base = sounds.areas()[o["id"]]
     else:
         from app.bhim import store as bstore
         base = bstore.fdir(o["id"])

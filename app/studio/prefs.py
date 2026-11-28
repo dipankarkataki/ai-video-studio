@@ -12,6 +12,7 @@ FILE = config.ROOT / "workspace" / "settings.json"
 _lock = threading.Lock()
 DEFAULTS: Dict[str, Any] = {
     "monthly_budget_usd": None,     # None = use MONTHLY_BUDGET_USD from .env; 0 = no budget
+    "music_file": None,             # background music for every video: a file in assets/music, "none", or None = first file
 }
 
 

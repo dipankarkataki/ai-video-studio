@@ -163,14 +163,7 @@ async function renderLibraryPage(tab = "all") {
         <a href="#channels"><button class="small">Manage</button></a></div>`).join("")}</div>` : `<div class="empty">No channels yet. <a href="#channels">Add one →</a></div>`}`;
     return loadDefaultBumpers();
   }
-  if (tab === "sounds") {
-    const groups = { library: SOUNDS.filter((s) => s.source === "library"), "built-in": SOUNDS.filter((s) => s.source !== "library") };
-    body.innerHTML = `<div class="card"><b>Add your own</b><div class="meta">Put royalty-free sound or music files in <code>assets/sounds/</code> (folder and file names become tags)
-      and background music in <code>assets/music/</code>. Sound effects you add go in <code>assets/sfx/</code>.</div></div>
-      ${Object.entries(groups).map(([k, list]) => `<h2>${k === "library" ? "Your sounds" : "Built-in ambiences"} <span class="meta">${list.length}</span></h2>
-        ${list.length ? `<div class="card flush"><table class="grid">${list.map((s) => `<tr><td><b>${esc(soundName(s.id))}</b></td><td class="meta">${esc(s.tags)}</td></tr>`).join("")}</table></div>` : `<div class="meta">None yet.</div>`}`).join("")}`;
-    return;
-  }
+  if (tab === "sounds") return renderSoundsTab(body);
   if (tab === "voices") {
     const hindi = (SYS.voices || []).filter((v) => v.hindi);
     body.innerHTML = `<div class="meta" style="margin-bottom:12px">${hindi.length} Hindi voices. The studio picks the best for each genre and character; you can change any of them.</div>
@@ -366,10 +359,91 @@ async function renderFileTrash() {
   const day = (x) => new Date(x * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" });
   trashList(el, {
     items: t.items, what: "file", empty: "No deleted files.",
-    row: (x) => `<div class="grow"><b>${esc(x.name)}</b><span class="meta">from ${x.origin.type === "chat" ? "a BHIM chat" : "project " + esc(x.origin.id)} · ${esc(x.origin.path)}
+    row: (x) => `<div class="grow"><b>${esc(x.name)}</b><span class="meta">from ${x.origin.type === "chat" ? "a BHIM chat" : x.origin.type === "asset" ? "your " + esc({ ambience: "background sounds", music: "music", sfx: "sound effects" }[x.origin.id] || x.origin.id) : "project " + esc(x.origin.id)} · ${esc(x.origin.path)}
       · ${fmtMB(x.size || 0)} · deleted ${day(x.at)} · removed for good ${day(x.purge_at)}</span></div>`,
     restore: (id) => api("POST", `/api/library/trash/${id}/restore`),
     purge: (id) => api("DELETE", `/api/library/trash/${id}`),
     after: renderFileTrash,
   });
+}
+
+
+// ------------------------------------------------------------------ Library → Music & sounds (your own audio)
+
+const SOUND_AREAS = {
+  ambience: { title: "Background sounds", what: "background sound",
+    help: "Ambience the AI can place under scenes (rain, temple bells, crowd…). The file and folder names become its tags - name them clearly, e.g. rain/heavy-monsoon-rain.mp3." },
+  music: { title: "Background music", what: "music track",
+    help: "Plays quietly under the whole video, ducks under the voice and fades out at the end. Choose which track every video uses." },
+  sfx: { title: "Sound effects", what: "sound effect",
+    help: "Used first when a script asks for an effect (door creak, thunder…) before searching free online libraries. Name files by what they sound like." },
+};
+
+async function renderSoundsTab(body) {
+  let d;
+  try { d = await api("GET", "/api/library/sounds"); } catch (e) { body.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  const builtin = SOUNDS.filter((x) => x.source !== "library");
+  const list = (area) => {
+    const items = d[area];
+    const music = area === "music";
+    return `<div class="card flush" style="margin-bottom:22px"><div class="card-head">${SOUND_AREAS[area].title} <span class="tag">${items.length}</span></div>
+      <div class="meta" style="padding:10px 20px 0">${SOUND_AREAS[area].help}</div>
+      ${music ? `<div class="srow"><label class="check" style="margin:0"><input type="radio" name="musicDef" value="none" ${d.music_default === "none" ? "checked" : ""}> No background music</label></div>` : ""}
+      ${items.length ? items.map((x) => `<div class="srow">
+          ${music ? `<input type="radio" name="musicDef" value="${esc(x.path)}" title="Use for every video"
+            ${d.music_default === x.path || (!d.music_default && x === items[0]) ? "checked" : ""}>` : ""}
+          <div class="grow"><b>${esc(x.name)}</b><span class="meta">${esc(x.path)} · ${fmtMB(x.size)}</span></div>
+          <audio controls preload="none" src="${esc(x.url)}" style="height:32px;width:260px"></audio>
+          <button class="small danger" data-sdel="${esc(area)}|${esc(x.path)}">Delete</button></div>`).join("")
+        : `<div class="meta" style="padding:14px 20px">None yet - add some above.</div>`}</div>`;
+  };
+  body.innerHTML = `
+    <div class="card"><h3>Add your own</h3>
+      <div class="row" style="align-items:flex-end">
+        <div style="width:220px"><label>Type</label><select id="sArea">
+          <option value="ambience">Background sound</option><option value="music">Background music</option><option value="sfx">Sound effect</option></select></div>
+        <div class="grow" id="sFolderBox"><label>Folder / tag <span class="meta">(optional)</span></label><input id="sFolder" placeholder="e.g. horror, rain, temple"></div>
+        <label class="btnlike" style="margin:0"><span class="tag" style="cursor:pointer;padding:9px 16px;background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:650">＋ Choose files</span>
+          <input type="file" id="sFiles" accept=".mp3,.wav,.ogg,.m4a,.aac,.flac,audio/*" multiple hidden></label></div>
+      <div class="meta" id="sHelp" style="margin-top:8px"></div>
+      <div class="meta" style="margin-top:4px">.mp3 .wav .ogg .m4a .aac .flac · up to 200 MB each · use only sounds you have the right to use (e.g. the YouTube Audio Library, Pixabay).</div>
+      <div id="sProgress" class="meta" style="margin-top:6px"></div></div>
+    ${list("ambience")}${list("music")}${list("sfx")}
+    <div class="card flush"><div class="card-head">Built-in ambiences <span class="tag">${builtin.length}</span><span class="grow"></span><span class="meta">made by the studio, always available</span></div>
+      <table class="grid">${builtin.map((x) => `<tr><td><b>${esc(soundName(x.id))}</b></td><td class="meta">${esc(x.tags)}</td></tr>`).join("")}</table></div>`;
+  const syncArea = () => {
+    const a = $("#sArea").value;
+    $("#sHelp").textContent = SOUND_AREAS[a].help;
+    $("#sFolderBox").style.visibility = a === "music" ? "hidden" : "visible";
+  };
+  $("#sArea").onchange = syncArea;
+  syncArea();
+  $("#sFiles").onchange = async (e) => {
+    const files = [...e.target.files];
+    e.target.value = "";
+    let ok = 0;
+    const bad = [];
+    for (const [i, f] of files.entries()) {
+      $("#sProgress").textContent = `Uploading ${i + 1}/${files.length}: ${f.name}…`;
+      const fd = new FormData();
+      fd.append("area", $("#sArea").value); fd.append("folder", $("#sFolder").value); fd.append("file", f);
+      const res = await fetch("/api/library/sounds", { method: "POST", body: fd });
+      const j = await res.json().catch(() => ({}));
+      if (res.ok) ok++; else bad.push(`${f.name}: ${j.detail || res.statusText}`);
+    }
+    toast(`${ok} file${ok === 1 ? "" : "s"} added`);
+    if (bad.length) alert("Not added:\n\n" + bad.join("\n"));
+    await loadSounds();
+    renderSoundsTab(body);
+  };
+  $$("[data-sdel]").forEach((b) => (b.onclick = async () => {
+    const [area, path] = b.dataset.sdel.split("|");
+    if (!confirm(`Move "${path}" to the trash?\n\nYou can restore it from Library → Trash for 30 days.`)) return;
+    try { await api("POST", "/api/library/sounds/delete", { area, path }); toast("Moved to the trash"); await loadSounds(); renderSoundsTab(body); }
+    catch (err) { toast("⚠️ " + err.message); }
+  }));
+  $$("input[name=musicDef]").forEach((r) => (r.onchange = async () => {
+    try { await api("PUT", "/api/library/music-default", { file: r.value }); toast(r.value === "none" ? "No background music" : `Every video uses ${r.value}`); }
+    catch (err) { toast("⚠️ " + err.message); }
+  }));
 }

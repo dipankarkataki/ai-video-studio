@@ -98,3 +98,30 @@ def test_version_says_when_a_restart_is_needed(client, monkeypatch):
     assert client.get("/api/version").json() == {"restart_needed": False}
     monkeypatch.setattr(system, "LOADED_STAMP", 0.0)   # as if the code changed after the server started
     assert client.get("/api/version").json() == {"restart_needed": True}
+
+
+def test_own_sounds_upload_choose_delete_restore(client, monkeypatch, tmp_path):
+    from conftest import ff
+    from app.media import sfx, sounds
+    from app.core import config
+    for name, d in (("LIB_DIR", tmp_path / "snd"), ("MUSIC", tmp_path / "music"), ("SFX", tmp_path / "sfx")):
+        d.mkdir()
+    monkeypatch.setattr(sounds, "LIB_DIR", tmp_path / "snd")
+    monkeypatch.setattr(config, "MUSIC_DIR", tmp_path / "music")
+    monkeypatch.setattr(sfx, "LIB", tmp_path / "sfx")
+    wav = tmp_path / "rain.wav"
+    ff("-f", "lavfi", "-i", "anoisesrc=d=1", str(wav))
+    r = client.post("/api/library/sounds", data={"area": "ambience", "folder": "rain"}, files={"file": ("heavy rain.wav", wav.read_bytes())})
+    assert r.status_code == 200 and r.json()["path"] == "rain/heavy rain.wav"
+    assert any(s["id"] == "lib:rain/heavy rain.wav" for s in sounds.library())          # the AI can now use it
+    assert client.post("/api/library/sounds", data={"area": "sfx"}, files={"file": ("x.mp3", b"not audio")}).status_code == 400
+    assert client.post("/api/library/sounds", data={"area": "sfx"}, files={"file": ("x.exe", b"MZ")}).status_code == 400
+    m = client.post("/api/library/sounds", data={"area": "music"}, files={"file": ("calm.wav", wav.read_bytes())}).json()
+    assert client.put("/api/library/music-default", json={"file": m["path"]}).json()["music_file"] == "calm.wav"
+    assert client.get("/api/library/sounds").json()["music_default"] == "calm.wav"
+    assert client.post("/api/library/sounds/delete", json={"area": "ambience", "path": "../rain.wav"}).status_code == 404
+    assert client.post("/api/library/sounds/delete", json={"area": "ambience", "path": "rain/heavy rain.wav"}).status_code == 200
+    assert not sounds.library()
+    tid = client.get("/api/library/trash").json()["items"][0]["id"]
+    assert client.post(f"/api/library/trash/{tid}/restore").status_code == 200
+    assert sounds.library()

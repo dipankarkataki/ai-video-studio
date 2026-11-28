@@ -83,6 +83,9 @@ app.mount("/bhim-files", StaticFiles(directory=str(bstore.SESSIONS)), name="bhim
 branding.DEFAULT_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/assets/branding", StaticFiles(directory=str(branding.DEFAULT_DIR)), name="branding")
 app.mount("/fonts", StaticFiles(directory=str(config.FONTS_DIR)), name="fonts")
+for _area, _dir in workspace._areas().items():   # your own sounds, playable in the Library
+    _dir.mkdir(parents=True, exist_ok=True)
+    app.mount(f"/sound-files/{_area}", StaticFiles(directory=str(_dir)), name=f"sound-{_area}")
 app.mount("/static", StaticFiles(directory=str(config.ROOT / "static")), name="static")
 
 

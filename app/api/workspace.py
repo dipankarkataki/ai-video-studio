@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 from typing import List, Optional
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 from app.ai import llm
@@ -288,3 +288,110 @@ def purge_file(tid: str):
     except FileNotFoundError:
         raise HTTPException(404, "Not in the trash")
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- your own sounds and music
+
+def _areas() -> dict:
+    from app.media import sounds
+    return sounds.areas()
+
+
+SKIP_DIRS = {"_builtin", "_found"}
+SOUND_EXT = {".mp3", ".wav", ".ogg", ".m4a", ".aac", ".flac"}
+MAX_SOUND = 200 * 1024 * 1024
+
+
+def _safe_part(s: str) -> str:
+    import re
+    s = re.sub(r"[^\w\- .]", "", s or "", flags=re.UNICODE).strip(" .")
+    return s[:80]
+
+
+@router.get("/api/library/sounds")
+def my_sounds():
+    out = {}
+    for area, root in _areas().items():
+        items = []
+        if root.exists():
+            for f in sorted(root.rglob("*")):
+                rel = f.relative_to(root)
+                if f.is_file() and not f.is_symlink() and f.suffix.lower() in SOUND_EXT and not (set(rel.parts) & SKIP_DIRS):
+                    items.append({"path": rel.as_posix(), "name": f.name, "size": f.stat().st_size,
+                                  "url": f"/sound-files/{area}/{rel.as_posix()}"})
+        out[area] = items
+    out["music_default"] = prefs.load().get("music_file")
+    return out
+
+
+@router.post("/api/library/sounds")
+def upload_sound(area: str = Form(...), folder: str = Form(""), file: UploadFile = File(...)):
+    """Add your own background sound, music or sound effect (checked with FFmpeg before it is kept)."""
+    from app.media import ffmpeg as media
+    roots = _areas()
+    if area not in roots:
+        raise HTTPException(400, "Choose background sound, music or sound effect")
+    name = _safe_part(Path(file.filename or "sound").name)
+    if Path(name).suffix.lower() not in SOUND_EXT:
+        raise HTTPException(400, "Use an audio file: .mp3, .wav, .ogg, .m4a, .aac or .flac")
+    sub = _safe_part(folder) if area != "music" else ""
+    dst_dir = roots[area] / sub if sub else roots[area]
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    dst = dst_dir / name
+    n = 2
+    while dst.exists():
+        dst = dst_dir / f"{Path(name).stem}-{n}{Path(name).suffix}"
+        n += 1
+    tmp = dst.with_name(dst.name + ".part")
+    size = 0
+    with tmp.open("wb") as fh:
+        while chunk := file.file.read(1024 * 1024):
+            size += len(chunk)
+            if size > MAX_SOUND:
+                fh.close()
+                tmp.unlink(missing_ok=True)
+                raise HTTPException(400, "That file is larger than 200 MB")
+            fh.write(chunk)
+    try:
+        secs = media.duration(tmp)
+        if not secs or secs <= 0:
+            raise ValueError("no audio")
+    except Exception:  # noqa: BLE001
+        tmp.unlink(missing_ok=True)
+        raise HTTPException(400, "That file isn't a playable audio file")
+    tmp.replace(dst)
+    rel = dst.relative_to(roots[area]).as_posix()
+    return {"area": area, "path": rel, "name": dst.name, "seconds": round(secs, 1),
+            "url": f"/sound-files/{area}/{rel}"}
+
+
+class SoundRef(BaseModel):
+    area: str = Field(pattern="^(ambience|music|sfx)$")
+    path: str = Field(max_length=500)
+
+
+@router.post("/api/library/sounds/delete")
+def delete_sound(body: SoundRef):
+    """Move one of your sounds to the trash (restorable for 30 days)."""
+    from app.studio import trash
+    root = _areas()[body.area]
+    f = root / body.path
+    if f.is_symlink() or not f.is_file() or not f.resolve().is_relative_to(root.resolve()) \
+            or set(Path(body.path).parts) & SKIP_DIRS:
+        raise HTTPException(404, "Not found")
+    tid = trash.move_file(f, {"type": "asset", "id": body.area, "path": body.path})
+    if body.area == "music" and prefs.load().get("music_file") == body.path:
+        prefs.save({"music_file": None})
+    return {"ok": True, "trash_id": tid}
+
+
+class MusicDefault(BaseModel):
+    file: Optional[str] = Field(None, max_length=300)   # a file in assets/music, "none", or null = first file
+
+
+@router.put("/api/library/music-default")
+def set_music_default(body: MusicDefault):
+    if body.file not in (None, "none") and not (config.MUSIC_DIR / body.file).is_file():
+        raise HTTPException(404, "No such music file")
+    prefs.save({"music_file": body.file})
+    return {"music_file": body.file}

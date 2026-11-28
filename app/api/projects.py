@@ -1,5 +1,6 @@
 """Projects: create, list, open, settings, delete (to the trash), resume; long videos made in parts."""
 import time
+from typing import Optional
 
 from fastapi import HTTPException
 
@@ -230,7 +231,7 @@ def update_settings(slug: str, body: Settings):
         vals["channel_id"] = ch["id"] if ch else None   # "" = no channel
         cur = _load(slug)["settings"]
         for k in ("intro", "outro"):  # the channel's intro/ending replace the previous choice
-            if f"{k}_mode" in vals:
+            if f"{k}_mode" in vals or _load(slug).get("part_of"):   # a part's stay off: added once to the whole video
                 continue
             if ch and ch.get(k):
                 vals[f"{k}_mode"] = "channel"
@@ -243,7 +244,32 @@ def update_settings(slug: str, body: Settings):
     def fn(d):
         for k, v in vals.items():
             d["settings"][k] = v
+    if "channel_id" in vals:
+        _channel_to_long_video(slug, vals["channel_id"])
     return storage.update(slug, fn)["settings"]
+
+
+def _channel_to_long_video(slug: str, channel_id: Optional[str]) -> None:
+    """A long video has ONE channel: chosen on the whole video or any part, it goes to the main project (with the
+    channel's intro/ending, added once to the complete video) and to every part (whose intro/ending stay off)."""
+    d = _load(slug)
+    main = d["part_of"]["id"] if d.get("part_of") else slug if d.get("kind") == "series" else None
+    if not main or not storage.project_dir(main).exists():
+        return
+    m = storage.load(main)
+    ch = channels.get(channel_id) if channel_id else None
+    if main != slug:
+        def fm(x):
+            x["settings"]["channel_id"] = channel_id
+            for k in ("intro", "outro"):
+                if ch and ch.get(k):
+                    x["settings"][f"{k}_mode"] = "channel"
+                elif x["settings"].get(f"{k}_mode") == "channel":
+                    x["settings"][f"{k}_mode"] = "default"
+        storage.update(main, fm)
+    for p in (m.get("series") or {}).get("parts", []):
+        if p.get("slug") and p["slug"] != slug and storage.project_dir(p["slug"]).exists():
+            storage.update(p["slug"], lambda x: x["settings"].__setitem__("channel_id", channel_id))
 
 
 @router.post("/api/projects/{slug}/stop")

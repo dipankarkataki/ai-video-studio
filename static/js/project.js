@@ -46,6 +46,8 @@ async function refresh(force = false) {
   schedulePoll();
 }
 
+const longVideo = () => !!(data && (data.part_of || data.kind === "series"));
+
 function busy() {
   return data && (data.job?.state === "running" || (data.queue || []).length > 0);
 }
@@ -128,7 +130,7 @@ function render() {
     try {
       await api("PATCH", `/api/projects/${current}/settings`, { channel_id: pc.value });
       const c = CHANNELS.find((x) => x.id === pc.value);
-      toast(c ? `Channel set to ${c.name}${c.intro || c.outro ? " - its intro and ending will be used" : ""}` : "No channel");
+      toast(c ? `Channel set to ${c.name}${longVideo() ? " for the whole long video (every part)" : ""}${c.intro || c.outro ? " - its intro and ending will be used" + (longVideo() ? " once, on the complete video" : "") : ""}` : "No channel");
     } catch (e) { toast("⚠️ " + e.message); }
     refresh(true);
   };

@@ -22,7 +22,7 @@ function bindTab() {
   if (TAB === "overview") loadStorage();
   const pc = $("#detailChannel");
   if (pc) pc.onchange = async () => {
-    try { await api("PATCH", `/api/projects/${current}/settings`, { channel_id: pc.value }); toast("Channel updated"); }
+    try { await api("PATCH", `/api/projects/${current}/settings`, { channel_id: pc.value }); toast(longVideo() ? "Channel updated for the whole long video (every part)" : "Channel updated"); }
     catch (e) { toast("⚠️ " + e.message); }
     refresh(true);
   };
@@ -98,7 +98,7 @@ function detailsCard() {
   const g = genreInfo(s.genre);
   const style = { conversational: "Conversational Hindi", hinglish: "Hinglish", shuddh: "Shuddh / formal Hindi" }[s.language_style] || s.language_style || "";
   return `<div class="card"><h3>Details</h3><dl class="kv">
-    <dt>Channel</dt><dd><select id="detailChannel" class="small" ${busy() || d.stage === "done" ? "disabled" : ""} style="padding:5px 8px">
+    <dt>Channel${longVideo() ? ` <span class="meta" title="One channel for the whole long video">· all parts</span>` : ""}</dt><dd><select id="detailChannel" class="small" ${busy() || d.stage === "done" ? "disabled" : ""} style="padding:5px 8px">
       <option value="">- none -</option>${CHANNELS.map((c) => `<option value="${esc(c.id)}" ${c.id === s.channel_id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></dd>
     ${d.part_of ? `<dt>Series</dt><dd><a href="#p/${d.part_of.id}">Part ${d.part_of.k} of ${d.part_of.n}</a></dd>` : ""}
     <dt>Genre</dt><dd>${esc(g.label || "")}</dd>

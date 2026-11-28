@@ -1,0 +1,179 @@
+// Buttons and inputs of the step screens.
+// ------------------------------------------------------------------ event binding
+
+function bind() {
+  const on = (sel, fn) => { const el = $(sel); if (el) el.onclick = fn; };
+  const P = `/api/projects/${current}`;
+
+  // research
+  on("#approveResearch", () => act(() => api("POST", `${P}/research/approve`), "Gemini is writing the script…"));
+  on("#reviseResearch", () => {
+    const fb = $("#feedback").value.trim();
+    if (!fb) return toast("Write what to research");
+    act(() => api("POST", `${P}/research/revise`, { feedback: fb }), "Researching…");
+  });
+  on("#skipResearch", () => confirm("Skip web research? The script's facts will not be verified against sources.")
+    && act(() => api("POST", `${P}/research/skip`), "Writing script without research…"));
+
+  // script
+  on("#saveScript", () => act(() => saveScript()));
+  on("#addScene", () => {
+    data.script = collectScript();
+    data.script.scenes.push({ narration_hi: "", visual_en: "", characters: [], fact_ids: [] });
+    render();
+  });
+  $$(".s-del").forEach((b) => (b.onclick = () => {
+    data.script = collectScript();
+    data.script.scenes.splice(+b.closest(".scene-edit").dataset.i, 1);
+    render();
+  }));
+  on("#reviseBtn", async () => {
+    const fb = $("#feedback").value.trim();
+    if (!fb) return toast("Write what to change");
+    await act(async () => { await saveScript(true); return api("POST", `${P}/script/revise`, { feedback: fb }); }, "Gemini is revising…");
+  });
+  on("#approveScript", () => act(async () => { await saveScript(true); return api("POST", `${P}/script/approve`); }, "Approved! Recording voice-over…"));
+
+  // voice
+  on("#saveSettings", () => act(saveSettings, "Settings saved"));
+  on("#redoVoiceAll", () => {
+    const v = $("#voiceSel").value, n = data.script.scenes.length;
+    const later = data.stage !== "voice";
+    if (!confirm(`Re-record the whole voice-over (${n} scenes) with the voice "${voiceName(v)}"?\n\nThe current voice files are replaced.`
+      + (later ? " Images stay as they are; the video must be re-assembled afterwards." : ""))) return;
+    act(async () => { await saveSettings(); return api("POST", `${P}/voice/all`); }, `Re-recording all scenes with ${v}…`);
+  });
+  const hear = async (btn, text) => {
+    const label = btn.textContent;
+    btn.disabled = true; btn.textContent = "…";
+    try {
+      const r = await api("POST", "/api/voice-preview", { voice: $("#voiceSel").value, text });
+      const a = $("#voicePrev"); a.style.display = "block"; a.src = r.url; a.play();
+    } catch (e) { toast("⚠️ " + e.message); }
+    btn.disabled = false; btn.textContent = label;
+  };
+  on("#hearSample", () => hear($("#hearSample")));
+  on("#hearScript", () => {
+    const sc = data.script.scenes[0];
+    let t = (sc.spoken_text || sc.narration_hi).slice(0, 260);
+    const cut = Math.max(t.lastIndexOf("।"), t.lastIndexOf("?"), t.lastIndexOf("!"), t.lastIndexOf("…"));
+    if (cut > 80) t = t.slice(0, cut + 1);
+    hear($("#hearScript"), t);
+  });
+  const vs = $("#voiceSel");
+  if (vs) vs.addEventListener("change", () => {
+    const rec = $("#recWith");
+    if (rec) rec.innerHTML = voiceName(vs.value) === rec.dataset.rec ? `Current recordings: <b>${esc(rec.dataset.rec)}</b>`
+      : `Current recordings: <b>${esc(rec.dataset.rec)}</b> → click <b>Re-record whole voice-over</b> to switch to <b>${esc(voiceName(vs.value))}</b>`;
+  });
+  const vc = $("#voiceCard");
+  if (vc) { if (sessionStorage.getItem("voiceOpen") === current) vc.open = true;
+    vc.addEventListener("toggle", () => sessionStorage.setItem("voiceOpen", vc.open ? current : "")); }
+  $$(".rerec").forEach((b) => (b.onclick = () => act(async () => { await saveSettings(); return api("POST", `${P}/voice/scene/${b.dataset.scene}`); }, "Re-recording…")));
+  on("#backScript", () => confirm("Go back to the script? The voice-over will be deleted and re-recorded after you approve again.")
+    && act(() => api("POST", `${P}/back-to-script`)));
+  on("#approveVoice", () => act(async () => { await saveSettings(); return api("POST", `${P}/voice/approve`); }, "Planning shots & drawing the test image…"));
+  const pr = $("#pronRows");
+  if (pr) pr.addEventListener("input", () => {
+    const rows = $$(".pron-row", pr);
+    if ($(".p-a", rows[rows.length - 1]).value) pr.insertAdjacentHTML("beforeend", pronRow("", ""));
+  });
+
+  // test image / test video
+  on("#rejectTest", () => {
+    const body = { feedback: $("#tFeedback").value.trim(), prompt: $("#tPrompt").value.trim() };
+    const kind = data.stage === "test_image" ? "test-image" : "test-video";
+    if (kind === "test-video" && !confirm(`Delete this test video and make a new one (~${money(data.cost?.test_usd || 0)})?`)) return;
+    act(() => api("POST", `${P}/${kind}/reject`, body), "Rejected & deleted. Regenerating…");
+  });
+  on("#approveTestImage", () => act(() => api("POST", `${P}/test-image/approve`), "Drawing the remaining images…"));
+  on("#approveTestVideo", () => {
+    const c = data.cost || {};
+    if (!confirm(`Generate the remaining Veo clips (≈ ${money(Math.max(0, c.usd - c.test_usd))})?`)) return;
+    act(() => api("POST", `${P}/test-video/approve`), "Veo is animating all clips…");
+  });
+
+  on("#useStills", () => act(() => api("POST", `${P}/use-stills`), "Building the video free from your images…"));
+
+  bindSceneEditor();
+  bindCast();
+  on("#titlePrev", async () => {
+    const b = $("#titlePrev");
+    b.disabled = true; b.textContent = "Rendering…";
+    try {
+      const r = await api("POST", `${P}/title-card/preview`, { text: $("#titleText").value.trim() });
+      const v = $("#titleVid"); v.style.display = "block"; v.src = r.url; v.play();
+      toast(`Font: ${r.font}`);
+    } catch (e) { toast("⚠️ " + e.message); }
+    b.disabled = false; b.textContent = "▶ Preview title";
+  });
+  ["#titleCard", "#titleText"].forEach((s) => { const el = $(s); if (el) el.addEventListener("change", () => saveSettings().then(() => toast("Saved - re-assemble to apply"))); });
+  on("#makeSocial", () => act(() => api("POST", `${P}/social-thumbnails`), "Making Instagram & WhatsApp Status thumbnails…"));
+
+  on("#redoThumb", () => {
+    const t = $("#thumbText").value.trim();
+    if (!t) return toast("Type the title text");
+    act(() => api("POST", `${P}/thumbnail-title`, { text: t }), "Redrawing the titled thumbnail…");
+  });
+
+  on("#repickSounds", () => act(async () => { await saveSettings(); return api("POST", `${P}/sounds/redesign`); }, "Choosing new background sounds…"));
+  $$("[data-sndsave]").forEach((b) => (b.onclick = () => {
+    const box = b.closest(".snd-edit");
+    const layers = $$(".snd-row", box).map((r) => ({ id: $("select", r).value, volume: parseFloat($("input", r).value) }))
+      .filter((l) => l.id);
+    act(() => api("PUT", `${P}/scenes/${b.dataset.sndsave}/sound`, { layers }), "Scene sounds saved - re-assemble to hear them");
+  }));
+
+  // images / clips / review
+  on("#previewBtn", () => act(() => api("POST", `${P}/preview`), "Building free preview…"));
+  on("#approveImages", () => act(() => api("POST", `${P}/images/approve`), "Making the test video…"));
+  on("#retryImgs", () => act(() => api("POST", `${P}/images/retry-failed`), "Retrying…"));
+  on("#makePending", () => act(() => api("POST", `${P}/clips/make-pending`), "Making missing clips…"));
+  on("#assembleBtn", () => act(async () => { if ($("#voiceSel")) await saveSettings(); return api("POST", `${P}/assemble`); }, "Assembling…"));
+  on("#approveFinal", () => confirm("Approve the final video?\n\nThe YouTube kit is written, then all intermediate images, clips, voice files and test files are DELETED. This cannot be undone.")
+    && act(() => api("POST", `${P}/final/approve`), "Approved! Writing YouTube kit & cleaning up…"));
+
+  $$(".shot").forEach((el) => {
+    const id = el.dataset.shot;
+    const prompts = () => ({ image_prompt_en: $(".sh-img", el).value, motion_prompt_en: $(".sh-mot", el).value });
+    $(".sh-img", el).onchange = () => api("PATCH", `${P}/shots/${id}`, prompts()).then(() => toast("Prompt saved"));
+    $(".sh-mot", el).onchange = () => api("PATCH", `${P}/shots/${id}`, prompts()).then(() => toast("Prompt saved"));
+    const fb = () => $(".sh-fb", el).value.trim();
+    const rd = $(".sh-redraw", el);
+    if (rd) rd.onclick = () => confirm(`Reject and delete the image of shot ${id}${data.stage !== "images" ? " (and its clip)" : ""}, then redraw?`)
+      && act(() => api("POST", `${P}/shots/${id}/image/reject`, { feedback: fb(), prompt: $(".sh-img", el).value }), `Deleted. Redrawing ${id}…`);
+    const rc = $(".sh-reclip", el);
+    if (rc) rc.onclick = () => confirm(`Reject and delete the clip of shot ${id}, then make a new one?`)
+      && act(() => api("POST", `${P}/shots/${id}/clip/reject`, { feedback: fb(), prompt: $(".sh-mot", el).value }), `Deleted. Animating ${id}…`);
+  });
+
+  $$("textarea[data-max]").forEach((t) => (t.oninput = () => {
+    const n = [...t.value].length, c = $(`.counter[data-for="${t.id}"]`);
+    if (c) { c.textContent = `${n} / ${t.dataset.max}`; c.style.color = n > +t.dataset.max ? "var(--bad)" : ""; }
+  }));
+  $$("[data-copy]").forEach((b) => (b.onclick = () => {
+    navigator.clipboard.writeText($("#" + b.dataset.copy).value);
+    toast("Copied");
+  }));
+}
+
+async function saveSettings() {
+  if (!$("#voiceSel")) return;
+  const pron = {};
+  $$(".pron-row").forEach((r) => {
+    const a = $(".p-a", r).value.trim();
+    const b = $(".p-b", r).value.trim();
+    if (a && b) pron[a] = b;
+  });
+  return api("PATCH", `/api/projects/${current}/settings`, {
+    voice: $("#voiceSel").value,
+    pronunciations: pron,
+    music_volume: parseFloat($("#musicVol").value),
+    ambience_volume: parseFloat($("#ambVol").value),
+    sfx_volume: parseFloat($("#sfxVol")?.value ?? 1),
+    title_card: $("#titleCard") ? $("#titleCard").checked : undefined,
+    title_card_text: $("#titleText") ? $("#titleText").value.trim() : undefined,
+    burn_subtitles: $("#burnSel").value === "true",
+  });
+}
+

@@ -1,5 +1,6 @@
 // BHIM Studio dashboard - uses $, $$, esc, api, toast from app.js
-const VIEWS = { dashboard: "🏠 Dashboard", studio: "🎬 Video Studio", files: "📁 Files", tools: "🛠️ Tools", channels: "📺 Channels", agents: "🤖 Agents" };
+const VIEWS = { dashboard: "🏠 Dashboard", studio: "🎬 Video Studio", files: "📁 Files", tools: "🛠️ Tools", channels: "📺 Channels",
+  spend: "💰 Spend", trash: "🗑️ Trash", health: "🩺 System check", agents: "🤖 Agents" };
 const AGENT_META = {
   content_writer: ["✍️", "Content Writer"], media: ["🎨", "Media"], creator: ["🎬", "Creator"],
   tools_manager: ["🛠️", "Tools Manager"], bhim: ["🧠", "BHIM"],
@@ -30,6 +31,9 @@ function showView(v) {
   if (v === "tools") renderToolsPage();
   if (v === "agents") renderAgentsPage();
   if (v === "channels" && window.renderChannelsPage) renderChannelsPage();
+  if (v === "spend") renderSpendPage();
+  if (v === "trash") renderTrashPage();
+  if (v === "health") renderHealthPage();
   if (v === "dashboard") { loadChats(); if (SID) openChat(SID, true); }
 }
 

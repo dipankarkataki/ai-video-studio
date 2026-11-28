@@ -5,7 +5,8 @@ body { display: block !important; }
 body[data-view="dashboard"] #dashView,
 body[data-view="studio"] #studioView { display: flex; }
 body[data-view="files"] #filesView, body[data-view="tools"] #toolsView, body[data-view="agents"] #agentsView,
-body[data-view="channels"] #channelsView { display: block; }
+body[data-view="channels"] #channelsView, body[data-view="spend"] #spendView, body[data-view="trash"] #trashView,
+body[data-view="health"] #healthView { display: block; }
 body:not([data-view="studio"]) #asOpen { display: none !important; }
 
 /* top bar */

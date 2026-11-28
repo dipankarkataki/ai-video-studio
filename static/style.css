@@ -189,3 +189,26 @@ label.genre.on { background: var(--accent); border-color: var(--accent); color: 
 .bv.sfx { padding-left: 14px; color: #8cc8ff; }
 .cast { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 8px; }
 .cast-row { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+
+/* ---- Advisor ---- */
+.advisor { border-left: 4px solid var(--muted); padding: 10px 14px; }
+.advisor.error { border-left-color: var(--bad); }
+.advisor.warn { border-left-color: var(--warn); }
+.advisor.info, .advisor.fixed { border-left-color: var(--accent); }
+.adv-head { cursor: pointer; gap: 8px; align-items: center; }
+.tip { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--line); }
+.tip:first-child { margin-top: 8px; }
+.tip-icon { width: 1.4em; text-align: center; }
+.tip.fixed b { font-weight: 500; }
+button.ghost { border-color: transparent; background: transparent; color: var(--muted); padding: 4px 8px; }
+
+/* ---- Spend ---- */
+.big { font-size: 34px; font-weight: 700; letter-spacing: -.02em; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+@media (max-width: 800px) { .grid2 { grid-template-columns: 1fr; } }
+.bar-row { display: grid; grid-template-columns: minmax(120px, 34%) 1fr 70px; gap: 10px; align-items: center; margin: 6px 0; font-size: 13px; }
+.bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar { height: 8px; background: var(--bg); border-radius: 4px; overflow: hidden; }
+.bar > span { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
+.bar-val { text-align: right; font-variant-numeric: tabular-nums; }
+.advisor a, .card a { color: var(--accent); }

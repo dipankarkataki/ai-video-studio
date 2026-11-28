@@ -141,8 +141,8 @@ def inspect(p: Path) -> dict:
             names = zipfile.ZipFile(p).namelist()
             info.update(valid="mimetype" in names, chapters=len([n for n in names if n.endswith(".xhtml")]) - 1)
         elif ext == ".svg":
-            from xml.etree import ElementTree
-            ElementTree.parse(p)
+            from defusedxml import ElementTree
+            ElementTree.parse(p)  # safe against XML bombs / external entities
             info["valid_xml"] = True
         elif ext in (".csv", ".md", ".txt", ".html", ".json", ".xml"):
             text = p.read_text(encoding="utf-8-sig", errors="replace")

@@ -16,7 +16,7 @@ from app.ai import voices
 from app.api import (approvals, assistant, bhim, branding as branding_api, channels as channels_api, editing, files,
                      health, projects, sounds, spend, system)
 from app.bhim import store as bstore
-from app.core import config, logs
+from app.core import config, instance, logs
 from app.core.security import local_only
 from app.studio import branding, channels, storage
 
@@ -46,6 +46,7 @@ def recover_interrupted_jobs() -> None:
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     logs.setup()
+    instance.acquire(storage.PROJECTS_DIR)  # refuse to run twice on the same projects folder
     voices.refresh_in_background()  # fetches/refreshes Google's voice library weekly
     from app.bhim import orchestrator
     orchestrator.recover_on_startup()
@@ -54,6 +55,7 @@ async def lifespan(_app: FastAPI):
     trash.purge_expired()
     logs.get("app").info("AI Video Studio started")
     yield
+    instance.release()
 
 
 app = FastAPI(title="AI Video Studio", lifespan=lifespan)

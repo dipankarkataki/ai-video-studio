@@ -11,7 +11,8 @@ import uuid
 import zipfile
 from pathlib import Path
 from typing import Callable, List, Optional
-from xml.etree import ElementTree
+
+from defusedxml import ElementTree as DefusedET
 
 from app.core.config import FONTS_DIR
 
@@ -308,7 +309,7 @@ def write_csv(sheet: dict, out: Path) -> Path:
 
 
 def write_svg(svg: str, out: Path) -> Path:
-    root = ElementTree.fromstring(svg.strip())  # raises on invalid XML
+    root = DefusedET.fromstring(svg.strip())  # raises on invalid XML; refuses XML bombs and external entities
     if not root.tag.endswith("svg"):
         raise ValueError("Root element must be <svg>")
     for el in root.iter():

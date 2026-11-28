@@ -9,3 +9,4 @@ python-docx>=1.1
 fpdf2>=2.7.8
 uharfbuzz>=0.39
 matplotlib>=3.8
+defusedxml>=0.7

@@ -74,7 +74,7 @@ def save(stream: BinaryIO, filename: str, folder: Path, kind: str) -> Path:
         media.check_video(tmp)
     except Exception as e:
         tmp.unlink(missing_ok=True)
-        raise ValueError(f"Couldn't read that video: {str(e)[:150]}")
+        raise ValueError(f"Couldn't read that video: {str(e)[:150]}") from e
     for old in folder.glob(f"{kind}.*"):
         old.unlink()
     dst = folder / f"{kind}{ext}"

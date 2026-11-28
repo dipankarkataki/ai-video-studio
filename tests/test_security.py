@@ -72,3 +72,35 @@ def test_errors_show_an_id_not_a_traceback(client, monkeypatch):
     r = client.get("/api/projects")
     assert r.status_code == 500
     assert "error" in r.json()["detail"] and "Traceback" not in r.text and "ZeroDivision" not in r.text
+
+
+def test_a_second_copy_cannot_run_on_the_same_projects(tmp_path):
+    import subprocess
+    import sys
+    from app.core import instance
+    instance.acquire(tmp_path)
+    try:  # another process tries to take the same folder
+        r = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, '.'); from pathlib import Path; "
+                            "from app.core import instance; instance.acquire(Path(sys.argv[1]))", str(tmp_path)],
+                           capture_output=True, text=True, cwd=config.ROOT)
+        assert r.returncode != 0 and "already running" in r.stderr
+    finally:
+        instance.release()
+
+
+def test_sound_downloads_only_from_allowed_sites():
+    from app.media import sfx
+    for bad in ("http://freesound.org/x", "https://evil.example/x", "https://freesound.org.evil.example/x",
+                "file:///etc/passwd"):
+        with pytest.raises(ValueError):
+            sfx._get(bad)
+    assert sfx._allowed("upload.wikimedia.org") and not sfx._allowed("wikimedia.org.evil.example")
+
+
+def test_xml_bombs_are_refused():
+    from app.bhim import docs
+    bomb = ('<?xml version="1.0"?><!DOCTYPE l [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;">]>'
+            '<svg xmlns="http://www.w3.org/2000/svg">&b;</svg>')
+    with pytest.raises(Exception):
+        docs.write_svg(bomb, config.ROOT / "never-written.svg")
+    assert not (config.ROOT / "never-written.svg").exists()

@@ -72,7 +72,7 @@ def _resolve_sfx(slug: str, scene_ids: List[int]) -> None:
 
 def _line_cache(slug: str, text: str, voice: str) -> Path:
     """Where the raw recording of exactly this text in this voice is kept (audio/lines/<hash>.wav)."""
-    key = hashlib.sha1(f"{GEMINI_TTS_MODEL}|{voice}|{text}".encode()).hexdigest()[:20]
+    key = hashlib.sha1(f"{GEMINI_TTS_MODEL}|{voice}|{text}".encode(), usedforsecurity=False).hexdigest()[:20]
     return _p(slug) / "audio" / "lines" / f"{key}.wav"
 
 

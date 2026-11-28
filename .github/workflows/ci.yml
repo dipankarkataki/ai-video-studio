@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.lock
+      - name: System packages
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg libraqm0
+      - name: Python packages (exact tested versions)
+        run: pip install -r requirements.lock -r requirements-dev.txt
+      - name: Lint (errors, likely bugs, security)
+        run: ruff check app tests
+      - name: Tests (all AI calls are faked - no API key, no cost)
+        run: pytest

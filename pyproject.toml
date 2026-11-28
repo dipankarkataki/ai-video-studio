@@ -29,6 +29,8 @@ ignore = [
   "S108",   # temp paths
   "S311",   # random for visuals, not security
   "S110", "S112",  # try/except/pass at best-effort cleanup points
+  "E702", "E741",  # compact one-liners and short loop names are a style choice here
+  "B904",   # `raise HTTPException(...)` inside except is FastAPI's normal pattern
 ]
 
 [tool.ruff.lint.per-file-ignores]

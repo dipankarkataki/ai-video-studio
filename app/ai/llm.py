@@ -131,14 +131,16 @@ def _norm_url(u: str) -> str:
 def _resolve(url: str) -> str:
     """Google Search grounding returns redirect links; follow one hop to get the real page URL."""
     from urllib.parse import urlparse
-    if "grounding-api-redirect" not in url or not (urlparse(url).hostname or "").endswith(".google.com"):
+    u = urlparse(url)
+    if "grounding-api-redirect" not in url or u.scheme != "https" or not (u.hostname or "").endswith(".google.com"):
         return url
 
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *a, **k):
             return None
     try:
-        urllib.request.build_opener(NoRedirect).open(urllib.request.Request(url, method="HEAD"), timeout=10)
+        urllib.request.build_opener(NoRedirect).open(  # noqa: S310 - https *.google.com only, no key, no redirect followed
+            urllib.request.Request(url, method="HEAD"), timeout=10)  # noqa: S310
     except urllib.error.HTTPError as e:
         loc = e.headers.get("Location")
         if loc:
@@ -450,7 +452,7 @@ def adapt_script(source: str, language_style: str, genre: str = "", notes: str =
                 + f"PART {k} of {len(parts)} of the creator's script - turn ALL of it into scenes, keeping every word:\n"
                 + chunk)
         best = None
-        for attempt in range(2):
+        for _attempt in range(2):
             res = _json(ADAPT_SYSTEM, user, PART_SCHEMA, effort="medium", max_tokens=32000)
             kept = words_kept(chunk, res.get("scenes", []))
             if best is None or kept > best[1]:
@@ -663,7 +665,7 @@ YOUTUBE_SCHEMA = {
 
 def youtube_metadata(script: dict, scene_starts: List[str], research_brief: Optional[dict],
                      channel_brief: str = "") -> dict:
-    narration = "\n".join(f"[{t}] {s['narration_hi']}" for t, s in zip(scene_starts, script["scenes"]))
+    narration = "\n".join(f"[{t}] {s['narration_hi']}" for t, s in zip(scene_starts, script["scenes"], strict=False))
     facts = json.dumps((research_brief or {}).get("summary_md", ""), ensure_ascii=False)
     return _json(
         "You prepare YouTube publishing materials for a Hindi channel. Use only the video's narration and its "

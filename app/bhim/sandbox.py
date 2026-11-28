@@ -49,7 +49,7 @@ def check_code(code: str) -> None:
     try:
         tree = ast.parse(code)
     except SyntaxError as e:
-        raise UnsafeCode(f"Syntax error: {e}")
+        raise UnsafeCode(f"Syntax error: {e}") from None
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
             for a in node.names:

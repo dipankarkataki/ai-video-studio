@@ -363,7 +363,7 @@ def join_with_bumpers(intro: Optional[Path], main: Path, outro: Optional[Path], 
     a part without sound gets silence so the audio track stays continuous."""
     parts = [p for p in (intro, main, outro) if p]
     args, chains = [], []
-    for i, p in enumerate(parts):
+    for p in parts:
         args += ["-i", str(p)]
     n = len(parts)
     for i, p in enumerate(parts):

@@ -80,12 +80,19 @@ def library() -> List[dict]:
 ALLOWED_HOSTS = ("freesound.org", "wikimedia.org")
 
 
+def _allowed(host: Optional[str]) -> bool:
+    return any(host == h or (host or "").endswith("." + h) for h in ALLOWED_HOSTS)
+
+
 def _get(url: str, binary: bool = False, limit: int = MAX_DL):
     u = urllib.parse.urlparse(url)
-    if u.scheme != "https" or not any(u.hostname == h or (u.hostname or "").endswith("." + h) for h in ALLOWED_HOSTS):
+    if u.scheme != "https" or not _allowed(u.hostname):
         raise ValueError(f"refusing to download from {u.hostname}")
-    req = urllib.request.Request(url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=30) as r:  # noqa: S310 - fixed https hosts below
+    req = urllib.request.Request(url, headers={"User-Agent": UA})  # noqa: S310 - https + allowlisted host (checked above)
+    with urllib.request.urlopen(req, timeout=30) as r:  # noqa: S310 - https + allowlisted host, checked above
+        final = urllib.parse.urlparse(r.geturl())  # a redirect must not lead somewhere else
+        if final.scheme != "https" or not _allowed(final.hostname):
+            raise ValueError(f"refusing redirect to {final.hostname}")
         data = r.read(limit + 1)
     if len(data) > limit:
         raise ValueError("file too large")
@@ -183,7 +190,7 @@ def _fetch(desc: str, keywords: str) -> Optional[dict]:
         if not best:
             return None
         name = re.sub(r"[^a-z0-9]+", "-", _norm(desc))[:40].strip("-") + "-" + hashlib.sha1(
-            best["download"].encode()).hexdigest()[:6] + ".wav"
+            best["download"].encode(), usedforsecurity=False).hexdigest()[:6] + ".wav"
         dst = FOUND / name
         dur = best["end"] - best["start"]
         fade = min(0.4, dur / 3)

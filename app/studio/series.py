@@ -342,7 +342,7 @@ def build_complete(series_slug: str) -> None:
 
     # subtitles: every part's cues, shifted to where the part starts in the complete video
     cues, t = [], intro_s
-    for v, s in zip(videos, srts):
+    for v, s in zip(videos, srts, strict=True):
         if s.exists():
             cues += _read_srt(s, t)
         t += media.duration(v)

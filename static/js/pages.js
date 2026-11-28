@@ -12,14 +12,15 @@ function barList(obj, label = (k) => k) {
 
 async function renderSpendPage(month) {
   const el = $("#spendPage");
-  el.innerHTML = `<h1>💰 Spend</h1><div class="meta">Loading…</div>`;
+  if (!el) return;
+  el.innerHTML = `<div class="meta">Loading…</div>`;
   let s;
   try { s = await api("GET", "/api/spend" + (month ? `?month=${month}` : "")); } catch (e) { el.innerHTML = `<div class="card warn">${esc(e.message)}</div>`; return; }
   const titles = Object.fromEntries((PROJECTS || []).map((p) => [p.slug, p.title_hi || p.topic]));
   const name = (k) => k.startsWith("bhim:") ? "BHIM chat" : k === "other" ? "Other (voice previews, channel drafts…)" : titles[k] || k;
   const kinds = { text: "✍️ Text (research, script, planning)", image: "🖼️ Images", voice: "🎙️ Voice", video: "🎬 AI video clips" };
   el.innerHTML = `
-    <div class="row"><h1 class="grow">💰 Spend</h1>
+    <div class="row"><h3 class="grow" style="margin:0">Spend</h3>
       <select id="spendMonth" class="small">${(s.months.length ? s.months : [s.month]).map((m) => `<option ${m === s.month ? "selected" : ""}>${m}</option>`).join("")}</select></div>
     <div class="card ${s.over_budget ? "warn" : ""}">
       <div class="big">${money(s.usd)}</div>
@@ -42,9 +43,10 @@ async function renderSpendPage(month) {
 
 async function renderTrashPage() {
   const el = $("#trashPage");
-  el.innerHTML = `<h1>🗑️ Trash</h1><div class="meta">Loading…</div>`;
+  if (!el) return;
+  el.innerHTML = `<div class="meta">Loading…</div>`;
   const t = await api("GET", "/api/trash");
-  el.innerHTML = `<h1>🗑️ Trash</h1>
+  el.innerHTML = `
     <div class="meta">Deleted videos stay here for ${t.days} days, then they are removed for good. A long video comes back with all its parts.</div>
     ${t.items.length ? t.items.map((i) => `<div class="card row">
         <div class="grow"><b class="hi">${i.kind === "series" ? "🧩 " : ""}${esc(i.title || i.slug)}</b>
@@ -55,7 +57,7 @@ async function renderTrashPage() {
   $$("[data-restore]").forEach((b) => (b.onclick = async () => {
     try {
       const r = await api("POST", `/api/trash/${encodeURIComponent(b.dataset.restore)}/restore`);
-      toast("Restored"); await loadSidebar(); location.hash = "#studio"; openProject(r.slug);
+      toast("Restored"); await loadOverview(); openProject(r.slug);
     } catch (e) { toast("⚠️ " + e.message); }
   }));
   $$("[data-purge]").forEach((b) => (b.onclick = async () => {
@@ -66,9 +68,10 @@ async function renderTrashPage() {
 
 async function renderHealthPage() {
   const el = $("#healthPage");
-  el.innerHTML = `<h1>🩺 System check</h1><div class="meta">Checking…</div>`;
+  if (!el) return;
+  el.innerHTML = `<div class="meta">Checking…</div>`;
   const h = await api("GET", "/api/health");
-  el.innerHTML = `<h1>🩺 System check</h1>
+  el.innerHTML = `<h2 style="margin:0 0 12px">Storage, backups &amp; system check</h2>
     <div class="card ${h.ok ? "" : "warn"}"><b>${h.ok ? "✅ Everything the studio needs is in place." : "⚠️ Something needs attention."}</b></div>
     ${h.checks.map((c) => `<div class="card row"><span>${c.ok ? "✅" : c.optional ? "➖" : "⚠️"}</span>
       <div class="grow"><b>${esc(c.name)}</b>${c.value ? ` <span class="meta">${esc(c.value)}</span>` : ""}

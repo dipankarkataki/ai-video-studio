@@ -1,0 +1,313 @@
+// Workspace pages: Projects, Runs & queue, Library, Settings, Agents & tools.
+
+const actBtn = (a, cls = "small") => a ? `<button class="${cls}" data-action='${esc(JSON.stringify(a))}'>${esc(a.label)}</button>` : "";
+const chName = (id) => (CHANNELS.find((c) => c.id === id) || {}).name || "No channel";
+const fmtMB = (b) => b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b > 1e6 ? `${Math.round(b / 1e6)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`;
+
+// ------------------------------------------------------------------ Projects
+
+let PFILTER = { tab: "all", q: "", ch: "", sort: "edited" };
+
+async function renderProjectsPage() {
+  const running = OVERVIEW.runs?.running || 0;
+  setTop([["Projects"]], `${running ? `<a href="#runs" class="pill run" style="text-decoration:none">${running} running</a>` : ""}
+    <a href="#new"><button class="primary">＋ New video</button></a>`);
+  if (!OVERVIEW.projects.length) $("#main").innerHTML = `<div class="meta">Loading…</div>`;
+  await loadOverview();
+  drawProjects();
+}
+
+function stateOf(p) {
+  const j = p.job || {};
+  if (j.state === "running" || p.queue?.length) return ["run", j.name ? j.name[0].toUpperCase() + j.name.slice(1) + "…" : "Working…"];
+  if (j.state === "error") return ["bad", "Stopped"];
+  if (j.state === "paused") return ["wait", "Paused"];
+  if (p.stage === "done") return ["done", "Complete"];
+  if (p.attention) return ["wait", p.attention.action?.label || "Needs you"];
+  return ["", stageLabel(p.stage).replace(/^\d · /, "")];
+}
+
+function projectCard(p, label) {
+  const [cls, st] = stateOf(p);
+  const dur = p.final_duration ? fmtDur(p.final_duration) : `~${p.duration_min} min`;
+  return `<div class="pcard" data-open="${esc(p.slug)}">
+    <div class="thumb ${p.kind === "series" ? "" : "alt"}">${p.thumb ? `<img src="${esc(p.thumb)}" loading="lazy" alt="">` : ""}
+      <span class="dur">${esc(dur)}</span><span class="ov">${esc(label || projectTitle(p))}</span></div>
+    <div class="body"><div class="title">${esc(projectTitle(p))}</div>
+      <div class="meta">${p.part_of ? `Part ${p.part_of.k} · ` : p.kind === "series" ? `${p.parts.length} parts · ` : ""}${esc((p.genre_label || "").replace(/^\S+\s/, ""))} · ${esc(chName(p.channel_id))}</div>
+      <div class="foot"><div class="progress ${cls === "wait" ? "warn" : cls === "done" ? "done" : ""}"><span style="width:${Math.round((p.progress || 0) * 100)}%"></span></div>
+        <span class="state ${cls}">${esc(st)}</span></div></div></div>`;
+}
+
+function drawProjects() {
+  const all = OVERVIEW.projects;
+  const f = PFILTER;
+  const match = (p) => {
+    if (f.q && !projectTitle(p).toLowerCase().includes(f.q.toLowerCase())) return false;
+    if (f.ch && (p.channel_id || "") !== (f.ch === "none" ? "" : f.ch)) return false;
+    if (f.tab === "progress") return p.stage !== "done";
+    if (f.tab === "you") return !!p.attention;
+    if (f.tab === "done") return p.stage === "done";
+    return true;
+  };
+  const sorter = { edited: (a, b) => b.updated - a.updated, created: (a, b) => (b.created_at || 0) - (a.created_at || 0),
+    title: (a, b) => projectTitle(a).localeCompare(projectTitle(b)) }[f.sort];
+  const mains = all.filter((p) => p.kind === "series");
+  const singles = all.filter((p) => !p.kind && !p.part_of).filter(match).sort(sorter);
+  const count = (fn) => all.filter((p) => !p.part_of).filter(fn).length;
+  const att = OVERVIEW.attention;
+  const series = mains.map((m) => {
+    const parts = m.parts.map((x) => ({ ...x, card: x.slug ? card(x.slug) : null }));
+    const visible = match(m) || parts.some((x) => x.card && match(x.card));
+    if (!visible) return "";
+    const mergeOrStart = m.attention && ["start", "merge"].includes(m.attention.kind) ? m.attention.action : null;
+    return `<div class="group-h">Series <b>${esc(projectTitle(m))}</b> · ${m.parts.length} parts
+        <a href="#p/${m.slug}" class="meta">open</a><span class="series-actions">${actBtn(mergeOrStart, "small primary")}</span></div>
+      <div class="pgrid">${m.stage === "done" ? projectCard(m, "✓ Complete video") : ""}
+        ${parts.map((x) => x.card ? projectCard(x.card, `भाग ${x.k}`)
+          : `<div class="pcard" style="cursor:default"><div class="thumb add">Part ${x.k} - not started</div>
+              <div class="body"><div class="title">भाग ${x.k}</div><div class="meta">Starts after part ${x.k - 1}'s script is approved</div>
+              <div class="foot">${mergeOrStart?.url?.endsWith(`/parts/${x.k}/start`) ? actBtn(mergeOrStart, "small primary") : `<span class="meta">waiting</span>`}</div></div></div>`).join("")}</div>`;
+  }).join("");
+  $("#main").innerHTML = `
+    <div class="ph"><div><h1>Projects</h1><div class="sub">Every video, from idea to upload kit.</div></div></div>
+    ${att.length ? `<div class="card flush attn"><div class="card-head">Needs attention <span class="tag">${att.length}</span></div>
+      ${att.map((a) => `<div class="row-item"><span class="lead k-${esc(a.kind)}"></span>
+        <a href="#p/${esc(a.slug)}" class="t" style="text-decoration:none">${esc(a.title)}${a.part_of ? ` - भाग ${a.part_of.k}` : ""}</a>
+        <span class="x grow">${esc(a.text)}</span>${a.action.open ? `<a href="#p/${esc(a.action.open)}"><button class="small">${esc(a.action.label)}</button></a>` : actBtn(a.action)}</div>`).join("")}</div>` : ""}
+    <div class="toolbar">
+      <div class="seg" id="pTabs">${[["all", `All ${count(() => true)}`], ["progress", `In progress ${count((p) => p.stage !== "done")}`],
+        ["you", `Needs you ${att.length}`], ["done", `Complete ${count((p) => p.stage === "done")}`]]
+        .map(([k, l]) => `<button data-ptab="${k}" class="${f.tab === k ? "on" : ""}">${l}</button>`).join("")}</div>
+      <span class="grow"></span>
+      <input class="search" id="pSearch" placeholder="Search projects" value="${esc(f.q)}">
+      <select id="pCh"><option value="">All channels</option>${CHANNELS.map((c) => `<option value="${esc(c.id)}" ${f.ch === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}
+        <option value="none" ${f.ch === "none" ? "selected" : ""}>No channel</option></select>
+      <select id="pSort"><option value="edited">Last edited</option><option value="created" ${f.sort === "created" ? "selected" : ""}>Newest</option>
+        <option value="title" ${f.sort === "title" ? "selected" : ""}>Title</option></select></div>
+    ${series}
+    ${singles.length ? `<div class="group-h">${series ? "Other projects" : "Videos"}</div>${singles.map((p) => {
+      const [cls, st] = stateOf(p);
+      return `<div class="prow" data-open="${esc(p.slug)}"><div class="pthumb" style="${p.thumb ? `background-image:url('${esc(p.thumb)}')` : ""}"></div>
+        <div class="grow"><div class="title">${esc(projectTitle(p))}</div>
+          <div class="meta">${esc((p.genre_label || "").replace(/^\S+\s/, ""))} · ${esc(chName(p.channel_id))} · ${p.final_duration ? fmtDur(p.final_duration) : `${p.duration_min} min`} · ${esc(edited(p.updated).toLowerCase())}</div></div>
+        <span class="pill ${cls === "run" ? "run" : cls === "wait" ? "wait" : cls === "bad" ? "bad" : cls === "done" ? "ok" : ""}">${esc(st)}</span>
+        ${p.attention ? (p.attention.action.open ? `<button class="small">${esc(p.attention.action.label)}</button>` : actBtn(p.attention.action)) : ""}</div>`;
+    }).join("")}` : ""}
+    ${!all.length ? `<div class="empty">No videos yet. <a href="#new">Make your first video →</a></div>` : ""}`;
+  $$("[data-open]").forEach((el) => (el.onclick = (e) => { if (!e.target.closest("[data-action]")) openProject(el.dataset.open); }));
+  $$("[data-ptab]").forEach((b) => (b.onclick = () => { PFILTER.tab = b.dataset.ptab; drawProjects(); }));
+  $("#pSearch").oninput = (e) => { PFILTER.q = e.target.value; const pos = e.target.selectionStart; drawProjects(); const s = $("#pSearch"); s.focus(); s.setSelectionRange(pos, pos); };
+  $("#pCh").onchange = (e) => { PFILTER.ch = e.target.value; drawProjects(); };
+  $("#pSort").onchange = (e) => { PFILTER.sort = e.target.value; drawProjects(); };
+}
+
+// ------------------------------------------------------------------ Runs & queue
+
+let RFILTER = "active";
+let runsTimer = null;
+
+async function renderRunsPage() {
+  setTop([["Runs & queue"]], `<span class="meta">Runs keep going while the studio is running, even with this tab closed</span>`);
+  clearTimeout(runsTimer);
+  let r;
+  try { r = await api("GET", "/api/runs"); } catch (e) { return toast("⚠️ " + e.message); }
+  if (ROUTE[0] !== "runs") return;
+  const c = r.count;
+  const rows = r.rows.filter((x) => RFILTER === "active" ? ["running", "queued"].includes(x.status) : RFILTER === "waiting" ? x.status === "waiting"
+    : ["failed", "paused"].includes(x.status));
+  const pill = { running: "run", queued: "", waiting: "wait", failed: "bad", paused: "wait" };
+  $("#main").innerHTML = `
+    <div class="ph"><div><h1>Runs &amp; queue</h1><div class="sub">Everything BHIM and the studio are doing, across all chats and projects.</div></div></div>
+    <div class="stats"><div class="stat run"><div class="meta">Running</div><div class="n">${c.running}</div></div>
+      <div class="stat wait"><div class="meta">Waiting on you</div><div class="n">${c.waiting}</div></div>
+      <div class="stat"><div class="meta">Queued</div><div class="n">${c.queued}</div></div>
+      <div class="stat bad"><div class="meta">Stopped / paused</div><div class="n">${c.failed + c.paused}</div></div></div>
+    <div class="toolbar" style="margin-top:0"><div class="seg">${[["active", "Active"], ["waiting", "Waiting on you"], ["failed", "Stopped"]]
+      .map(([k, l]) => `<button data-rtab="${k}" class="${RFILTER === k ? "on" : ""}">${l}</button>`).join("")}</div></div>
+    <div class="card flush"><table class="grid"><tr><th>Run</th><th>Status</th><th style="width:22%">Progress</th><th>Step</th><th></th></tr>
+      ${rows.map((x) => `<tr class="click" data-go="${x.type === "chat" ? `#chat/${esc(x.id)}` : `#p/${esc(x.id)}`}">
+        <td><b class="hi">${esc(x.title)}</b><div class="meta">${esc(x.message || "")}</div></td>
+        <td><span class="pill ${pill[x.status]}">${esc(x.status === "waiting" ? "waiting on you" : x.status)}</span></td>
+        <td>${x.progress != null ? `<div class="progress"><span style="width:${Math.round(x.progress * 100)}%"></span></div>` : x.status === "running" ? `<div class="progress"><span style="width:12%"></span></div>` : ""}</td>
+        <td class="meta">${esc(x.step || "")}${x.queue?.length ? ` · next: ${esc(x.queue.join(", "))}` : ""}</td>
+        <td style="text-align:right">${x.attention && !x.attention.action.open ? actBtn(x.attention.action) : `<button class="small">Open</button>`}</td></tr>`).join("")
+        || `<tr><td colspan="5" class="meta" style="text-align:center;padding:28px">${RFILTER === "active" ? "Nothing running right now." : RFILTER === "waiting" ? "Nothing is waiting for you." : "Nothing has stopped."}</td></tr>`}</table></div>`;
+  $$("[data-rtab]").forEach((b) => (b.onclick = () => { RFILTER = b.dataset.rtab; renderRunsPage(); }));
+  $$("[data-go]").forEach((tr) => (tr.onclick = (e) => { if (!e.target.closest("[data-action]")) location.hash = tr.dataset.go; }));
+  runsTimer = setTimeout(() => { if (ROUTE[0] === "runs") renderRunsPage(); }, c.running ? 4000 : 15000);
+}
+
+// ------------------------------------------------------------------ Library
+
+const KIND_ICON = { video: "🎞", image: "🖼", audio: "🎵", text: "📄", document: "📄", data: "📊", other: "📦" };
+let LIB = null;
+
+async function renderLibraryPage(tab = "all") {
+  setTop([["Library"]], "");
+  const tabs = [["all", "All files"], ["brand", "Brand assets"], ["sounds", "Music & sounds"], ["voices", "Voices"], ["trash", "Trash"]];
+  $("#main").innerHTML = `<nav class="tabs" style="margin-top:-28px">${tabs.map(([k, l]) => `<a href="#library/${k}" class="${tab === k ? "on" : ""}">${l}</a>`).join("")}</nav>
+    <div id="libBody"><div class="meta">Loading…</div></div>`;
+  const body = $("#libBody");
+  if (tab === "trash") { body.innerHTML = `<div id="trashPage"></div>`; return renderTrashPage(); }
+  if (tab === "brand") {
+    body.innerHTML = `<h2 style="margin-top:0">Default intro &amp; ending</h2><div class="meta">Used for every video unless its channel or the project has its own.</div>
+      <div class="card" id="defaultBumpers"><div class="meta">Loading…</div></div>
+      <h2>Channel brand assets</h2>${CHANNELS.length ? `<div class="card flush">${CHANNELS.map((c) => `<div class="srow">
+        ${c.logo ? `<img src="${esc(c.logo.url)}" style="width:36px;height:36px;border-radius:8px;object-fit:cover">` : `<span class="team av2">${esc(c.name[0] || "?")}</span>`}
+        <div class="grow"><b>${esc(c.name)}</b><span class="meta">Logo ${c.logo ? "✓" : "-"} · Intro ${c.intro ? "✓" : "-"} · Ending ${c.outro ? "✓" : "-"}</span></div>
+        <a href="#channels"><button class="small">Manage</button></a></div>`).join("")}</div>` : `<div class="empty">No channels yet. <a href="#channels">Add one →</a></div>`}`;
+    return loadDefaultBumpers();
+  }
+  if (tab === "sounds") {
+    const groups = { library: SOUNDS.filter((s) => s.source === "library"), "built-in": SOUNDS.filter((s) => s.source !== "library") };
+    body.innerHTML = `<div class="card"><b>Add your own</b><div class="meta">Put royalty-free sound or music files in <code>assets/sounds/</code> (folder and file names become tags)
+      and background music in <code>assets/music/</code>. Sound effects you add go in <code>assets/sfx/</code>.</div></div>
+      ${Object.entries(groups).map(([k, list]) => `<h2>${k === "library" ? "Your sounds" : "Built-in ambiences"} <span class="meta">${list.length}</span></h2>
+        ${list.length ? `<div class="card flush"><table class="grid">${list.map((s) => `<tr><td><b>${esc(soundName(s.id))}</b></td><td class="meta">${esc(s.tags)}</td></tr>`).join("")}</table></div>` : `<div class="meta">None yet.</div>`}`).join("")}`;
+    return;
+  }
+  if (tab === "voices") {
+    const hindi = (SYS.voices || []).filter((v) => v.hindi);
+    body.innerHTML = `<div class="meta" style="margin-bottom:12px">${hindi.length} Hindi voices. The studio picks the best for each genre and character; you can change any of them.</div>
+      <div class="card flush"><table class="grid">${hindi.map((v) => `<tr><td><b>${esc(v.label.split("  (")[0])}</b></td><td class="meta">${esc(v.gender || "")}</td>
+        <td style="text-align:right"><button class="small" data-hear="${esc(v.id)}">▶ Hear</button></td></tr>`).join("")}</table></div><audio id="libAudio" hidden></audio>`;
+    $$("[data-hear]").forEach((b) => (b.onclick = async () => {
+      b.disabled = true;
+      try { const r = await api("POST", "/api/voice-preview", { voice: b.dataset.hear }); const a = $("#libAudio"); a.src = r.url; a.play(); }
+      catch (e) { toast("⚠️ " + e.message); }
+      b.disabled = false;
+    }));
+    return;
+  }
+  try { LIB = await api("GET", "/api/library"); } catch (e) { body.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  drawLibrary();
+}
+
+let LFILTER = { q: "", kind: "", sel: null };
+
+function drawLibrary() {
+  const f = LFILTER;
+  const ok = (x) => (!f.q || x.name.toLowerCase().includes(f.q.toLowerCase())) && (!f.kind || x.kind === f.kind);
+  const group = (title, sub, files, extra) => {
+    const shown = files.filter(ok);
+    if (!shown.length) return "";
+    return `<div class="card flush fgroup"><div class="card-head"><span class="hi">${esc(title)}</span><span class="meta">${esc(sub)}</span><span class="grow"></span>${extra}</div>
+      ${shown.slice(0, 12).map((x) => fileRow(x)).join("")}
+      ${shown.length > 12 ? `<details><summary class="meta" style="padding:10px 20px">Show ${shown.length - 12} more</summary>${shown.slice(12).map(fileRow).join("")}</details>` : ""}</div>`;
+  };
+  const fileRow = (x) => `<div class="frow2 ${f.sel === x.url ? "on" : ""}" data-file="${esc(x.url)}">
+    <span>${KIND_ICON[x.kind] || "📦"}</span><span class="fi" style="${x.kind === "image" ? `background-image:url('${esc(x.url)}')` : ""}">${x.kind === "image" ? "" : ""}</span>
+    <span class="nm" title="${esc(x.path)}">${esc(x.name)}</span><span class="meta">${esc(x.kind || "")}</span><span class="meta">${fmtMB(x.size || 0)}</span>
+    <a href="${esc(x.url)}" download title="Download">↓</a></div>`;
+  const all = [...LIB.projects.flatMap((p) => p.files), ...LIB.chats.flatMap((c) => c.files)];
+  const selFile = all.find((x) => x.url === f.sel);
+  $("#libBody").innerHTML = `<div class="lib-grid"><div>
+    <div class="toolbar" style="margin-top:0"><input class="search" id="lSearch" placeholder="Search files" value="${esc(f.q)}">
+      <select id="lKind"><option value="">All types</option>${["video", "image", "audio", "text", "document"].map((k) => `<option ${f.kind === k ? "selected" : ""}>${k}</option>`).join("")}</select></div>
+    ${LIB.projects.map((p) => group(p.title, `${p.part_of ? `part ${p.part_of.k} · ` : ""}${p.files.length} files · ${fmtMB(p.size)}`, p.files,
+      `<a href="#p/${esc(p.slug)}"><button class="small ghost">Open project</button></a><a href="/api/projects/${esc(p.slug)}/download.zip"><button class="small">Download ZIP</button></a>`)).join("")}
+    ${LIB.chats.map((c) => group(c.title, `BHIM chat · ${c.files.length} files · ${fmtMB(c.size)}`, c.files,
+      `<a href="#chat/${esc(c.id)}"><button class="small ghost">Open chat</button></a><a href="/api/bhim/sessions/${esc(c.id)}/download.zip"><button class="small">Download ZIP</button></a>`)).join("")}
+    ${!all.length ? `<div class="empty">No files yet.</div>` : ""}</div>
+    <aside class="preview card">${selFile ? `<div class="pv">${selFile.kind === "image" ? `<img src="${esc(selFile.url)}">`
+      : selFile.kind === "video" ? `<video controls src="${esc(selFile.url)}"></video>` : selFile.kind === "audio" ? `<audio controls src="${esc(selFile.url)}"></audio>`
+      : `<span style="font-size:40px">${KIND_ICON[selFile.kind] || "📦"}</span>`}</div>
+      <b style="word-break:break-all">${esc(selFile.name)}</b><div class="meta">${esc(selFile.kind || "")} · ${fmtMB(selFile.size || 0)}</div>
+      <dl class="kv" style="margin-top:12px"><dt>Path</dt><dd style="word-break:break-all;font-size:12.5px">${esc(selFile.path)}</dd>${selFile.by ? `<dt>Made by</dt><dd>${esc(selFile.by)}</dd>` : ""}</dl>
+      <div class="row" style="margin-top:14px"><a href="${esc(selFile.url)}" download><button class="small">Download</button></a>
+        <a href="${esc(selFile.url)}" target="_blank"><button class="small ghost">Open ↗</button></a></div>`
+      : `<div class="meta">Select a file to preview it.</div>`}</aside></div>`;
+  $$("[data-file]").forEach((r) => (r.onclick = (e) => { if (e.target.tagName !== "A") { LFILTER.sel = r.dataset.file; drawLibrary(); } }));
+  $("#lSearch").oninput = (e) => { LFILTER.q = e.target.value; const pos = e.target.selectionStart; drawLibrary(); const s = $("#lSearch"); s.focus(); s.setSelectionRange(pos, pos); };
+  $("#lKind").onchange = (e) => { LFILTER.kind = e.target.value; drawLibrary(); };
+}
+
+// ------------------------------------------------------------------ Settings
+
+async function renderSettingsPage(section) {
+  setTop([["Settings"]], "");
+  let s;
+  try { s = await api("GET", "/api/settings"); } catch (e) { return toast("⚠️ " + e.message); }
+  const theme = localStorage.getItem("theme") || "dark";
+  const secs = [["appearance", "Appearance"], ["usage", "Usage & budget"], ["keys", "Keys & integrations"], ["video", "Video & render"],
+    ["models", "Models"], ["system", "Storage, backups & system check"]];
+  const badge = (ok, yes = "Connected", no = "Not set") => ok ? `<span class="ok-badge">${yes}</span>` : `<span class="no-badge">${no}</span>`;
+  $("#main").innerHTML = `<div class="settings-grid">
+    <nav class="settings-nav">${secs.map(([k, l]) => `<a href="#settings/${k}" class="${(section || "appearance") === k ? "on" : ""}">${l}</a>`).join("")}</nav>
+    <div>
+      <section class="sec" id="sec-appearance"><h2>Appearance</h2><div class="sub">How BHIM Studio looks on this computer.</div>
+        <div class="themes">${[["light", "Light", "#fff", "#f3f3f5"], ["dark", "Dark", "#141416", "#1b1b1e"], ["system", "Match system", "linear-gradient(90deg,#fff 50%,#141416 50%)", "transparent"]]
+          .map(([k, l, a, b]) => `<button class="theme-card ${theme === k ? "on" : ""}" data-theme-pick="${k}"><div class="sw" style="background:${a}"><i style="background:${b}"></i><i style="background:${b}"></i></div><b>${l}</b></button>`).join("")}</div></section>
+      <section class="sec" id="sec-usage"><h2>Usage &amp; budget</h2><div class="sub">This month · resets on the 1st. Estimates from token counts - your Google bill is exact.</div>
+        <div class="card flush"><div class="srow"><div class="grow"><b>Monthly budget (US$)</b><span class="meta">A reminder when you pass it - work is never stopped or capped.</span></div>
+          <input id="budget" type="number" min="0" step="1" placeholder="no budget" value="${s.effective_budget ?? ""}" style="width:160px"><button class="small primary" id="saveBudget">Save</button></div></div>
+        <div id="spendPage" style="margin-top:16px"></div></section>
+      <section class="sec" id="sec-keys"><h2>Keys &amp; integrations</h2><div class="sub">Keys live only in <code>.env</code> (readable only by you) and are never shown here or sent anywhere except their own service.</div>
+        <div class="card flush">
+          <div class="srow"><div class="grow"><b>Google Gemini</b><span class="meta">Writing, research, images, narration, reading files</span></div>${badge(s.keys.gemini, "Connected", "Missing")}</div>
+          <div class="srow"><div class="grow"><b>Freesound</b><span class="meta">Optional, free: a large library of CC0 sound effects</span></div>${badge(s.keys.freesound, "Connected", "Not set")}</div></div>
+        <div class="meta" style="margin-top:8px">To add or replace a key: edit <code>.env</code> (see <code>.env.example</code>), then restart with <code>./run.sh</code>.</div></section>
+      <section class="sec" id="sec-video"><h2>Video &amp; render</h2><div class="card flush">
+          <div class="srow"><div class="grow"><b>Scene visuals</b><span class="meta">VIDEO_MODE in .env</span></div><span>${s.video.mode === "stills" ? "Stills with zoom/pan (free)" : `AI video clips (≈ $${s.video.veo_price}/s)`}</span></div>
+          <div class="srow"><div class="grow"><b>Resolution</b></div><span>1080p (${esc(s.video.resolution)})</span></div>
+          <div class="srow"><div class="grow"><b>Subtitles</b><span class="meta">Burning in Hindi subtitles needs FFmpeg with libass</span></div><span>${s.video.burn_subtitles ? "Burned in + .srt" : ".srt only"}</span></div>
+          <div class="srow"><div class="grow"><b>AI calls at the same time</b><span class="meta">GEMINI_MAX_PARALLEL - more is faster but trips rate limits sooner</span></div><span>${s.video.max_parallel}</span></div>
+          <div class="srow"><div class="grow"><b>AI check of each script draft</b><span class="meta">AUTO_SCRIPT_REVIEW</span></div><span>${s.auto_review ? "On" : "Off"}</span></div></div></section>
+      <section class="sec" id="sec-models"><h2>Models</h2><div class="card flush">${Object.entries(s.models).map(([k, v]) => `<div class="srow"><div class="grow"><b>${esc(k[0].toUpperCase() + k.slice(1))}</b></div><code>${esc(v)}</code></div>`).join("")}</div>
+        <div class="meta" style="margin-top:8px">Change them in <code>.env</code>; check them with <code>.venv/bin/python -m app.ai.check_models</code>.</div></section>
+      <section class="sec" id="sec-system"><div id="healthPage"></div></section>
+    </div></div>`;
+  $$("[data-theme-pick]").forEach((b) => (b.onclick = () => { applyTheme(b.dataset.themePick); renderSettingsPage("appearance"); }));
+  $("#saveBudget").onclick = async () => {
+    const v = $("#budget").value.trim();
+    try { await api("PUT", "/api/settings", { monthly_budget_usd: v === "" ? 0 : +v }); toast("Saved"); loadOverview(); renderSpendPage(); }
+    catch (e) { toast("⚠️ " + e.message); }
+  };
+  renderSpendPage();
+  renderHealthPage();
+  if (section) setTimeout(() => $(`#sec-${section}`)?.scrollIntoView({ behavior: "smooth" }), 60);
+}
+
+// ------------------------------------------------------------------ Agents & tools
+
+let TFILTER = { tab: "all", q: "" };
+
+async function renderAgentsAndTools() {
+  setTop([["Agents & tools"]], `<a href="#chat"><button class="small">Ask BHIM for a new tool</button></a>`);
+  const [agents, tools] = await Promise.all([api("GET", "/api/bhim/agents"), api("GET", "/api/bhim/tools")]);
+  const busyAgents = new Set();
+  const live = (OVERVIEW.chats || []).some((c) => ["planning", "running", "delivering"].includes(c.state));
+  if (S && working()) S.tasks.filter((t) => t.status === "In Progress").forEach((t) => busyAgents.add(t.agent));
+  const draw = () => {
+    const shown = tools.filter((t) => (TFILTER.tab === "all" || (TFILTER.tab === "made") === !!t.dynamic)
+      && (!TFILTER.q || (t.name + t.description).toLowerCase().includes(TFILTER.q.toLowerCase())));
+    $("#agentsPage").innerHTML = `
+      <div class="ph"><div><h1>Agents &amp; tools</h1><div class="sub">You talk to BHIM. BHIM plans the work, briefs these agents, checks every result and delivers it.</div></div></div>
+      <div class="card flush team"><div class="card-head">Team<span class="grow"></span><span class="meta">${live ? "BHIM is working in a chat" : "idle"}</span></div>
+        ${agents.map((a) => `<div class="trow"><span class="av2">${a.emoji}</span><div><b>${esc(a.name)}</b><div class="meta">${esc(a.about)}</div></div>
+          <span class="pill ${busyAgents.has(a.id) ? "run" : ""}">${busyAgents.has(a.id) ? "Running" : "Idle"}</span><span class="meta">${a.tools.length} tools</span></div>`).join("")}</div>
+      <div class="toolbar"><h2 style="margin:0">Tools</h2><div class="seg">${[["all", `All ${tools.length}`], ["built", `Built-in ${tools.filter((t) => !t.dynamic).length}`],
+        ["made", `Made by Tools Manager ${tools.filter((t) => t.dynamic).length}`]].map(([k, l]) => `<button data-tt="${k}" class="${TFILTER.tab === k ? "on" : ""}">${l}</button>`).join("")}</div>
+        <span class="grow"></span><input class="search" id="tSearch" placeholder="Search tools" value="${esc(TFILTER.q)}"></div>
+      <div class="card flush"><table class="grid"><tr><th>Tool</th><th>Description</th><th>Agents</th><th></th></tr>
+        ${shown.map((t) => `<tr><td><b>${esc(t.name)}</b>${t.dynamic ? ` <span class="tag">${t.tested ? "tested" : "untested"}</span>` : ""}</td><td class="meta">${esc(t.description)}</td>
+          <td>${t.agents.map((a) => `<span class="tag">${esc((AGENT_META[a] || ["", a])[1])}</span>`).join("")}</td>
+          <td>${t.dynamic ? `<button class="small danger" data-rmtool="${esc(t.name)}">Remove</button>` : ""}</td></tr>`).join("")}</table></div>
+      <h2>Python packages</h2><div class="card" id="pkgBox"><div class="meta">Loading…</div></div>`;
+    $$("[data-tt]").forEach((b) => (b.onclick = () => { TFILTER.tab = b.dataset.tt; draw(); }));
+    $("#tSearch").oninput = (e) => { TFILTER.q = e.target.value; const p = e.target.selectionStart; draw(); const x = $("#tSearch"); x.focus(); x.setSelectionRange(p, p); };
+    $$("[data-rmtool]").forEach((b) => (b.onclick = async () => {
+      if (!confirm(`Remove the tool "${b.dataset.rmtool}"?`)) return;
+      await api("DELETE", `/api/bhim/tools/${b.dataset.rmtool}`); renderAgentsAndTools();
+    }));
+    api("GET", "/api/bhim/packages").then((p) => {
+      const inst = Object.keys(p.installed);
+      $("#pkgBox").innerHTML = `<div class="meta">The Tools Manager installs proven packages instead of writing them itself. Vetted ones install automatically; anything else asks you first in the chat.</div>
+        <p><b>Installed by agents:</b> ${inst.length ? inst.map((k) => `<span class="tag">${esc(k)}</span>`).join("") : "none yet"}</p>
+        <p><b>Vetted:</b> ${Object.entries(p.vetted).map(([k, v]) => `<span class="tag" title="${esc(v)}">${esc(k)}</span>`).join("")}</p>`;
+    });
+  };
+  draw();
+  $("#toolsPage").innerHTML = "";
+}

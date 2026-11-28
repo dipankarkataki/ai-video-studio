@@ -1,6 +1,4 @@
 // BHIM Studio dashboard - uses $, $$, esc, api, toast from app.js
-const VIEWS = { dashboard: "🏠 Dashboard", studio: "🎬 Video Studio", files: "📁 Files", tools: "🛠️ Tools", channels: "📺 Channels",
-  spend: "💰 Spend", trash: "🗑️ Trash", health: "🩺 System check", agents: "🤖 Agents" };
 const AGENT_META = {
   content_writer: ["✍️", "Content Writer"], media: ["🎨", "Media"], creator: ["🎬", "Creator"],
   tools_manager: ["🛠️", "Tools Manager"], bhim: ["🧠", "BHIM"],
@@ -20,43 +18,7 @@ let bhimPoll = null;
 let pending = [];          // uploaded files waiting to be sent
 let lastSig2 = "";
 
-// ------------------------------------------------------------------ router & dropdown
-
-function showView(v) {
-  if (!VIEWS[v]) v = "dashboard";
-  document.body.dataset.view = v;
-  $("#navLabel").textContent = VIEWS[v];
-  $$("#navMenu a").forEach((a) => a.classList.toggle("on", a.dataset.view === v));
-  if (v === "files") renderFilesPage();
-  if (v === "tools") renderToolsPage();
-  if (v === "agents") renderAgentsPage();
-  if (v === "channels" && window.renderChannelsPage) renderChannelsPage();
-  if (v === "spend") renderSpendPage();
-  if (v === "trash") renderTrashPage();
-  if (v === "health") renderHealthPage();
-  if (v === "dashboard") { loadChats(); if (SID) openChat(SID, true); }
-}
-
-function route() {
-  const h = location.hash.replace("#", "");
-  const hasProject = new URLSearchParams(location.search).get("p");
-  showView(h || (hasProject ? "studio" : "dashboard"));
-}
-
-(function nav() {
-  const btn = $("#navBtn"), menu = $("#navMenu");
-  const open = (o) => { menu.hidden = !o; btn.setAttribute("aria-expanded", String(o)); if (o) $("a", menu).focus(); };
-  btn.onclick = (e) => { e.stopPropagation(); open(menu.hidden); };
-  document.addEventListener("click", (e) => { if (!$("#navdrop").contains(e.target)) open(false); });
-  menu.addEventListener("keydown", (e) => {
-    const items = $$("a", menu), i = items.indexOf(document.activeElement);
-    if (e.key === "Escape") { open(false); btn.focus(); }
-    if (e.key === "ArrowDown") { e.preventDefault(); items[(i + 1) % items.length].focus(); }
-    if (e.key === "ArrowUp") { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
-  });
-  $$("a", menu).forEach((a) => (a.onclick = () => open(false)));
-  window.addEventListener("hashchange", route);
-})();
+// (navigation lives in js/shell.js)
 
 // ------------------------------------------------------------------ welcome
 
@@ -82,13 +44,13 @@ function autosize() { const t = $("#prompt"); t.style.height = "auto"; t.style.h
 // ------------------------------------------------------------------ chats
 
 async function loadChats() {
-  const list = await api("GET", "/api/bhim/sessions");
+  const list = (await api("GET", "/api/bhim/sessions")).filter((c) => c.messages || c.files || c.id === SID);  // hide empty chats
   $("#chats").innerHTML = list.length ? list.map((c) => `
     <div class="chat-item ${c.id === SID ? "on" : ""}" data-sid="${c.id}">
       <span class="dot ${["planning", "running", "delivering"].includes(c.state) ? "run" : ""}"></span>
       <span class="t">${esc(c.title)}</span><button class="x" data-del="${c.id}" title="Delete chat">✕</button></div>`).join("")
-    : `<div class="meta">Your chats with BHIM appear here.</div>`;
-  $$(".chat-item").forEach((el) => (el.onclick = (e) => { if (!e.target.dataset.del) openChat(el.dataset.sid); }));
+    : `<div class="meta" style="padding:4px 10px">Your chats with BHIM appear here.</div>`;
+  $$(".chat-item").forEach((el) => (el.onclick = (e) => { if (!e.target.dataset.del) location.hash = "#chat/" + el.dataset.sid; }));
   $$("[data-del]").forEach((b) => (b.onclick = async () => {
     if (!confirm("Delete this chat and all its files?")) return;
     try { await api("DELETE", `/api/bhim/sessions/${b.dataset.del}`); } catch (e) { return toast("⚠️ " + e.message); }
@@ -258,6 +220,7 @@ function renderThread() {
   $("#stopBtn").hidden = !working();
   $("#promptHint").textContent = working() ? "BHIM is working - anything you send now is added as an instruction" : "Enter to send · Shift+Enter for a new line";
   renderAgents();
+  if (window.renderRunPanel) renderRunPanel();
   if (working() || grew) scrollToLatest(firstPaint ? "auto" : "smooth");
 }
 
@@ -288,7 +251,7 @@ function scrollToLatest(behavior = "smooth") {
 // ------------------------------------------------------------------ other pages
 
 async function renderFilesPage() {
-  const list = await api("GET", "/api/bhim/sessions");
+  const list = (await api("GET", "/api/bhim/sessions")).filter((c) => c.messages || c.files || c.id === SID);  // hide empty chats
   const chats = await Promise.all(list.map((c) => api("GET", `/api/bhim/sessions/${c.id}`)));
   const withFiles = chats.filter((c) => c.files.length);
   $("#filesPage").innerHTML = `<h1>📁 Files</h1><div class="sub">Everything you uploaded and BHIM's agents created, by chat. Video Studio projects have their own Downloads card.</div>
@@ -345,10 +308,7 @@ async function renderAgentsPage() {
   $("#prompt").addEventListener("paste", (e) => { const f = [...(e.clipboardData?.files || [])]; if (f.length) { e.preventDefault(); attach(f); } });
   $("#promptCard").addEventListener("dragover", (e) => e.preventDefault());
   $("#promptCard").addEventListener("drop", (e) => { e.preventDefault(); attach([...e.dataTransfer.files]); });
-  const origSchedule = schedule;
-  window.addEventListener("hashchange", () => { if (document.body.dataset.view === "dashboard") origSchedule(); });
-  route();
 })();
 
 // open a chat from elsewhere (e.g. the Video Assistant panel's "Open BHIM chat")
-window.openBhimChat = (sid) => { SID = sid; localStorage.setItem("bhimSid", sid); lastSig2 = ""; location.hash = "#dashboard"; };
+window.openBhimChat = (sid) => { SID = sid; localStorage.setItem("bhimSid", sid); lastSig2 = ""; location.hash = "#chat/" + sid; };

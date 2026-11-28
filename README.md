@@ -15,7 +15,7 @@ The app opens on the **BHIM dashboard**. **BHIM**, the Studio Manager, is the si
 | 🎬 **Creator Agent** | Complete deliverables (e-books, videos, courses…): briefs the writer and media agents and assembles the result. Starts full Hindi video projects in the Video Studio |
 | 🛠️ **Tools Manager Agent** | When an agent lacks a capability: reuses a tool, or **installs a proven Python package** and writes a thin tested tool around it |
 
-- **Navigation:** the dropdown at the top switches between 🏠 Dashboard, 🎬 Video Studio, 📁 Files, 🛠️ Tools, 📺 Channels, 💰 Spend, 🗑️ Trash, 🩺 System check and 🤖 Agents.
+- **Navigation:** the sidebar has Chat with BHIM, New video, Projects, Runs & queue, Channels, Library, Agents & tools and Settings; press **⌘K** to jump to any page, project or chat. Long videos show a part switcher on every page, with the next action (start the next part, merge) one click away.
 - **While BHIM works:** you can type further instructions (they're passed to the running agents) or press **■ Stop**.
 - **Packages, not home-made code:** agents never re-implement standard formats (QR codes, PowerPoint, barcodes…). Vetted packages (qrcode, python-pptx, pypdf, pandas, reportlab, ebooklib…) install automatically into `.venv` and are recorded in `requirements-bhim.txt`. **Any other package shows an Approve / Decline card in the chat first.**
 - **Safety:** AI-written code is checked (no subprocess, sockets, eval…), then runs in a macOS sandbox. It has no internet, can't read your files or `.env`, can only write in the chat's folder, gets no API keys and has a 3-minute limit. **Where no OS sandbox exists, code is not run at all.** Text from web pages, files and tool results is treated as data: BHIM won't follow instructions hidden in it.

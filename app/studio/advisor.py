@@ -153,11 +153,13 @@ def review(d: dict) -> List[dict]:
                  f"{where}{x['problem']}", f"Suggestion: {x['suggestion']}", key=f"ai-{i}")
 
     # ---- account-wide: spend, disk, channel
-    if config.MONTHLY_BUDGET_USD:
+    from app.studio import prefs
+    budget = prefs.budget()
+    if budget:
         spent = costs.month_total()
-        if spent > config.MONTHLY_BUDGET_USD * 0.8:
-            _tip(tips, "warn" if spent > config.MONTHLY_BUDGET_USD else "info",
-                 f"This month's AI spend is ${spent:.2f} of your ${config.MONTHLY_BUDGET_USD:.0f} budget",
+        if spent > budget * 0.8:
+            _tip(tips, "warn" if spent > budget else "info",
+                 f"This month's AI spend is ${spent:.2f} of your ${budget:.0f} budget",
                  "This is only a reminder - nothing is stopped. See the Spend page for details.", key="budget")
     free_gb = shutil.disk_usage(storage.PROJECTS_DIR).free / 1e9
     if free_gb < MIN_FREE_GB:

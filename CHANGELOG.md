@@ -1,5 +1,48 @@
 # Changelog
 
+## 2.1.0 — 28 Nov 2026 · New interface
+
+- **New shell:** a sidebar with every page one click away, plus:
+  - **⌘K search** across pages, projects and chats;
+  - **light and dark themes**;
+  - **monthly usage** in the sidebar;
+  - **recent chats**.
+- **Projects page:**
+  - **Needs attention** lists every project waiting for you, with the exact next action as a button: review script, listen, start part 2, merge, resume.
+  - Filters, search, channel and sort.
+  - Long videos are grouped with their parts.
+- **Long videos are easy to navigate:**
+  - every main project and part page shows a **part switcher** (Whole video › Part 1 › Part 2 › Merge) with the one next action, e.g. "▶ Start part 2" or "🔗 Merge all parts";
+  - an approved part says plainly what comes next, with the button right there.
+- **Project page with tabs:**
+  - **Overview** has the current step, Advisor, pipeline, details, intro and ending, and storage. A finished video shows the player with a timeline.
+  - **Script.**
+  - **Scenes** is a storyboard with the full scene editor alongside.
+  - **Voice & audio.**
+  - **Publish** has an editable title, description, tags and pinned comment (saved to the upload kit), thumbnails, social sizes, a "Before you publish" checklist and the ZIP.
+  - **Files** and **History**.
+- **New video:**
+  - templates;
+  - **attach a script file** (.txt, .md, .docx, .pdf);
+  - **✦ Suggest 5 ideas**;
+  - channel defaults and length presets;
+  - a **What happens next** panel with the approval steps, an estimated cost and the queue.
+- **Runs & queue:** what's running, waiting on you, queued or stopped, across projects and BHIM chats.
+- **Library:**
+  - all files by project and chat, with a preview;
+  - brand assets;
+  - music and sounds;
+  - voices you can hear;
+  - Trash.
+- **Settings:** appearance, a monthly budget (a reminder only), keys status, video and render, models, backups and the system check.
+- **Channels** has a two-pane layout. **Agents & tools** has a team list and a searchable tools list.
+- **Left out on purpose:**
+  - **Share and notifications:** the studio is local-only.
+  - **The 9:16 / Shorts format:** not supported by the pipeline yet.
+  - **Per-step "stop and ask me":** every approval step always applies.
+  - **Version restore:** old renders aren't kept.
+  - **Direct YouTube scheduling:** planned, not built yet.
+
 ## 2.0.0 — 28 Nov 2026
 
 ### Structure

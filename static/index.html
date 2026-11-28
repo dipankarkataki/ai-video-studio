@@ -1,99 +1,111 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>BHIM Studio</title>
+  <script>/* apply the saved theme before anything paints */
+    (function () { const t = localStorage.getItem("theme") || "dark";
+      document.documentElement.dataset.theme = t === "system" ? (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark") : t; })();
+  </script>
   <link rel="stylesheet" href="/static/style.css" />
   <link rel="stylesheet" href="/static/bhim.css" />
+  <link rel="stylesheet" href="/static/ui.css" />
 </head>
-<body>
-  <header id="topbar">
-    <a class="logo" href="#dashboard"><span class="logo-mark">भ</span><span>BHIM <b>Studio</b></span></a>
-    <div class="navdrop" id="navdrop">
-      <button id="navBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="navMenu">
-        <span id="navLabel">🏠 Dashboard</span><span class="caret">▾</span></button>
-      <div class="navmenu" id="navMenu" role="menu" hidden>
-        <a role="menuitem" href="#dashboard" data-view="dashboard"><span>🏠</span><div><b>Dashboard</b><small>Talk to BHIM, your studio manager</small></div></a>
-        <a role="menuitem" href="#studio" data-view="studio"><span>🎬</span><div><b>Video Studio</b><small>Hindi YouTube videos, step by step</small></div></a>
-        <a role="menuitem" href="#files" data-view="files"><span>📁</span><div><b>Files</b><small>Everything BHIM's agents made</small></div></a>
-        <a role="menuitem" href="#tools" data-view="tools"><span>🛠️</span><div><b>Tools</b><small>Built-in and agent-made tools</small></div></a>
-        <a role="menuitem" href="#channels" data-view="channels"><span>📺</span><div><b>Channels</b><small>Your channels: audience, voice, intro & ending</small></div></a>
-        <a role="menuitem" href="#spend" data-view="spend"><span>💰</span><div><b>Spend</b><small>What the AI calls cost, per video and month</small></div></a>
-        <a role="menuitem" href="#trash" data-view="trash"><span>🗑️</span><div><b>Trash</b><small>Restore deleted videos (30 days)</small></div></a>
-        <a role="menuitem" href="#health" data-view="health"><span>🩺</span><div><b>System check</b><small>Is everything the studio needs installed?</small></div></a>
-        <a role="menuitem" href="#agents" data-view="agents"><span>🤖</span><div><b>Agents</b><small>Who does what in the studio</small></div></a>
+<body data-view="dashboard">
+  <!-- ===================== sidebar ===================== -->
+  <aside id="nav" aria-label="Main navigation">
+    <a class="brand" href="#chat"><span class="logo-mark">भ</span><span>BHIM Studio</span></a>
+    <button id="searchBtn" class="search-btn" type="button"><span>⌕</span><span class="grow">Search…</span><kbd>⌘K</kbd></button>
+    <nav>
+      <a href="#chat" data-nav="chat"><span class="ic">💬</span>Chat with BHIM</a>
+      <a href="#new" data-nav="new"><span class="ic">⊕</span>New video</a>
+      <div class="nav-h">Workspace</div>
+      <a href="#projects" data-nav="projects"><span class="ic">▦</span>Projects<span class="count" id="cProjects"></span></a>
+      <a href="#runs" data-nav="runs"><span class="ic">≣</span>Runs &amp; queue<span class="count" id="cRuns"></span></a>
+      <a href="#channels" data-nav="channels"><span class="ic">📺</span>Channels</a>
+      <a href="#library" data-nav="library"><span class="ic">🗂</span>Library</a>
+      <div class="nav-h">Studio</div>
+      <a href="#agents" data-nav="agents"><span class="ic">🤖</span>Agents &amp; tools</a>
+      <a href="#settings" data-nav="settings"><span class="ic">⚙</span>Settings<span class="count warn" id="cSettings"></span></a>
+      <div class="nav-h">Recent chats</div>
+      <div id="chats"></div>
+    </nav>
+    <div class="nav-foot">
+      <a class="usage" href="#settings/usage">
+        <div class="row"><b>Usage this month</b><span class="grow"></span><span class="meta">Details</span></div>
+        <div class="ubar"><span id="usageBar"></span></div>
+        <div class="meta" id="usageText">…</div>
+      </a>
+      <div class="theme-toggle" role="group" aria-label="Theme">
+        <button type="button" data-theme-set="light">☀ Light</button><button type="button" data-theme-set="dark">☾ Dark</button>
       </div>
     </div>
-    <span class="grow"></span>
-    <span id="topStatus" class="meta"></span>
-  </header>
+  </aside>
 
-  <!-- ===================== BHIM dashboard ===================== -->
-  <div id="dashView" class="view">
-    <aside id="chatList">
-      <button class="primary wide" id="newChat">＋ New chat</button>
-      <div id="chats"></div>
-    </aside>
-    <section id="dash">
-      <div id="hero">
-        <div class="hero-greet" id="greet"></div>
-        <div class="hero-sub">Welcome to <b>BHIM Studio</b>. What would you like to create today?</div>
-        <div id="promptCard">
-          <textarea id="prompt" rows="3" placeholder="Describe anything - a video, an e-book, a report, an image, a spreadsheet, research…  BHIM plans it and his agents build it."></textarea>
-          <div id="promptFiles"></div>
-          <div class="prompt-bar">
-            <label class="attach" title="Attach files">📎<input type="file" id="promptFile" multiple hidden></label>
-            <span class="meta" id="promptHint">Enter to send · Shift+Enter for a new line</span>
-            <span class="grow"></span>
-            <button id="stopBtn" class="small danger" hidden>■ Stop</button>
-            <button class="primary" id="sendBtn">Send ➤</button>
+  <div id="app">
+    <header id="topbar"><div id="crumbs"></div><span class="grow"></span><div id="topActions"></div></header>
+
+    <!-- ===================== Chat with BHIM ===================== -->
+    <div id="dashView" class="view">
+      <aside id="chatList" hidden><button class="primary wide" id="newChat">＋ New chat</button></aside>
+      <section id="dash">
+        <div id="hero">
+          <div class="hero-greet" id="greet"></div>
+          <div class="hero-sub">What would you like to create today? BHIM plans it, briefs his agents and checks every result.</div>
+          <div id="promptCard">
+            <textarea id="prompt" rows="3" placeholder="Describe anything - a video, an e-book, a report, an image, a spreadsheet, research…"></textarea>
+            <div id="promptFiles"></div>
+            <div class="prompt-bar">
+              <label class="attach" title="Attach files">📎<input type="file" id="promptFile" multiple hidden></label>
+              <span class="meta" id="promptHint">Enter to send · Shift+Enter for a new line</span>
+              <span class="grow"></span>
+              <button id="stopBtn" class="small danger" hidden>Stop</button>
+              <button class="primary" id="sendBtn">Send ↵</button>
+            </div>
           </div>
+          <div id="chips"></div>
+          <div id="agentStrip"></div>
         </div>
-        <div id="chips"></div>
-        <div id="agentStrip"></div>
-      </div>
-      <div id="thread"></div>
-      <div id="dock"></div>
-    </section>
+        <div id="thread"></div>
+        <div id="dock"></div>
+      </section>
+      <aside id="runPanel"></aside>
+    </div>
+
+    <!-- ===================== studio pages (projects, project, new video, runs, library, settings) ===================== -->
+    <div id="studioView" class="view">
+      <main id="main"></main>
+      <aside id="assistant">
+        <div class="as-head"><b>✦ Video Assistant</b><span class="grow"></span><button class="small" id="asClose" title="Hide">✕</button></div>
+        <div id="asBhim" hidden></div>
+        <div id="asLog"></div>
+        <div id="asFiles"></div>
+        <div class="as-input">
+          <textarea id="asText" placeholder="Tell me what to change… e.g. &quot;make the voice female&quot;, &quot;pronounce AI as ए आई&quot;, &quot;make scene 3 shorter&quot;"></textarea>
+          <div class="row"><label class="as-attach" title="Attach image, audio, video, PDF or text">📎<input type="file" id="asFile" multiple
+            accept="image/*,audio/*,video/*,application/pdf,text/plain" hidden></label>
+            <span class="grow meta" id="asHint">Enter to send</span>
+            <button class="primary small" id="asSend">Send</button></div>
+        </div>
+      </aside>
+      <button id="asOpen" hidden>✦ Assistant</button>
+    </div>
+
+    <div id="channelsView" class="view page"><div class="page-inner wide" id="channelsPage"></div></div>
+    <div id="agentsView" class="view page"><div class="page-inner wide"><div id="agentsPage"></div><div id="toolsPage"></div></div></div>
+    <div id="filesView" hidden><div id="filesPage"></div></div>
   </div>
 
-  <!-- ===================== Video Studio (existing app) ===================== -->
-  <div id="studioView" class="view">
-    <aside id="sidebar">
-      <div class="brand">🎬 Video Studio</div>
-      <button class="primary wide" id="newBtn">+ New video</button>
-      <div id="projectList"></div>
-      <div id="systemStatus"></div>
-    </aside>
-    <main id="main"></main>
-    <aside id="assistant">
-      <div class="as-head"><b>💬 Video Assistant</b><span class="grow"></span><button class="small" id="asClose" title="Hide">⟩</button></div>
-      <div id="asBhim" hidden></div>
-      <div id="asLog"></div>
-      <div id="asFiles"></div>
-      <div class="as-input">
-        <textarea id="asText" placeholder="Tell me what to change… e.g. &quot;make the voice female&quot;, &quot;pronounce AI as ए आई&quot;, &quot;use this image's style&quot;, &quot;make scene 3 shorter&quot;"></textarea>
-        <div class="row"><label class="as-attach" title="Attach image, audio, video, PDF or text">📎<input type="file" id="asFile" multiple
-          accept="image/*,audio/*,video/*,application/pdf,text/plain" hidden></label>
-          <span class="grow meta" id="asHint">Enter to send · Shift+Enter for a new line</span>
-          <button class="primary small" id="asSend">Send</button></div>
-      </div>
-    </aside>
-    <button id="asOpen" class="primary">💬 Video Assistant</button>
+  <!-- ===================== ⌘K search ===================== -->
+  <div id="palette" hidden>
+    <div class="pal-box" role="dialog" aria-label="Search">
+      <input id="palInput" placeholder="Search projects, chats, pages…" autocomplete="off" />
+      <div id="palList"></div>
+    </div>
   </div>
 
-  <!-- ===================== other sections ===================== -->
-  <div id="filesView" class="view page"><div class="page-inner" id="filesPage"></div></div>
-  <div id="toolsView" class="view page"><div class="page-inner" id="toolsPage"></div></div>
-  <div id="agentsView" class="view page"><div class="page-inner" id="agentsPage"></div></div>
-  <div id="channelsView" class="view page"><div class="page-inner" id="channelsPage"></div></div>
-  <div id="spendView" class="view page"><div class="page-inner" id="spendPage"></div></div>
-  <div id="trashView" class="view page"><div class="page-inner" id="trashPage"></div></div>
-  <div id="healthView" class="view page"><div class="page-inner" id="healthPage"></div></div>
-  <script src="/static/channels.js" defer></script>
-
-  <div id="toast"></div>
+  <div id="toast" role="status"></div>
   <script src="/static/js/core.js"></script>
   <script src="/static/js/sidebar.js"></script>
   <script src="/static/js/new-video.js"></script>
@@ -106,7 +118,11 @@
   <script src="/static/js/parts.js"></script>
   <script src="/static/js/advisor.js"></script>
   <script src="/static/js/pages.js"></script>
-  <script src="/static/js/boot.js"></script>
+  <script src="/static/js/tabs.js"></script>
+  <script src="/static/js/workspace.js"></script>
+  <script src="/static/js/shell.js"></script>
+  <script src="/static/channels.js"></script>
   <script src="/static/bhim.js"></script>
+  <script src="/static/js/boot.js"></script>
 </body>
 </html>

@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException
 
 from app.api.deps import _load
 from app.core import costs
+from app.studio import prefs
 
 router = APIRouter()
 
@@ -14,7 +15,7 @@ router = APIRouter()
 def spend(month: Optional[str] = None):
     if month and not re.fullmatch(r"\d{4}-\d{2}", month):
         raise HTTPException(400, "month must look like 2026-11")
-    out = costs.summary(month)
+    out = costs.summary(month, budget=prefs.budget())
     out["months"] = sorted((p.stem for p in costs.DIR.glob("*.jsonl")), reverse=True) if costs.DIR.exists() else []
     return out
 

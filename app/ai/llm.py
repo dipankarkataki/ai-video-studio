@@ -717,3 +717,24 @@ def review_script(script: dict, genre: str, settings: dict, research: Optional[d
         f"Research facts:\n{facts}\n\nTitle: {script.get('title_hi')}\n\nScenes:\n"
         + json.dumps(scenes, ensure_ascii=False, indent=1),
         REVIEW_SCHEMA, effort="low", max_tokens=12000)
+
+
+# ================================================================ ideas for a new video
+
+IDEAS_SCHEMA = {"type": "object", "properties": {"ideas": {"type": "array", "items": {"type": "object", "properties": {
+    "topic_hi": {"type": "string", "description": "The idea as a short Hindi topic line (what the creator types)."},
+    "why": {"type": "string", "description": "One short English sentence: why it works for this audience."}},
+    "required": ["topic_hi", "why"]}}}, "required": ["ideas"]}
+
+
+def suggest_ideas(genre: str, channel_brief: str, hint: str = "", avoid: Optional[List[str]] = None) -> List[dict]:
+    """Five fresh, specific video ideas for this genre and channel (one light text call)."""
+    g = genres.get(genre)
+    res = _json(
+        "You are a Hindi YouTube content strategist. Suggest exactly 5 specific, original video ideas that fit the "
+        "genre and the channel's audience: concrete hooks (a person, place, mystery, question or twist), not vague "
+        "themes. Nothing misleading, hateful or unsafe for the audience. Avoid repeating the creator's past topics.",
+        f"Genre: {g['label']} - {g['about']}\n\nChannel:\n{channel_brief}\n\n"
+        f"Creator's hint (may be empty): {hint}\n\nPast topics to avoid: {'; '.join(avoid or []) or 'none'}",
+        IDEAS_SCHEMA, effort="low", max_tokens=4000)
+    return res.get("ideas", [])[:5]

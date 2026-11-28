@@ -86,7 +86,8 @@ def list_sessions() -> List[dict]:
         except Exception:  # noqa: BLE001
             continue
         out.append({"id": d["id"], "title": d["title"], "updated": d["updated"],
-                    "state": d.get("turn", {}).get("state"), "files": len(d.get("files", []))})
+                    "state": d.get("turn", {}).get("state"), "files": len(d.get("files", [])),
+                    "messages": len(d.get("messages", []))})
     return sorted(out, key=lambda x: -x["updated"])
 
 

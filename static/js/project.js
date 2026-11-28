@@ -1,28 +1,36 @@
-// The project page: header, steps, job status, routing to the step screens.
-// ------------------------------------------------------------------ project view
+// The project page: header, long-video part switcher, tabs, job status. Tab contents are in tabs.js.
 
-async function openProject(slug) {
+let TAB = "overview";
+const PROJECT_TABS = [["overview", "Overview"], ["script", "Script"], ["scenes", "Scenes"], ["voice", "Voice & audio"],
+  ["publish", "Publish"], ["files", "Files"], ["history", "History"]];
+
+function openProject(slug, tab) {
+  const h = `#p/${slug}${tab && tab !== "overview" ? "/" + tab : ""}`;
+  if (location.hash !== h) location.hash = h;
+  else loadProject(slug, tab || "overview");
+}
+
+async function loadProject(slug, tab = "overview") {
+  if (current !== slug) { lastSig = ""; asSig = ""; pendingFiles = []; }
   current = slug;
-  lastSig = "";
-  asSig = "";
-  pendingFiles = [];
-  document.body.classList.remove("no-project");
-  history.replaceState(null, "", "/?p=" + encodeURIComponent(slug) + (location.hash || "#studio"));
+  TAB = PROJECT_TABS.some(([k]) => k === tab) ? tab : "overview";
+  if (!OVERVIEW.projects.length) await loadOverview();
   await refresh(true);
-  loadSidebar();
 }
 
 function signature(d) {
   // everything except live progress text, so typing isn't interrupted by progress updates
   const j = d.job || {};
-  return JSON.stringify([d.stage, d.research, d.script, d.test, d.final, d.preview, d.settings, d.branding, j.state, j.name, d.queue]);
+  return JSON.stringify([d.stage, d.research, d.script, d.test, d.final, d.preview, d.settings, d.branding, j.state, j.name, d.queue,
+    d.series, d.advice?.length]);
 }
 
 async function refresh(force = false) {
   if (!current) return;
   let d;
   try { d = await api("GET", "/api/projects/" + encodeURIComponent(current)); }
-  catch (e) { toast("⚠️ " + e.message); return; }
+  catch (e) { toast("⚠️ " + e.message); if (/not found/i.test(e.message)) location.hash = "#projects"; return; }
+  if (d.slug !== current) return;   // the user moved on while this was loading
   data = d;
   renderJob();
   renderAssistant();
@@ -33,7 +41,7 @@ async function refresh(force = false) {
     const prevState = JSON.parse(lastSig || "[]")[8];
     lastSig = sig;
     render();
-    if (prevState === "running" && d.job?.state !== "running") loadSidebar();
+    if (prevState === "running" && d.job?.state !== "running") loadOverview().then(() => { if (data?.slug === current) renderSeriesBar(); });
   }
   schedulePoll();
 }
@@ -55,86 +63,156 @@ function renderJob() {
   if (j.state === "running" || q.length) {
     const pct = j.total ? Math.round((100 * j.done) / j.total) : 5;
     box.className = "job";
-    box.innerHTML = `<div class="msg">⏳ ${esc(j.message || "Working…")}</div>
+    box.innerHTML = `<div class="msg">${esc(j.message || "Working…")}</div>
       ${q.length ? `<div class="meta">Queued next: ${esc(q.join(", "))}</div>` : ""}
       <div class="bar"><div style="width:${pct}%"></div></div>`;
   } else if (j.state === "error" || j.state === "paused") {
     box.className = "job error";
-    box.innerHTML = `<div class="row"><div class="msg grow">${j.state === "paused" ? "⏸ Paused" : "⚠️ Failed"} during "${esc(j.name)}": ${esc(j.message)}</div>
-      <button class="primary small" id="resumeBtn">↻ Resume</button></div>
-      ${j.error ? `<details><summary class="meta">Details</summary><pre>${esc(j.error)}</pre></details>` : ""}`;
+    box.innerHTML = `<div class="row"><div class="msg grow">${j.state === "paused" ? "⏸ Paused" : "⚠️ Stopped"} during "${esc(j.name)}": ${esc(j.message)}</div>
+      <button class="primary small" id="resumeBtn">↻ Resume</button></div>`;
     $("#resumeBtn").onclick = () => act(() => api("POST", `/api/projects/${current}/resume`), "Resuming from the saved checkpoint…");
-  } else if (j.warnings) {
-    box.className = "job error";
-    box.innerHTML = `<div class="msg">⚠️ ${esc(j.warnings)}</div>`;
   } else {
     box.className = "";
     box.innerHTML = "";
   }
 }
 
+function statusPill(d) {
+  const j = d.job || {};
+  if (j.state === "running" || (d.queue || []).length) return `<span class="pill run">${esc(j.name ? j.name[0].toUpperCase() + j.name.slice(1) : "Working")}</span>`;
+  if (j.state === "error") return `<span class="pill bad">Stopped</span>`;
+  if (j.state === "paused") return `<span class="pill wait">Paused</span>`;
+  if (d.stage === "done") return `<span class="pill ok">✓ Complete</span>`;
+  const a = card(d.slug)?.attention;
+  return a ? `<span class="pill wait">Waiting on you</span>` : "";
+}
+
 function render() {
   const d = data;
-  const sc = d.script;
-  const idx = STAGE_INDEX[d.stage] ?? 0;
-  const steps = STAGES.map(([key, label], i) => (SYS.stills_mode && ["test_video", "clips"].includes(key)) ? ""
-    : `<div class="step ${i < idx ? "done" : i === idx ? "now" : ""}">${i < idx ? "✓ " : ""}${label}</div>`).join("");
-  const R = {
-    research: renderResearch, script: renderScript, voice: renderVoice, test_image: renderTestImage,
-    images: renderImages, test_video: renderTestVideo, clips: renderClips, review: renderReview, done: renderDone,
-  }[d.stage] || renderResearch;
-  const RR = d.kind === "series" && d.stage !== "done" ? renderParts : R;
-
+  const title = d.script?.title_hi || d.topic;
+  const mainId = d.part_of?.id;
+  const mainCard = mainId ? card(mainId) : null;
+  setTop([["Projects", "#projects"], ...(mainId ? [[esc(mainCard ? projectTitle(mainCard) : "Long video"), `#p/${mainId}`]] : []),
+    [`<span class="hi">${esc(title)}</span>`]],
+    `${statusPill(d)}
+     <a href="/api/projects/${encodeURIComponent(d.slug)}/download.zip${d.final ? "?folder=publish" : ""}"><button class="small">⬇ Download</button></a>
+     <button class="small" id="asToggle">✦ Assistant</button>`);
+  const n = d.script?.scenes?.length;
+  const tabs = PROJECT_TABS.filter(([k]) => d.kind !== "series" || ["overview", "publish", "files", "history"].includes(k))
+    .map(([k, label]) => `<a href="#p/${d.slug}${k === "overview" ? "" : "/" + k}" class="${TAB === k ? "on" : ""}">${label}${
+      k === "scenes" && n ? `<span class="n">${n}</span>` : ""}${k === "overview" && card(d.slug)?.attention ? `<span class="dotn"></span>` : ""}</a>`).join("");
+  const g = SYS.genres.find((x) => x.id === d.settings.genre) || {};
+  const dur = d.final?.duration ? fmtDur(d.final.duration) : `${d.settings.duration_min} min`;
   $("#main").innerHTML = `
-    <div class="row"><div class="grow">
-      <h1 class="hi">${esc(sc?.title_hi || d.topic)}</h1>
-      <div class="sub"><select id="projChannel" class="small" title="Who this video is for" ${busy() || d.stage === "done" ? "disabled" : ""}>
-          <option value="">📺 No channel (broad audience)</option>
-          ${CHANNELS.map((c) => `<option value="${esc(c.id)}" ${c.id === d.settings.channel_id ? "selected" : ""}>📺 ${esc(c.name)}</option>`).join("")}
-        </select> · ${esc((SYS.genres.find((g) => g.id === d.settings.genre) || {}).label || "")} · ${esc(sc?.title_en || "")} · ${d.settings.duration_min} min · folder: <code>projects/${esc(d.slug)}/</code> <span class="meta" id="projSpend"></span></div></div>
-      <button class="small danger" id="delBtn">🗑️ ${d.stage === "done" ? "Delete video" : "Delete project"}</button></div>
-    ${d.kind === "series" ? "" : `<div class="steps">${steps}</div>`}
+    <div id="seriesBar"></div>
+    <div class="proj-head"><div class="grow"><h1>${esc(title)}</h1>
+      <div class="chips"><span class="tag">${esc(g.label || "")}</span>${d.part_of ? `<span class="tag">Part ${d.part_of.k} of ${d.part_of.n}</span>` : ""}
+        ${d.kind === "series" ? `<span class="tag">${d.series.n} parts</span>` : ""}<span class="tag">${esc(dur)}</span><span class="tag">16:9</span>
+        <span class="tag">${esc(edited(card(d.slug)?.updated))}</span><span class="tag" id="projSpend" style="display:none"></span></div></div></div>
+    ${!d.settings.channel_id && d.stage !== "done" && CHANNELS.length ? `<div class="banner">⚠ <span class="grow">No channel assigned - the script, intro, ending and voice use generic defaults.</span>
+      <select id="projChannel" ${busy() ? "disabled" : ""}><option value="">Assign channel…</option>${CHANNELS.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("")}</select></div>` : ""}
+    <nav class="tabs">${tabs}</nav>
     <div id="jobBox"></div>
-    ${advisorCard()}
-    ${d.part_of ? `<div class="card">🧩 <b>Part ${d.part_of.k} of ${d.part_of.n}</b> of a long video -
-      <a href="#" data-openpart="${esc(d.part_of.id)}">open the main project</a>. The intro, title, ending, YouTube kit and thumbnails are made once, for the complete video.
-      ${d.part_of.k < d.part_of.n ? `After you approve this part's script you can start part ${d.part_of.k + 1} from the main project.`
-        : "This is the last part: when every part is approved, merge them from the main project."}
-      <div style="margin-top:8px"><button class="small" data-openpart="${esc(d.part_of.id)}">🧩 Go to the main project ›</button></div></div>` : ""}
-    ${d.stage !== "done" && !d.part_of ? bumperCard() : ""}
-    ${RR()}
-    ${downloadsCard()}`;
+    <div id="tabBody">${renderTab()}</div>`;
   renderJob();
-  bindAdvisor();
+  renderSeriesBar();
+  bindTab();
   loadProjectSpend();
-  $$("#delBtn, #delBtn2").forEach((b) => (b.onclick = removeProject));
-  $$("[data-openpart]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); openProject(a.dataset.openpart); }));
-  $$("[data-startpart]").forEach((b) => (b.onclick = async () => {
-    b.disabled = true;
-    try {
-      const r = await api("POST", `/api/projects/${current}/parts/${b.dataset.startpart}/start`);
-      await loadSidebar();
-      openProject(r.slug);
-    } catch (e) { toast("⚠️ " + e.message); b.disabled = false; }
-  }));
-  const mg = $("#mergeParts");
-  if (mg) mg.onclick = () => confirm("Merge all parts into one complete video? Afterwards the part projects are removed (their scripts are kept).")
-    && act(() => api("POST", `/api/projects/${current}/parts/merge`), "Joining the parts into one video…");
+  $("#asToggle").onclick = () => {
+    const open = !document.body.classList.contains("as-open");
+    document.body.classList.toggle("as-open", open);
+    localStorage.setItem("asOpen", open ? "1" : "");
+  };
   const pc = $("#projChannel");
   if (pc) pc.onchange = async () => {
     try {
       await api("PATCH", `/api/projects/${current}/settings`, { channel_id: pc.value });
       const c = CHANNELS.find((x) => x.id === pc.value);
-      alert(c ? `Channel set to ${c.name}.${c.intro || c.outro ? " Its intro/ending will be used." : ""}\nSteps generated from now on are tailored to this channel (use Revise to rewrite earlier ones).`
-        : "No channel - steps generated from now on are written for a broad audience.");
-    } catch (e) { alert(e.message); }
-    openProject(current);
+      toast(c ? `Channel set to ${c.name}${c.intro || c.outro ? " - its intro and ending will be used" : ""}` : "No channel");
+    } catch (e) { toast("⚠️ " + e.message); }
+    refresh(true);
   };
-  bind();
-  bindBumpers();
-  bindDownloads();
 }
+
+const fmtDur = (s) => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+  return h ? `${h}:${String(m).padStart(2, "0")}:${String(x).padStart(2, "0")}` : `${m}:${String(x).padStart(2, "0")}`; };
+const edited = (t) => {
+  if (!t) return "";
+  const days = Math.floor((Date.now() / 1000 - t) / 86400);
+  return days <= 0 ? "Edited today" : days === 1 ? "Edited yesterday" : `Edited ${days} days ago`;
+};
 
 const waiting = (msg) => `<div class="empty">⏳ ${msg}</div>`;
 const footer = (inner) => `<div class="footer-bar">${inner}</div>`;
 
+// ------------------------------------------------------------------ long video: every part one click away
+
+function seriesInfo(d) {
+  // the main project of this long video and its parts, with each part's live state
+  const main = d.kind === "series" ? card(d.slug) || { slug: d.slug, parts: d.series.parts } : d.part_of ? card(d.part_of.id) : null;
+  if (!main || !main.parts) return null;
+  const parts = main.parts.map((p) => {
+    const c = p.slug ? card(p.slug) : null;
+    let label, cls;
+    if (p.status === "done" || p.status === "joined") { label = "approved"; cls = "ok"; }
+    else if (c?.job?.state === "running" || c?.queue?.length) { label = c.job?.name || "working"; cls = "run"; }
+    else if (c?.attention) { label = "needs you"; cls = "wait"; }
+    else if (c) { label = stageLabel(c.stage).replace(/^\d · /, ""); cls = ""; }
+    else { label = "not started"; cls = ""; }
+    return { ...p, card: c, label, cls };
+  });
+  return { main, parts, action: main.attention && ["start", "merge"].includes(main.attention.kind) ? main.attention.action : null };
+}
+
+function renderSeriesBar() {
+  const el = $("#seriesBar");
+  if (!el || !data) return;
+  const s = seriesInfo(data);
+  if (!s) { el.innerHTML = ""; return; }
+  const here = data.slug;
+  const merged = s.main.stage === "done";
+  const chip = (p) => p.slug
+    ? `<a class="part ${p.slug === here ? "on" : ""}" href="#p/${p.slug}">Part ${p.k} <span class="s ${p.cls}">${esc(p.label)}</span></a>`
+    : `<span class="part todo">Part ${p.k} <span class="s">${esc(p.label)}</span></span>`;
+  el.innerHTML = `<div class="series-bar"><span class="lbl">🧩 Long video</span>
+      <a class="part ${s.main.slug === here ? "on" : ""}" href="#p/${s.main.slug}">${merged ? "✓ Complete video" : "Whole video"}</a>
+      <span class="arrow">›</span>${s.parts.map(chip).join(`<span class="arrow">›</span>`)}
+      ${merged ? "" : `<span class="arrow">›</span><span class="part ${s.action?.label?.startsWith("Merge") ? "" : "todo"}">🔗 Merge</span>`}
+      <span class="grow"></span>
+      ${s.action ? `<button class="primary small" data-action='${esc(JSON.stringify(s.action))}' ${busy() && s.main.slug === here ? "disabled" : ""}>${
+        s.action.label.startsWith("Merge") ? "🔗 " : "▶ "}${esc(s.action.label)}</button>` : ""}</div>
+    ${nextPartCta(s)}`;
+}
+
+function nextPartCta(s) {
+  // on a part that is approved: say plainly what comes next, with the button right there
+  if (!data.part_of || data.stage !== "done") return "";
+  const next = s.parts.find((p) => p.k === data.part_of.k + 1);
+  if (s.action) return `<div class="next-cta">✅ <div class="grow"><b>Part ${data.part_of.k} is approved.</b>
+      <div class="meta">${s.action.label.startsWith("Merge") ? "Every part is approved - join them into one complete video." : `Next: ${esc(s.action.label.toLowerCase())}.`}</div></div>
+      <button class="primary" data-action='${esc(JSON.stringify(s.action))}'>${esc(s.action.label)} →</button></div>`;
+  if (next?.slug) return `<div class="next-cta">✅ <div class="grow"><b>Part ${data.part_of.k} is approved.</b><div class="meta">Part ${next.k} is ${esc(next.label)}.</div></div>
+      <a href="#p/${next.slug}"><button class="primary">Go to part ${next.k} →</button></a></div>`;
+  return "";
+}
+
+// one handler for every action button the server describes ({label, method, url, confirm, open, tab, open_result})
+async function runAction(a, btn) {
+  if (a.confirm && !confirm(a.confirm)) return;
+  if (a.open) return openProject(a.open, a.tab);
+  if (btn) btn.disabled = true;
+  try {
+    const r = await api(a.method || "POST", a.url, a.body || undefined);
+    toast("On it…");
+    await loadOverview();
+    if (a.open_result && r?.slug) return openProject(r.slug);
+    if (current) refresh(true); else route();
+  } catch (e) { toast("⚠️ " + e.message); if (btn) btn.disabled = false; }
+}
+
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-action]");
+  if (!b) return;
+  e.preventDefault();
+  try { runAction(JSON.parse(b.dataset.action), b); } catch (err) { toast("⚠️ " + err.message); }
+});

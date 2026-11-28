@@ -131,7 +131,8 @@ async function removeProject() {
     await api("DELETE", "/api/projects/" + encodeURIComponent(current));
     toast("Moved to the trash - restore it from 🗑️ Trash");
     current = null;
-    showNew();
+    await loadOverview();
+    location.hash = "#projects";
   } catch (e) { toast("⚠️ " + e.message); }
 }
 

@@ -84,7 +84,7 @@ def entries(month: Optional[str] = None, project_slug: Optional[str] = None):
                 yield e
 
 
-def summary(month: Optional[str] = None, project_slug: Optional[str] = None) -> dict:
+def summary(month: Optional[str] = None, project_slug: Optional[str] = None, budget: Optional[float] = None) -> dict:
     month = month if month or project_slug else time.strftime("%Y-%m")
     by = {k: defaultdict(float) for k in ("project", "kind", "model", "day", "step")}
     calls, total = 0, 0.0
@@ -99,8 +99,9 @@ def summary(month: Optional[str] = None, project_slug: Optional[str] = None) -> 
     out = {"month": month, "calls": calls, "usd": round(total, 4),
            **{f"by_{k}": {kk: round(vv, 4) for kk, vv in sorted(v.items(), key=lambda x: -x[1])} for k, v in by.items()}}
     if not project_slug:
-        out["budget_usd"] = config.MONTHLY_BUDGET_USD or None
-        out["over_budget"] = bool(config.MONTHLY_BUDGET_USD and total > config.MONTHLY_BUDGET_USD)
+        b = config.MONTHLY_BUDGET_USD if budget is None else budget
+        out["budget_usd"] = b or None
+        out["over_budget"] = bool(b and total > b)
     return out
 
 

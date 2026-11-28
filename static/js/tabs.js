@@ -1,0 +1,294 @@
+// The project tabs: Overview, Script, Scenes, Voice & audio, Publish, Files, History.
+
+const STEP_SCREEN = () => ({
+  research: renderResearch, script: renderScript, voice: renderVoice, test_image: renderTestImage, images: renderImages,
+  test_video: renderTestVideo, clips: renderClips, review: renderReview, done: renderFinished,
+}[data.stage] || renderResearch);
+
+function renderTab() {
+  const t = { overview: tabOverview, script: tabScript, scenes: tabScenes, voice: tabVoice, publish: tabPublish,
+    files: tabFiles, history: tabHistory }[TAB] || tabOverview;
+  return t();
+}
+
+function bindTab() {
+  bind();                 // the step screens' buttons (safe when they're not on the page)
+  bindBumpers();
+  bindDownloads();
+  bindAdvisor();
+  bindSceneEditor();
+  if (TAB === "scenes") bindBoard();
+  if (TAB === "publish") bindPublish();
+  if (TAB === "overview") loadStorage();
+  const pc = $("#detailChannel");
+  if (pc) pc.onchange = async () => {
+    try { await api("PATCH", `/api/projects/${current}/settings`, { channel_id: pc.value }); toast("Channel updated"); }
+    catch (e) { toast("⚠️ " + e.message); }
+    refresh(true);
+  };
+  const del = $("#delProject");
+  if (del) del.onclick = removeProject;
+}
+
+// ------------------------------------------------------------------ Overview
+
+function tabOverview() {
+  const d = data;
+  const main = d.kind === "series" && d.stage !== "done" ? renderParts() : STEP_SCREEN()();
+  return `<div class="two-col"><div>${advisorCard()}${main}</div>
+    <div class="side-col">${pipelineCard()}${detailsCard()}${d.kind === "series" || d.part_of || d.stage === "done" ? "" : bumperCard()}${storageCard()}</div></div>`;
+}
+
+function renderFinished() {
+  // a finished video: the player with its timeline, and where to go next
+  const f = data.final || {};
+  return `${playerWithTimeline(f)}
+    <div class="card row" style="margin-top:16px"><div class="grow"><b>Ready to upload</b>
+      <div class="meta">Title, description, tags, thumbnails and Instagram/Status images are on the Publish tab.</div></div>
+      <a href="#p/${data.slug}/publish"><button class="primary">Open Publish →</button></a></div>
+    ${data.cleanup ? `<div class="meta" style="margin-top:10px">Working files were cleaned up after approval: ${esc(data.cleanup.deleted.join(", ") || "nothing")}.</div>` : ""}`;
+}
+
+function playerWithTimeline(f) {
+  if (!f.video) return "";
+  const scenes = data.script?.scenes || [];
+  const total = (f.intro_seconds || 0) + scenes.reduce((a, s) => a + (s.scene_duration || 0), 0) + (f.outro_seconds || 0) || f.duration || 1;
+  const seg = (cls, secs, label) => `<div class="${cls}" style="flex:${Math.max(secs, total * 0.012)}" title="${esc(label)} · ${fmtDur(secs)}">${secs / total > 0.06 ? esc(label) : ""}</div>`;
+  return `<div class="player"><video controls preload="metadata" src="${file(f.video)}" ${f.thumbnail ? `poster="${file(f.thumbnail)}"` : ""}></video></div>
+    <div class="timeline"><div class="row"><b>Timeline</b><span class="grow"></span><span class="meta">${scenes.length} scenes</span></div>
+      <div class="tl-bar">${f.intro_seconds ? seg("intro", f.intro_seconds, "Intro") : ""}${scenes.map((s, i) => seg("", s.scene_duration || 0, `${i + 1}`)).join("")}
+        ${f.outro_seconds ? seg("outro", f.outro_seconds, "Ending") : ""}</div>
+      <div class="row meta"><span>0:00</span><span class="grow"></span><span>${fmtDur(f.duration || total)}</span></div></div>`;
+}
+
+function pipelineCard() {
+  const d = data;
+  if (d.kind === "series") {
+    const s = seriesInfo(d);
+    return `<div class="card"><h3>Parts</h3><ul class="pipe">${(s?.parts || []).map((p) => `<li class="${p.slug ? "" : "todo"}">
+      <span class="st ${p.cls === "ok" ? "done" : p.cls === "run" ? "run" : p.slug ? "now" : ""}">${p.cls === "ok" ? "✓" : p.cls === "run" ? "●" : ""}</span>
+      ${p.slug ? `<a href="#p/${p.slug}">Part ${p.k}</a>` : `Part ${p.k}`}<span class="v">${esc(p.label)}</span></li>`).join("")}
+      <li class="${d.stage === "done" ? "" : "todo"}"><span class="st ${d.stage === "done" ? "done" : ""}">${d.stage === "done" ? "✓" : ""}</span>Complete video<span class="v">${d.stage === "done" ? "merged" : "after all parts"}</span></li></ul></div>`;
+  }
+  const idx = STAGE_INDEX[d.stage] ?? 0;
+  const running = busy();
+  const shots = (d.script?.scenes || []).flatMap((s) => s.shots || []);
+  const items = [
+    ["research", "Research", (d.research || {}).skipped ? "skipped" : d.research?.sources ? `${d.research.sources.length} sources` : ""],
+    ["script", "Script", d.script ? (idx > 1 ? "approved" : `draft v${d.script_version || 1}`) : ""],
+    ["voice", "Voice", idx > 2 ? voiceName(d.settings.voice) : ""],
+    ["test_image", "Look", d.style_ref ? "approved" : ""],
+    ["images", "Images", shots.length ? `${shots.filter((x) => x.image_status === "done").length} / ${shots.length}` : ""],
+    ...(SYS.stills_mode ? [] : [["clips", "AI clips", ""]]),
+    ["review", "Assemble", d.final ? (d.final.stale ? "out of date" : "ready") : ""],
+    ["done", "Publish kit", d.final?.youtube ? "ready" : ""],
+  ];
+  return `<div class="card"><h3>Pipeline</h3><ul class="pipe">${items.map(([k, label, v]) => {
+    const i = STAGE_INDEX[k];
+    const st = i < idx || d.stage === "done" ? "done" : i === idx ? (running ? "run" : "now") : "";
+    return `<li class="${st ? "" : "todo"}"><span class="st ${st}">${st === "done" ? "✓" : st === "run" ? "●" : ""}</span>${label}<span class="v">${esc(v)}</span></li>`;
+  }).join("")}</ul></div>`;
+}
+
+function detailsCard() {
+  const d = data, s = d.settings;
+  const g = SYS.genres.find((x) => x.id === s.genre) || {};
+  const style = { conversational: "Conversational Hindi", hinglish: "Hinglish", shuddh: "Shuddh / formal Hindi" }[s.language_style] || s.language_style || "";
+  return `<div class="card"><h3>Details</h3><dl class="kv">
+    <dt>Channel</dt><dd><select id="detailChannel" class="small" ${busy() || d.stage === "done" ? "disabled" : ""} style="padding:5px 8px">
+      <option value="">- none -</option>${CHANNELS.map((c) => `<option value="${esc(c.id)}" ${c.id === s.channel_id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></dd>
+    ${d.part_of ? `<dt>Series</dt><dd><a href="#p/${d.part_of.id}">Part ${d.part_of.k} of ${d.part_of.n}</a></dd>` : ""}
+    <dt>Genre</dt><dd>${esc(g.label || "")}</dd>
+    <dt>Language</dt><dd>${esc(style)}</dd>
+    <dt>Narrator</dt><dd>${esc(voiceName(s.voice))}</dd>
+    <dt>Visuals</dt><dd>${SYS.stills_mode ? "Free stills · zoom/pan" : "AI video clips"}</dd>
+    <dt>Subtitles</dt><dd>${SYS.can_burn_subtitles ? "Burned in + .srt" : ".srt only"}</dd>
+    <dt>Folder</dt><dd><code style="font-size:12px">projects/${esc(d.slug)}/</code></dd></dl></div>`;
+}
+
+function storageCard() {
+  return `<div class="card"><h3>Storage</h3><dl class="kv"><dt>Working files</dt><dd id="stWork">…</dd><dt>Final + kit</dt><dd id="stFinal">…</dd></dl>
+    <div class="meta" style="margin:10px 0">Working files are removed automatically when you approve the final video.</div>
+    <button class="small danger" id="delProject">🗑 Move to trash</button></div>`;
+}
+
+async function loadStorage() {
+  if (!$("#stWork")) return;
+  try {
+    const s = await api("GET", `/api/projects/${current}/storage`);
+    $("#stWork").textContent = `${s.working_mb} MB`; $("#stFinal").textContent = `${s.final_mb} MB`;
+  } catch { /* not important */ }
+}
+
+// ------------------------------------------------------------------ Script
+
+function tabScript() {
+  const d = data;
+  if (d.stage === "research" || !d.script) return d.stage === "research" ? renderResearch() : waiting("The script is being written…");
+  if (d.stage === "script") return renderScript();
+  const r = d.research || {};
+  return `<div class="card row"><div class="grow"><b>Approved script</b> <span class="meta">· draft v${d.script_version || 1} · ${d.script.scenes.length} scenes</span>
+      <div class="meta">To change a scene now, use the Scenes tab - only that scene's voice${SYS.stills_mode ? " and images" : ""} are redone.</div></div>
+      <a href="#p/${d.slug}/scenes"><button>Edit scenes →</button></a></div>
+    ${d.script.scenes.map((s, i) => `<div class="card"><div class="row" style="margin-bottom:8px"><b>दृश्य ${i + 1}</b><span class="meta">${s.scene_duration ? fmtDur(s.scene_duration) : ""}</span></div>
+      ${beatsView(s)}</div>`).join("")}
+    ${r.sources?.length ? `<details class="card"><summary><b>Research</b> <span class="meta">· ${r.facts.length} facts · ${r.sources.length} sources</span></summary>
+      ${r.sources.map((x) => `<div class="fact"><b>${esc(x.id)}</b> <a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a> <span class="meta">${esc(x.publisher)}</span></div>`).join("")}</details>` : ""}`;
+}
+
+// ------------------------------------------------------------------ Scenes (storyboard + inspector)
+
+let SCENE_SEL = null;
+
+function tabScenes() {
+  const d = data;
+  const scenes = d.script?.scenes || [];
+  if (!scenes.length) return waiting("Scenes appear once the script is written.");
+  if (["research", "script"].includes(d.stage)) {
+    return `<div class="banner">✎ <span class="grow">The script isn't approved yet - edit scenes in the Script tab. After approval you can edit, add and remove scenes here.</span>
+      <a href="#p/${d.slug}/script"><button class="small">Open Script</button></a></div>${board(scenes)}`;
+  }
+  if (SCENE_SEL == null || !scenes.some((s) => s.id === SCENE_SEL)) SCENE_SEL = scenes[0].id;
+  const idx = scenes.findIndex((s) => s.id === SCENE_SEL);
+  const mode = SYS.stills_mode || ["images", "voice", "test_image"].includes(d.stage) ? "images" : "review";
+  const tmp = document.createElement("div");
+  tmp.innerHTML = shotGrid(mode);
+  const editor = tmp.children[idx]?.outerHTML || "";
+  const total = scenes.reduce((a, s) => a + (s.scene_duration || 0), 0);
+  return `<div class="board-wrap"><div>
+      <div class="row" style="margin-bottom:14px"><h2 style="margin:0">Storyboard</h2><span class="meta">${scenes.length} scenes${total ? " · " + fmtDur(total) + " narration" : ""}</span></div>
+      ${board(scenes)}</div>
+    <div class="inspector"><div class="row" style="margin-bottom:10px"><b style="font-size:16px">Scene ${idx + 1}</b><span class="grow"></span>
+        <button class="small ghost" data-step="-1" ${idx === 0 ? "disabled" : ""}>‹</button><button class="small ghost" data-step="1" ${idx === scenes.length - 1 ? "disabled" : ""}>›</button></div>
+      ${editor}
+      ${d.stage === "review" || d.final?.stale ? `<button class="primary wide" id="assembleBtn2" ${busy() ? "disabled" : ""}>🧩 Re-make the video with these changes</button>` : ""}</div></div>`;
+}
+
+function board(scenes) {
+  return `<div class="board">${scenes.map((s, i) => {
+    const img = (s.shots || []).find((x) => x.image && x.image_status === "done");
+    return `<div class="scard ${s.id === SCENE_SEL ? "on" : ""}" data-pick="${s.id}">
+      <div class="img" style="${img ? `background-image:url('${file(img.image)}')` : ""}"><span class="n">${i + 1}</span>${s.scene_duration ? `<span class="d">${fmtDur(s.scene_duration)}</span>` : ""}</div>
+      <div class="txt">${esc((s.narration_hi || "").slice(0, 160))}</div></div>`;
+  }).join("")}</div>`;
+}
+
+function bindBoard() {
+  $$("[data-pick]").forEach((c) => (c.onclick = () => { SCENE_SEL = +c.dataset.pick; render(); }));
+  $$("[data-step]").forEach((b) => (b.onclick = () => {
+    const sc = data.script.scenes, i = sc.findIndex((s) => s.id === SCENE_SEL) + +b.dataset.step;
+    if (sc[i]) { SCENE_SEL = sc[i].id; render(); }
+  }));
+  const a = $("#assembleBtn2");
+  if (a) a.onclick = () => act(() => api("POST", `/api/projects/${current}/assemble`), "Re-making the video (free, local)…");
+  $$(".sc-box[data-edit]").forEach((x) => (x.hidden = false));   // the inspector shows the editor open
+}
+
+// ------------------------------------------------------------------ Voice & audio
+
+function tabVoice() {
+  const d = data;
+  if (d.stage === "voice") return renderVoice();
+  const scenes = d.script?.scenes || [];
+  if (!scenes.some((s) => s.audio)) return `${castCard()}${waiting("The voice-over is recorded after you approve the script.")}`;
+  return `${voiceSettings(true)}${castCard()}
+    <h2>Scenes</h2>${scenes.map((s, i) => `<div class="card row"><b style="width:70px">दृश्य ${i + 1}</b>
+      ${s.audio ? `<audio controls preload="none" src="${file(s.audio)}?v=${s.audio_v || 0}" style="flex:1"></audio>` : `<span class="meta grow">not recorded</span>`}
+      <span class="meta">${s.audio_duration ? s.audio_duration.toFixed(1) + "s" : ""}</span>
+      ${d.stage !== "done" ? `<button class="small rerec" data-scene="${s.id}" ${busy() ? "disabled" : ""}>🎙 Re-record</button>` : ""}</div>`).join("")}`;
+}
+
+// ------------------------------------------------------------------ Publish
+
+function tabPublish() {
+  const d = data, f = d.final || {}, yt = f.youtube;
+  if (!yt) {
+    return `<div class="empty"><b>The upload kit is made when you approve the final video.</b><br><br>
+      Then you get the title, description with chapters, tags, pinned comment, thumbnails and Instagram/WhatsApp Status images here.
+      ${d.stage === "review" ? `<br><br><a href="#p/${d.slug}"><button class="primary">Review the final video →</button></a>` : ""}</div>`;
+  }
+  const checks = [
+    [!!f.video, `Final video ${f.duration ? "· " + fmtDur(f.duration) : ""} · 1080p`],
+    [!!f.srt, `Hindi subtitles (.srt) ${f.subtitles_burned ? "burned in and attached" : "- upload as captions"}`],
+    [!!f.thumbnail, "Thumbnail 1280×720"],
+    [!f.stale, f.stale ? "The video is older than your latest edits - re-make it" : "Video matches your latest edits"],
+    [!!d.settings.channel_id, d.settings.channel_id ? "Channel set - its hashtags and call to action are included" : "No channel set - channel hashtags and call to action missing"],
+    [true, `Mark "Altered or synthetic content" = Yes when uploading`],
+    ...(d.settings.genre === "kids" ? [[true, `Mark "Made for kids" when uploading`]] : []),
+  ];
+  return `<div class="pub-grid"><div>
+    <div class="card"><div class="row"><h3 style="margin:0">Metadata</h3><span class="grow"></span>
+      <button class="small" id="copyAll">Copy all</button><button class="small primary" id="saveYt" ${busy() ? "disabled" : ""}>Save</button></div>
+      <div class="field-h"><span>Title</span><span id="cTitle">${[...(yt.title || "")].length} / 100</span></div>
+      <input id="ytTitle" class="hi" maxlength="100" value="${esc(yt.title || "")}">
+      ${(yt.title_options || []).filter((t) => t !== yt.title).length ? `<div class="meta" style="margin-top:6px">Alternatives: ${yt.title_options.filter((t) => t !== yt.title)
+        .map((t) => `<button class="tag hi" data-alt="${esc(t)}" style="cursor:pointer;font-size:13px">${esc(t)}</button>`).join("")}</div>` : ""}
+      <div class="field-h"><span>Description</span><span id="cDesc">${[...(yt.full_description || "")].length} / 5000</span></div>
+      <textarea id="ytDesc" class="hi" rows="10" maxlength="5000">${esc(yt.full_description || yt.description || "")}</textarea>
+      <div class="meta">Chapters come from the scene timeline.</div>
+      <div class="field-h"><span>Tags</span><span id="cTags"></span></div>
+      <div class="tagbox" id="tagBox">${(yt.tags || []).map((t) => `<span class="tag">${esc(t)}<a data-untag>×</a></span>`).join("")}<input id="tagIn" placeholder="Add tag"></div>
+      <div class="field-h"><span>Pinned comment</span></div>
+      <textarea id="ytPin" class="hi" rows="2">${esc(yt.pinned_comment || "")}</textarea></div>
+    <div class="card"><h3>Thumbnails</h3>
+      ${f.thumbnail ? `<div class="thumbs">
+        <figure class="on"><img src="${file(f.thumbnail_title || f.thumbnail)}"><figcaption>A · with title <a href="${file(f.thumbnail_title || f.thumbnail)}" download style="float:right">⬇</a></figcaption></figure>
+        <figure><img src="${file(f.thumbnail)}"><figcaption>B · clean <a href="${file(f.thumbnail)}" download style="float:right">⬇</a></figcaption></figure></div>
+        ${f.thumbnail_title ? `<div class="row" style="margin-top:12px"><input id="thumbText" class="hi grow" value="${esc(f.thumbnail_title_text || "")}" />
+          <button id="redoThumb" ${busy() ? "disabled" : ""}>Redraw title</button></div>` : ""}` : `<div class="meta">No thumbnail.</div>`}
+      <div style="margin-top:14px">${socialThumbs(f)}</div></div>
+    </div>
+    <div class="side-col">
+      ${f.thumbnail ? `<div class="card" style="padding:0;overflow:hidden"><img src="${file(f.thumbnail_title || f.thumbnail)}" style="width:100%;display:block">
+        <div style="padding:12px 16px"><b class="hi" id="ytPrevTitle">${esc(yt.title)}</b><div class="meta">YouTube preview · ${f.duration ? fmtDur(f.duration) : ""}</div></div></div>` : ""}
+      <div class="card"><h3>Before you publish</h3><ul class="checklist">${checks.map(([ok, t]) =>
+        `<li><span class="i ${ok ? "ok" : "warn"}">${ok ? "✓" : "!"}</span>${esc(t)}</li>`).join("")}</ul>
+        <div class="meta" style="margin-top:12px">Category: ${esc(yt.category || "")}</div></div>
+      <a href="/api/projects/${encodeURIComponent(d.slug)}/download.zip?folder=publish"><button class="primary wide">⬇ Download upload kit (ZIP)</button></a>
+      <div class="meta">Video, subtitles, thumbnails, social images and the YouTube text - everything to upload.</div>
+    </div></div>`;
+}
+
+function bindPublish() {
+  const tags = () => $$("#tagBox .tag").map((t) => t.firstChild.textContent.trim());
+  const count = () => {
+    $("#cTitle").textContent = `${[...$("#ytTitle").value].length} / 100`;
+    $("#cDesc").textContent = `${[...$("#ytDesc").value].length} / 5000`;
+    $("#cTags").textContent = `${tags().join(",").length} / 500`;
+    if ($("#ytPrevTitle")) $("#ytPrevTitle").textContent = $("#ytTitle").value;
+  };
+  ["#ytTitle", "#ytDesc"].forEach((s) => $(s).addEventListener("input", count));
+  const bindTags = () => $$("[data-untag]").forEach((a) => (a.onclick = () => { a.parentElement.remove(); count(); }));
+  bindTags();
+  $("#tagIn").onkeydown = (e) => {
+    if (e.key !== "Enter" && e.key !== ",") return;
+    e.preventDefault();
+    const v = e.target.value.trim().replace(/,$/, "");
+    if (!v) return;
+    e.target.insertAdjacentHTML("beforebegin", `<span class="tag">${esc(v)}<a data-untag>×</a></span>`);
+    e.target.value = ""; bindTags(); count();
+  };
+  $$("[data-alt]").forEach((b) => (b.onclick = () => { $("#ytTitle").value = b.dataset.alt; count(); }));
+  $("#saveYt").onclick = () => act(() => api("PATCH", `/api/projects/${current}/youtube`, {
+    title: $("#ytTitle").value, description: $("#ytDesc").value, tags: tags(), pinned_comment: $("#ytPin").value,
+  }), "Saved - publish/youtube-metadata files updated");
+  $("#copyAll").onclick = () => {
+    const text = `${$("#ytTitle").value}\n\n${$("#ytDesc").value}\n\nTags: ${tags().join(", ")}\n\nPinned comment: ${$("#ytPin").value}`;
+    navigator.clipboard.writeText(text).then(() => toast("Copied"), () => toast("Couldn't copy"));
+  };
+  count();
+}
+
+// ------------------------------------------------------------------ Files / History
+
+function tabFiles() {
+  setTimeout(() => { const c = $("#dlCard"); if (c && !c.open) c.querySelector("summary")?.click(); }, 0);
+  return downloadsCard();
+}
+
+function tabHistory() {
+  const log = (data.log || []).slice().reverse();
+  const day = (t) => new Date(t * 1000).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return `<div class="card flush"><div class="card-head">History <span class="meta">· newest first${data.log?.length >= 300 ? " · older entries in log-archive.jsonl" : ""}</span></div>
+    <table class="grid">${log.map((e) => `<tr><td class="meta" style="width:150px;white-space:nowrap">${day(e.at)}</td><td>${esc(e.event)}</td></tr>`).join("")}</table></div>`;
+}

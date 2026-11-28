@@ -1,35 +1,32 @@
-// Long videos: the main project with its parts.
-// ------------------------------------------------------------------ long video: the main project
+// Long videos: the main project's overview - every part with its state and the one next action.
 
 function renderParts() {
   const s = data.series;
-  const stageOf = (slug) => (PROJECTS.find((p) => p.slug === slug) || {}).stage;
-  const ready = (k) => { // part k can start: part k-1 exists and its script is approved
-    if (k === 1) return true;
-    const prev = s.parts[k - 2];
-    return !!prev.slug && (prev.status === "done" || !["research", "script", undefined].includes(stageOf(prev.slug)));
-  };
+  const info = seriesInfo(data);
   const rows = s.parts.map((p) => {
-    const st = p.status === "done" ? `<span class="badge done">approved</span>`
-      : p.slug ? `<span class="badge running">${esc(stageLabel(stageOf(p.slug) || "research"))}</span>`
-      : `<span class="badge">waiting</span>`;
-    const what = s.outline ? `<div class="meta">${esc(s.outline[p.k - 1]?.title_en || "")} - ${esc(s.outline[p.k - 1]?.covers || "")}</div>`
-      : s.texts ? `<div class="meta hi">${esc((s.texts[p.k - 1] || "").slice(0, 140))}…</div>` : "";
-    return `<div class="card"><div class="row"><b>भाग ${p.k}</b><span class="grow"></span>${st}
-        ${p.slug ? `<button class="small" data-openpart="${esc(p.slug)}">${p.status === "done" ? "Open" : "Continue"} part ${p.k} ›</button>`
-          : `<button class="small ${ready(p.k) ? "primary" : ""}" data-startpart="${p.k}" ${ready(p.k) && !busy() ? "" : "disabled"}>▶ Start part ${p.k}</button>`}</div>${what}
-      ${!p.slug && !ready(p.k) ? `<div class="meta">You can start it once part ${p.k - 1}'s script is approved (it continues from there and inherits the voices, characters and look).</div>` : ""}</div>`;
+    const ip = info?.parts.find((x) => x.k === p.k) || { label: p.slug ? "" : "not started", cls: "" };
+    const c = ip.card;
+    const what = s.outline ? `${esc(s.outline[p.k - 1]?.title_en || "")} - ${esc(s.outline[p.k - 1]?.covers || "")}`
+      : s.texts ? `<span class="hi">${esc((s.texts[p.k - 1] || "").slice(0, 160))}…</span>` : "";
+    const startable = info?.action && info.action.url?.endsWith(`/parts/${p.k}/start`);
+    const btn = p.slug
+      ? `<a href="#p/${p.slug}"><button class="small ${c?.attention ? "primary" : ""}">${c?.attention ? esc(c.attention.action.label || "Open") : p.status === "done" ? "Open" : "Continue"} part ${p.k} →</button></a>`
+      : startable ? `<button class="small primary" data-action='${esc(JSON.stringify(info.action))}'>▶ Start part ${p.k}</button>`
+      : `<button class="small" disabled title="Approve part ${p.k - 1}'s script first">▶ Start part ${p.k}</button>`;
+    return `<div class="card"><div class="row"><b style="font-size:16px">भाग ${p.k}</b>
+        <span class="pill ${ip.cls === "ok" ? "ok" : ip.cls === "run" ? "run" : ip.cls === "wait" ? "wait" : ""}">${esc(ip.label)}</span>
+        <span class="grow"></span>${btn}</div>
+      ${c?.attention ? `<div class="meta" style="margin-top:6px">⚑ ${esc(c.attention.text)}</div>` : ""}
+      ${what ? `<div class="meta" style="margin-top:6px">${what}</div>` : ""}
+      ${!p.slug && !startable ? `<div class="meta" style="margin-top:6px">Can start once part ${p.k - 1}'s script is approved - it continues from there with the same voices, characters and look.</div>` : ""}</div>`;
   }).join("");
   const allDone = s.parts.every((p) => p.status === "done" || p.status === "joined");
-  const left = s.parts.filter((p) => p.status !== "done" && p.status !== "joined").map((p) => p.k);
+  const mergeAct = info?.action?.url?.endsWith("/parts/merge") ? info.action : null;
   return `
-    <div class="card"><b>🧩 Long video - ${s.n} parts</b> (${data.settings.duration_min} min in total)
-      <div class="meta">Each part goes through the usual steps and approvals, one after another, keeping the same narrator,
-      character voices and look. When the last part is approved, they are joined into <b>one complete video</b>: the intro
-      and title once at the start, the ending once at the end, one set of subtitles, chapters, YouTube kit and thumbnails.
-      The part projects are then removed (their scripts are kept here).</div></div>
+    <div class="card"><b>🧩 Long video · ${s.n} parts</b> <span class="meta">(${data.settings.duration_min} min in total)</span>
+      <div class="meta" style="margin-top:6px">Each part goes through the usual approvals, one after another, with the same narrator, characters and look.
+      When every part is approved, merge them into <b>one complete video</b> (intro and title once, ending once, one set of subtitles, chapters and the upload kit).</div></div>
     ${rows}
-    ${footer(`<span class="grow meta">${allDone ? "All parts are approved - merge them into the complete video."
-        : `Merge becomes available when every part's final video is approved (waiting for part ${left.join(", ")}).`}</span>
-      <button class="primary" id="mergeParts" ${allDone && !busy() ? "" : "disabled"}>🔗 Merge all parts → complete video</button>`)}`;
+    ${footer(`<span class="grow meta">${allDone ? "All parts are approved." : `Merge becomes available when every part is approved (waiting for part ${s.parts.filter((p) => p.status !== "done" && p.status !== "joined").map((p) => p.k).join(", ")}).`}</span>
+      <button class="primary" ${mergeAct ? `data-action='${esc(JSON.stringify(mergeAct))}'` : "disabled"}>🔗 Merge all parts → complete video</button>`)}`;
 }

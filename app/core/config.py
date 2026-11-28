@@ -77,7 +77,7 @@ MONTHLY_BUDGET_USD = float(_env("MONTHLY_BUDGET_USD", "0") or 0)
 WIDTH, HEIGHT, FPS = 1920, 1080, 30
 SCENE_TAIL_PAD = 0.5  # seconds of breathing room after each scene's narration
 
-PROJECTS_DIR = ROOT / "projects"
+PROJECTS_DIR = Path(_env("PROJECTS_DIR", "") or ROOT / "projects")  # override for a second, separate studio
 FONTS_DIR = ROOT / "fonts"
 MUSIC_DIR = ROOT / "assets" / "music"
 SUBTITLE_FONT_NAME = "Mukta SemiBold"

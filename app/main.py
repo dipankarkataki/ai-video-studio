@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.ai import voices
 from app.api import (approvals, assistant, bhim, branding as branding_api, channels as channels_api, editing, files,
-                     health, projects, sounds, spend, system)
+                     health, projects, sounds, spend, system, workspace)
 from app.bhim import store as bstore
 from app.core import config, instance, logs
 from app.core.security import local_only
@@ -63,7 +63,7 @@ app = FastAPI(title="AI Video Studio", lifespan=lifespan)
 app.middleware("http")(local_only)
 app.middleware("http")(logs.request_errors)
 
-for r in (system, health, projects, approvals, editing, assistant, sounds, channels_api, branding_api, files, spend,
+for r in (system, health, workspace, projects, approvals, editing, assistant, sounds, channels_api, branding_api, files, spend,
           bhim):
     app.include_router(r.router)
 

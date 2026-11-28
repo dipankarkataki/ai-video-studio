@@ -1,0 +1,173 @@
+// App shell: router, sidebar (counts, usage, recent chats), top bar, theme and ⌘K search.
+
+let OVERVIEW = { projects: [], attention: [], runs: {}, chats: [], usage: {} };
+let ROUTE = [];
+
+// ------------------------------------------------------------------ top bar
+
+function setTop(crumbs, actions = "") {
+  $("#crumbs").innerHTML = Array.isArray(crumbs)
+    ? crumbs.map((c, i) => (i < crumbs.length - 1 ? `<a href="${c[1]}">${c[0]}</a><span class="sep">/</span>` : `<span class="cur">${c[0]}</span>`)).join("")
+    : crumbs;
+  $("#topActions").innerHTML = actions;
+}
+
+// ------------------------------------------------------------------ overview (sidebar counts, usage, chats)
+
+async function loadOverview() {
+  try { OVERVIEW = await api("GET", "/api/overview"); } catch (e) { return OVERVIEW; }
+  PROJECTS = OVERVIEW.projects;
+  const top = OVERVIEW.projects.filter((p) => !p.part_of).length;
+  $("#cProjects").textContent = top || "";
+  const running = OVERVIEW.runs.running || 0;
+  const cr = $("#cRuns");
+  cr.textContent = running || (OVERVIEW.runs.waiting ? OVERVIEW.runs.waiting : "");
+  cr.className = "count" + (running ? " live" : "");
+  const u = OVERVIEW.usage || {};
+  $("#usageText").textContent = `${money(u.usd || 0)}${u.budget ? ` of ${money(u.budget)}` : ""} · Gemini ${SYS?.gemini_key ? "connected" : "not connected"}`;
+  $("#usageBar").style.width = `${u.budget ? Math.min(100, (100 * u.usd) / u.budget) : Math.min(100, (u.usd || 0) * 2)}%`;
+  return OVERVIEW;
+}
+
+const projectTitle = (p) => p.title_hi || p.topic || p.slug;
+const card = (slug) => (OVERVIEW.projects || []).find((p) => p.slug === slug);
+
+// ------------------------------------------------------------------ theme
+
+function applyTheme(t) {
+  localStorage.setItem("theme", t);
+  const eff = t === "system" ? (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark") : t;
+  document.documentElement.dataset.theme = eff;
+  $$("[data-theme-set]").forEach((b) => b.classList.toggle("on", b.dataset.themeSet === eff));
+}
+
+// ------------------------------------------------------------------ router
+
+function route() {
+  const legacy = new URLSearchParams(location.search).get("p");
+  if (legacy) { history.replaceState(null, "", "/#p/" + legacy); }
+  let h = decodeURIComponent(location.hash.replace(/^#\/?/, ""));
+  const alias = { dashboard: "chat", studio: legacy ? `p/${legacy}` : "projects", spend: "settings/usage", trash: "library/trash",
+    health: "settings/system", files: "library/chats", tools: "agents" };
+  const head = h.split("/")[0];
+  if (alias[head]) h = alias[head] + (head === "studio" ? "" : h.slice(head.length));
+  if (!h) h = "chat";
+  ROUTE = h.split("/");
+  const [r, a, b] = ROUTE;
+  const nav = r === "p" ? "projects" : r;
+  $$("#nav [data-nav]").forEach((x) => x.classList.toggle("on", x.dataset.nav === nav));
+  document.body.classList.toggle("in-project", r === "p");
+  if (r !== "p") { current = null; clearTimeout(pollTimer); }
+  window.scrollTo(0, 0);
+  const view = { chat: "dashboard", channels: "channels", agents: "agents" }[r] || "studio";
+  document.body.dataset.view = view;
+  if (r === "chat") return showChat(a);
+  if (r === "projects") return renderProjectsPage();
+  if (r === "new") return renderNewVideo(a);
+  if (r === "p" && a) return loadProject(a, b || "overview");
+  if (r === "runs") return renderRunsPage();
+  if (r === "library") return renderLibraryPage(a || "all");
+  if (r === "settings") return renderSettingsPage(a);
+  if (r === "channels") { setTop([["Channels"]], `<button class="primary" id="addChannel">＋ Add channel</button>`); return renderChannelsPage(); }
+  if (r === "agents") return renderAgentsAndTools();
+  location.hash = "#projects";
+}
+
+function showChat(sid) {
+  setTop([["Chat with BHIM"]], `<button class="small" id="topNewChat">＋ New chat</button>`);
+  $("#topNewChat").onclick = () => { newChat(); location.hash = "#chat"; };
+  if (sid && sid !== SID) openChat(sid);
+  else if (SID) openChat(SID, true);
+  else { newChat(); renderRunPanel(); }
+  loadChats();
+}
+
+// ------------------------------------------------------------------ the Run panel next to a BHIM chat
+
+function renderRunPanel() {
+  const el = $("#runPanel");
+  if (!el) return;
+  if (!S || !S.tasks?.length) { el.innerHTML = ""; return; }
+  const lastTurn = Math.max(...S.tasks.map((t) => t.turn || 0));
+  const tasks = S.tasks.filter((t) => t.turn === lastTurn && !t.parent);
+  const done = tasks.filter((t) => ["Completed", "Failed", "Cancelled"].includes(t.status)).length;
+  const icon = (st) => st === "Completed" ? `<span style="color:var(--ok)">✓</span>` : st === "Failed" ? `<span style="color:var(--bad)">✕</span>`
+    : st === "In Progress" ? `<span class="dot run" style="margin-top:7px"></span>` : st === "Awaiting User" ? `<span style="color:var(--warn)">◉</span>` : `<span style="color:var(--faint)">○</span>`;
+  const agentState = (a) => {
+    const mine = S.tasks.filter((t) => t.agent === a && t.turn === lastTurn);
+    if (mine.some((t) => t.status === "In Progress")) return ["running", "var(--violet)"];
+    if (mine.some((t) => t.status === "Awaiting User")) return ["waiting on you", "var(--warn)"];
+    if (mine.some((t) => t.status === "Completed")) return ["done", "var(--ok)"];
+    return ["idle", "var(--faint)"];
+  };
+  const files = (S.files || []).filter((f) => f.by !== "user").slice(-8).reverse();
+  el.innerHTML = `
+    <div class="rp-h"><b>Run</b><span class="grow"></span><span class="pill ${working() ? "run" : ""}">${working() ? esc(S.turn.state) : "idle"}</span></div>
+    <div class="progress" style="margin:14px 0 6px"><span style="width:${tasks.length ? (100 * done) / tasks.length : 0}%"></span></div>
+    <div class="meta">${done} of ${tasks.length} steps</div>
+    <ul class="rp-steps">${tasks.map((t) => `<li>${icon(t.status)}<span>${esc(t.objective)}<br><span class="meta">${esc((AGENT_META[t.agent] || ["", t.agent])[1])} · ${esc(t.status)}</span></span></li>`).join("")}</ul>
+    <div class="meta" style="margin-bottom:6px">Agents</div>
+    <div class="rp-agents">${["bhim", "creator", "content_writer", "media", "tools_manager"].map((a) => {
+      const [s, c] = a === "bhim" ? [working() ? S.turn.state : "ready", working() ? "var(--violet)" : "var(--faint)"] : agentState(a);
+      return `<div><span class="dot" style="background:${c}"></span>${esc((AGENT_META[a] || ["", a])[1])}<span class="s">${esc(s)}</span></div>`;
+    }).join("")}</div>
+    ${files.length ? `<div class="meta" style="margin:22px 0 6px">Files made</div><div class="rp-files">${files.map((f) => `<a href="${bfile(f.path)}" target="_blank">
+      <span class="ftype">${esc((f.name.split(".").pop() || "").toUpperCase())}</span><span class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.name)}</span></a>`).join("")}</div>
+      <a href="/api/bhim/sessions/${SID}/download.zip"><button class="small" style="margin-top:10px">⬇ Download all</button></a>` : ""}`;
+}
+
+// ------------------------------------------------------------------ ⌘K search
+
+function openPalette() {
+  const pal = $("#palette");
+  pal.hidden = false;
+  const input = $("#palInput");
+  input.value = "";
+  const pages = [["💬 Chat with BHIM", "#chat"], ["⊕ New video", "#new"], ["▦ Projects", "#projects"], ["≣ Runs & queue", "#runs"],
+    ["📺 Channels", "#channels"], ["🗂 Library", "#library"], ["🗑 Trash", "#library/trash"], ["🤖 Agents & tools", "#agents"],
+    ["⚙ Settings", "#settings"], ["💰 Usage & spend", "#settings/usage"], ["🩺 System check", "#settings/system"]];
+  let sel = 0;
+  const items = () => {
+    const q = input.value.trim().toLowerCase();
+    const all = [
+      ...pages.map(([t, h]) => ({ t, h, k: "page" })),
+      ...(OVERVIEW.projects || []).map((p) => ({ t: (p.kind === "series" ? "🧩 " : p.part_of ? "↳ " : "🎬 ") + projectTitle(p), h: `#p/${p.slug}`, k: p.part_of ? `part ${p.part_of.k}` : p.genre_label || "video" })),
+      ...(OVERVIEW.chats || []).map((c) => ({ t: "💬 " + c.title, h: `#chat/${c.id}`, k: "chat" })),
+    ];
+    return q ? all.filter((x) => x.t.toLowerCase().includes(q)) : all.slice(0, 14);
+  };
+  const draw = () => {
+    const list = items();
+    sel = Math.min(sel, Math.max(0, list.length - 1));
+    $("#palList").innerHTML = list.slice(0, 30).map((x, i) => `<a href="${esc(x.h)}" class="${i === sel ? "sel" : ""}">${esc(x.t)}<span class="k">${esc(x.k)}</span></a>`).join("")
+      || `<div class="meta" style="padding:14px">Nothing found</div>`;
+    $$("#palList a").forEach((a) => (a.onclick = () => (pal.hidden = true)));
+  };
+  input.oninput = () => { sel = 0; draw(); };
+  input.onkeydown = (e) => {
+    const n = $$("#palList a").length;
+    if (e.key === "ArrowDown") { sel = (sel + 1) % n; draw(); e.preventDefault(); }
+    if (e.key === "ArrowUp") { sel = (sel - 1 + n) % n; draw(); e.preventDefault(); }
+    if (e.key === "Enter") { const a = $$("#palList a")[sel]; if (a) { location.hash = a.getAttribute("href"); pal.hidden = true; } }
+    if (e.key === "Escape") pal.hidden = true;
+  };
+  pal.onclick = (e) => { if (e.target === pal) pal.hidden = true; };
+  draw();
+  input.focus();
+}
+
+// ------------------------------------------------------------------ start
+
+function startShell() {
+  window.addEventListener("hashchange", route);
+  $("#searchBtn").onclick = openPalette;
+  document.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openPalette(); }
+  });
+  $$("[data-theme-set]").forEach((b) => (b.onclick = () => applyTheme(b.dataset.themeSet)));
+  applyTheme(localStorage.getItem("theme") || "dark");
+  loadOverview();
+  loadChats();
+  setInterval(loadOverview, 15000);
+  setInterval(() => { if (document.body.dataset.view !== "dashboard") loadChats(); }, 30000);
+}

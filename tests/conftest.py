@@ -96,6 +96,11 @@ def studio(tmp_path, monkeypatch):
          "suggestion": "Write नासा"}]})
     monkeypatch.setattr(costs, "DIR", tmp_path / "_costs")
     monkeypatch.setattr(config, "BACKUP_DIR", str(tmp_path / "_backups"))
+    from app.studio import prefs
+    monkeypatch.setattr(prefs, "FILE", tmp_path / "_settings.json")
+    from app.bhim import store as bstore
+    (tmp_path / "_bhim").mkdir()
+    monkeypatch.setattr(bstore, "SESSIONS", tmp_path / "_bhim")
     return Studio()
 
 

@@ -53,7 +53,8 @@ async function loadProjectSpend() {
   if (!el) return;
   try {
     const s = await api("GET", `/api/projects/${current}/spend`);
-    el.textContent = s.calls ? `AI spend so far ≈ ${money(s.usd)}` : "";
+    el.textContent = s.calls ? `AI spend ≈ ${money(s.usd)}` : "";
+    el.style.display = s.calls ? "" : "none";
     el.title = Object.entries(s.by_step).map(([k, v]) => `${k}: ${money(v)}`).join("\n");
   } catch { /* not important enough to show an error */ }
 }

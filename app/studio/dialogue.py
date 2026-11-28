@@ -7,6 +7,7 @@ beat = {"kind": "line", "speaker": "narrator" | <character id>, "text_hi": "..."
        pause = how long the sound plays on its own before the next line (0 = it plays under the next line)
 """
 import json
+import re
 from typing import Dict, List
 
 NARRATOR = "narrator"
@@ -57,7 +58,8 @@ def clean(beats: List[dict], char_ids: List[str]) -> List[dict]:
                             "volume": max(0.1, min(1.0, float(b.get("volume") or 0.7))),
                             "pause": max(0.0, min(4.0, float(b.get("pause") or 0)))})
         else:
-            t = str(b.get("text_hi") or "").strip()
+            # a last guard: studio notes ⟦..⟧ / [..] / {..} are never spoken
+            t = re.sub(r"\s{2,}", " ", re.sub(r"⟦.*?⟧|\[[^\[\]]*\]|\{[^{}]*\}", " ", str(b.get("text_hi") or ""))).strip()
             if t:
                 sp = b.get("speaker") if b.get("speaker") in char_ids else NARRATOR
                 allowed = NARRATOR_EMOTIONS if sp == NARRATOR else EMOTIONS

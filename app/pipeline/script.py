@@ -17,9 +17,16 @@ def write_script(slug: str, feedback: str = "") -> None:
     s = d["settings"]
     source = _p(slug) / "script" / "source-script.md"
     if source.exists():  # the creator's own script: keep their words, add the production layer
-        _progress(slug, 0, 1, "Reading your script…")
-        script = llm.adapt_script(source.read_text(encoding="utf-8"), s["language_style"], genre=s.get("genre", ""),
-                                  notes=s.get("notes", ""), channel_brief=_channel_brief(d), feedback=feedback,
+        _progress(slug, 0, 1, "BHIM is reading your script: what to speak, what is an instruction…")
+        from app.ai import intake
+        und = intake.understand_cached(source)
+        notes = s.get("notes", "")
+        g_line = "From your script: " + " ".join(und["global"])
+        if und["global"] and g_line not in notes:   # whole-video instructions → the project's instructions, not the voice
+            notes = (notes + "\n" + g_line).strip()
+        _record_intake(slug, und, notes)
+        script = llm.adapt_script(und["text"], s["language_style"], genre=s.get("genre", ""),
+                                  notes=notes, channel_brief=_channel_brief(d), feedback=feedback,
                                   on_progress=lambda m: _progress(slug, 0, 1, m))
         chk = script.get("source_check") or {}
         _log(slug, f"Your script adapted: {chk.get('words_kept', 0):.1%} of your words kept"
@@ -61,6 +68,22 @@ def write_script(slug: str, feedback: str = "") -> None:
     storage.update(slug, fn)
     if AUTO_SCRIPT_REVIEW:
         review_script(slug)
+
+
+def _record_intake(slug: str, und: dict, notes: str) -> None:
+    """Keep what BHIM separated (shown on the Script step) and log it."""
+    summary = {"directions": und["directions"][:200], "global": und["global"], "headings": und["headings"][:100],
+               "ai": und["ai"], "source_words": und["source_words"], "spoken_words": und["spoken_words"]}
+
+    def fn(x):
+        x["script_intake"] = summary
+        x["settings"]["notes"] = notes
+    storage.update(slug, fn)
+    n = len(und["directions"]) + len(und["global"]) + len(und["headings"])
+    if n:
+        _log(slug, f"BHIM read your script: {len(und['directions'])} instructions used as directions, "
+                   f"{len(und['headings'])} headings, {len(und['global'])} whole-video instructions - none of them spoken"
+                   + ("" if und["ai"] else " (AI unavailable: only obvious notes were separated)"))
 
 
 def review_script(slug: str) -> None:

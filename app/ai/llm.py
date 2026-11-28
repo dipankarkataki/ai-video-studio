@@ -361,7 +361,12 @@ You may only:
 - add sound-effect beats (sfx) at the moments the text describes (thunder, a door, footsteps, a conch…);
 - write the English visual for each scene (what the viewer sees; never text/letters/logos in images);
 - write digits and symbols as spoken Hindi words (2025 → दो हज़ार पच्चीस) - the only change allowed to words.
-Every word of the given text must appear in text_hi fields, in the original order."""
+Every word of the given text must appear in text_hi fields, in the original order.
+
+Text inside ⟦ ⟧ is NOT part of the script: it is the creator's instruction for the studio at that point
+(BHIM already separated it). NEVER put it in text_hi. Apply it instead: a visual note → that scene's visual_en;
+a sound or music cue → an sfx beat or the scene's mood; a delivery/pause note → the emotion of the next lines or
+an sfx beat's pause; "new scene" → start a new scene there. The words outside ⟦ ⟧ are what must be kept."""
 
 SETUP_SCHEMA = {"type": "object", "properties": {k: SCRIPT_SCHEMA["properties"][k] for k in
                                                  ("title_hi", "title_en", "slug_en", "style_bible", "characters")},
@@ -416,7 +421,8 @@ def _words(text: str) -> List[str]:
 def words_kept(source: str, scenes: List[dict]) -> float:
     """Share of the source's words found, in order, in the scenes' spoken text (1.0 = all kept)."""
     import difflib
-    src = _words(source)
+    from app.ai.intake import strip_marks
+    src = _words(strip_marks(source))
     got = _words(" ".join(b.get("text_hi", "") for sc in scenes for b in sc.get("beats", []) if b.get("kind") == "line"))
     if not src:
         return 1.0
@@ -463,10 +469,11 @@ def adapt_script(source: str, language_style: str, genre: str = "", notes: str =
                      "do not summarise or skip anything.")
         got, kept = best
         if kept < 0.97:  # never lose the creator's words: fall back to plain narration of the exact text
-            got = [{"beats": [{"kind": "line", "speaker": "narrator", "text_hi": para, "emotion": "", "sound_en": "",
-                               "volume": 0, "pause": 0}],
+            from app.ai.intake import strip_marks   # directions are never narrated, even in the fallback
+            got = [{"beats": [{"kind": "line", "speaker": "narrator", "text_hi": strip_marks(para).strip(), "emotion": "",
+                               "sound_en": "", "volume": 0, "pause": 0}],
                     "visual_en": "", "space": "none", "characters": [], "est_seconds": 0, "fact_ids": []}
-                   for para in chunk.split("\n\n") if para.strip()]
+                   for para in chunk.split("\n\n") if strip_marks(para).strip()]
             kept_note = "narrated exactly as written (the AI couldn't keep every word)"
         else:
             kept_note = ""

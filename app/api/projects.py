@@ -42,7 +42,8 @@ def create(body: NewProject):
         body.voice = new
     own = (body.script_text or "").strip()
     if own:  # the length comes from the script itself
-        words = len(own.split())
+        from app.ai import intake   # count only what will be spoken (obvious studio notes aren't)
+        words = intake.understand(own, use_ai=False)["spoken_words"] or len(own.split())
         est = words / g["wpm"] + len(own.split("\n\n")) * 0.02
         if est > series.MAX_TOTAL_MIN:
             raise HTTPException(400, f"Your script is about {est:.0f} minutes ({words} words at this genre's pace). "

@@ -69,6 +69,7 @@ function renderScript() {
       ${data.settings.own_script ? `<div class="card ${(sc.source_check?.words_kept ?? 1) < 0.97 ? "warn" : ""}" style="margin:8px 0">📝 <b>Your own script</b> -
         ${sc.source_check ? `${(sc.source_check.words_kept * 100).toFixed(1)}% of your words kept as written` : "used as written"}.
         The AI added scenes, who speaks each line, delivery, sound effects and visuals. Revising keeps your words. Your original: <code>script/source-script.md</code></div>` : ""}
+      ${intakeCard(data.script_intake)}
       <label>Hindi title</label><input id="sTitle" class="hi" value="${esc(sc.title_hi)}" />
       <label>Visual style (applies to every image)</label><textarea id="sStyle">${esc(sc.style_bible)}</textarea>
     </div>
@@ -403,3 +404,18 @@ function renderDone() {
     ${data.cleanup ? `<div class="card meta">Cleanup done: deleted ${esc(data.cleanup.deleted.join(", ") || "nothing")}. Kept: ${esc(data.cleanup.kept.join(", "))}.</div>` : ""}`;
 }
 
+
+// what BHIM separated from the creator's own script: instructions are used, never spoken
+function intakeCard(it) {
+  if (!it) return "";
+  const dirs = it.directions || [], heads = it.headings || [], glob = it.global || [];
+  const n = dirs.length + heads.length + glob.length;
+  if (!n) return `<div class="meta" style="margin:6px 0">🧠 BHIM read your script: everything in it is spoken content (no studio instructions found).</div>`;
+  const icon = { visual: "🖼", sound: "🔊", music: "🎵", delivery: "🎙", pause: "⏸", camera: "🎥" };
+  return `<details class="card intake" style="margin:8px 0"><summary>🧠 <b>BHIM found ${n} instruction${n > 1 ? "s" : ""} in your script</b> -
+      used for visuals, sounds and delivery, <b>not spoken</b>${it.ai ? "" : ` <span class="meta">(AI unavailable - only obvious notes were caught)</span>`}</summary>
+    ${glob.length ? `<div style="margin-top:8px"><b>For the whole video</b> <span class="meta">(added to the video's instructions)</span><ul>${glob.map((g) => `<li>${esc(g)}</li>`).join("")}</ul></div>` : ""}
+    ${heads.length ? `<div style="margin-top:8px"><b>Headings</b> <span class="meta">(start a new scene)</span><ul>${heads.map((h) => `<li>${esc(h)}</li>`).join("")}</ul></div>` : ""}
+    ${dirs.length ? `<div style="margin-top:8px"><b>Directions</b><ul>${dirs.map((d) => `<li>${icon[d.about] || "📝"} <span class="meta">line ${d.line}</span> ${esc(d.text)}</li>`).join("")}</ul></div>` : ""}
+    <div class="meta">If something here should be spoken, add it to that scene's narration below (or tell BHIM).</div></details>`;
+}

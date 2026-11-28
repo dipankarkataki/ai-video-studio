@@ -94,6 +94,8 @@ def studio(tmp_path, monkeypatch):
     monkeypatch.setattr(llm, "review_script", lambda *a, **k: {"summary": "fine", "issues": [
         {"scene_id": 1, "severity": "warn", "category": "pronunciation", "problem": "'NASA' may be misread",
          "suggestion": "Write नासा"}]})
+    from app.ai import intake
+    monkeypatch.setattr(intake, "_ai_labels", lambda lines: {})   # tests never call the real AI
     monkeypatch.setattr(costs, "DIR", tmp_path / "_costs")
     monkeypatch.setattr(config, "BACKUP_DIR", str(tmp_path / "_backups"))
     from app.studio import prefs

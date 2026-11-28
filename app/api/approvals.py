@@ -119,7 +119,7 @@ def rerecord_scene(slug: str, scene_id: int):
     d = _load(slug)
     _require_idle(d)
     _require_stage(d, "voice", "test_image", "images", "test_video", "clips", "review")
-    pipeline.submit(slug, "voice", lambda: pipeline.record_voice(slug, [scene_id]))
+    pipeline.submit(slug, "voice", lambda: pipeline.record_voice(slug, [scene_id], fresh=True))  # new takes
     return {"ok": True}
 
 
@@ -129,7 +129,7 @@ def rerecord_all(slug: str):
     _require_idle(d)
     _require_stage(d, "voice", "test_image", "images", "test_video", "clips", "review")
     ids = [sc["id"] for sc in d["script"]["scenes"]]
-    pipeline.submit(slug, "voice", lambda: pipeline.record_voice(slug, ids))
+    pipeline.submit(slug, "voice", lambda: pipeline.record_voice(slug, ids, fresh=True))
     return {"ok": True}
 
 

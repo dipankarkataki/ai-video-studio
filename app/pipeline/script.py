@@ -7,6 +7,8 @@ from app.studio import genres
 from app.ai import llm
 from app.studio import series
 from app.studio import storage
+from app.core.config import AUTO_SCRIPT_REVIEW
+from app.core.errors import QuotaExhausted
 from app.pipeline.jobs import _channel_brief, _log, _p, _progress, delete_rejected
 
 
@@ -57,6 +59,26 @@ def write_script(slug: str, feedback: str = "") -> None:
         data.setdefault("log", []).append({"at": time.time(), "event": f"Script draft v{version} written"
                                            + (f" (feedback: {feedback[:150]})" if feedback else "")})
     storage.update(slug, fn)
+    if AUTO_SCRIPT_REVIEW:
+        review_script(slug)
+
+
+def review_script(slug: str) -> None:
+    """The Advisor's AI check of the current draft (one light text call). Suggestions only; never blocks."""
+    d = storage.load(slug)
+    _progress(slug, 1, 1, "Checking the draft for facts, safety, hook and pronunciation…")
+    try:
+        r = llm.review_script(d["script"], d["settings"].get("genre", ""), d["settings"],
+                              None if (d.get("research") or {}).get("skipped") else d.get("research"))
+    except QuotaExhausted:
+        raise
+    except Exception as e:  # noqa: BLE001 - a failed review must never cost the creator the draft
+        _log(slug, f"Script review skipped: {str(e)[:150]}")
+        return
+    storage.update(slug, lambda x: x.__setitem__("review", {"version": d.get("script_version"), "at": time.time(),
+                                                           "summary": r.get("summary", ""),
+                                                           "issues": r.get("issues", [])[:12]}))
+    _log(slug, f"Script reviewed: {len(r.get('issues', []))} suggestion(s)")
 
 
 def _script_for_llm(script: dict) -> dict:

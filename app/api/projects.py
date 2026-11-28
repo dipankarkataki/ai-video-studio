@@ -12,8 +12,8 @@ from app.studio import series
 from app.studio import storage
 from app.ai import voices
 from fastapi import APIRouter
-from app.studio import trash
-from app.api.deps import _load, _require_idle
+from app.studio import advisor, trash
+from app.api.deps import _load, _require_idle, _require_stage
 from app.api.schemas import NewProject, Settings
 
 router = APIRouter()
@@ -26,11 +26,20 @@ def projects():
 
 @router.post("/api/projects")
 def create(body: NewProject):
+    fixes = []  # mistakes the studio corrects on its own (shown to the creator by the Advisor)
+    ch = channels.get(body.channel_id) if body.channel_id else None
+    if body.channel_id and not ch:
+        fixes.append(("The chosen channel no longer exists", "The video was created without a channel."))
+        body.channel_id = None
     if body.genre not in genres.GENRES:
-        raise HTTPException(400, "Unknown genre")
-    if not voices.is_valid(body.voice):
-        raise HTTPException(400, "Unknown voice")
+        new = (ch or {}).get("genre") if (ch or {}).get("genre") in genres.GENRES else genres.DEFAULT_GENRE
+        fixes.append((f"Unknown genre '{body.genre}' → {genres.get(new)['label']}", ""))
+        body.genre = new
     g = genres.get(body.genre)
+    if not voices.is_valid(body.voice):
+        new = genres.default_voice(body.genre)
+        fixes.append((f"Voice '{body.voice}' isn't available → {new}", "The best voice for this genre was used."))
+        body.voice = new
     own = (body.script_text or "").strip()
     if own:  # the length comes from the script itself
         words = len(own.split())
@@ -38,15 +47,16 @@ def create(body: NewProject):
         if est > series.MAX_TOTAL_MIN:
             raise HTTPException(400, f"Your script is about {est:.0f} minutes ({words} words at this genre's pace). "
                                      f"The longest video is {series.MAX_TOTAL_MIN} minutes - please shorten it.")
+        if body.duration_min and abs(body.duration_min - est) > max(1.0, est * 0.2):
+            fixes.append((f"Length set from your script: about {est:.1f} min",
+                          f"You entered {body.duration_min:g} min, but your script reads in about {est:.1f} min."))
         body.duration_min = round(max(0.5, est), 1)
         if body.research is None:
             body.research = False  # your words are used as written - nothing to rewrite from research
     elif not body.duration_min:
-        raise HTTPException(400, "Please enter the final video length in minutes")
+        body.duration_min = float((ch or {}).get("duration_min") or 3)
+        fixes.append((f"No length given → {body.duration_min:g} min", "Change it in Settings if you want another."))
     do_research = (not g["fiction"]) if body.research is None else body.research
-    ch = channels.get(body.channel_id) if body.channel_id else None
-    if body.channel_id and not ch:
-        raise HTTPException(400, "Unknown channel")
     if body.duration_min > config.MAX_VIDEO_MIN:  # long video: made in parts, one after another, then joined
         base = {"topic": body.topic.strip(), "settings": {
             "language_style": body.language_style, "audience": body.audience, "notes": body.notes, "voice": body.voice,
@@ -54,7 +64,9 @@ def create(body: NewProject):
             "intro_mode": "channel" if ch and ch.get("intro") else "default",
             "outro_mode": "channel" if ch and ch.get("outro") else "default",
             "genre": body.genre, "ambience_volume": g["bed"], "channel_id": ch["id"] if ch else None}}
-        return {"slug": series.create(base, body.duration_min, own or None, do_research), "series": True}
+        main_slug = series.create(base, body.duration_min, own or None, do_research)
+        _record_fixes(main_slug, fixes)
+        return {"slug": main_slug, "series": True}
     slug = storage.unique_slug(body.topic)
     storage.create_project(slug, {
         "topic": body.topic.strip(),
@@ -68,6 +80,7 @@ def create(body: NewProject):
         "approvals": {},
         "job": {"state": "idle"},
     })
+    _record_fixes(slug, fixes)
     if own:
         (storage.project_dir(slug) / "script").mkdir(exist_ok=True)
         (storage.project_dir(slug) / "script" / "source-script.md").write_text(own, encoding="utf-8")
@@ -91,13 +104,39 @@ def create(body: NewProject):
     return {"slug": slug}
 
 
+def _record_fixes(slug: str, fixes: list) -> None:
+    if fixes:
+        def fn(x):
+            for title, detail in fixes:
+                advisor.note_autofix(x, title, detail)
+        storage.update(slug, fn)
+        for title, _ in fixes:
+            storage.log(slug, f"Fixed automatically: {title}")
+
+
 @router.get("/api/projects/{slug}")
 def get(slug: str):
     d = _load(slug)
     if storage.all_shots(d) and not d.get("cleaned"):
         d["cost"] = pipeline.cost_estimate(d)
     d["branding"] = branding.project_status(d)
+    d["advice"] = advisor.review(d)
     return d
+
+
+@router.get("/api/projects/{slug}/advice")
+def advice(slug: str):
+    return {"tips": advisor.review(_load(slug))}
+
+
+@router.post("/api/projects/{slug}/review-script")
+def review_script_now(slug: str):
+    """Run the AI check of the current draft again (e.g. after you edited it)."""
+    d = _load(slug)
+    _require_idle(d)
+    _require_stage(d, "script")
+    pipeline.submit(slug, "script review", lambda: pipeline.review_script(slug))
+    return {"ok": True}
 
 
 @router.delete("/api/projects/{slug}")
@@ -144,6 +183,11 @@ def update_settings(slug: str, body: Settings):
         raise HTTPException(400, "Unknown genre")
     if "ambience_volume" in vals:
         vals["ambience_volume"] = max(0.0, min(0.8, vals["ambience_volume"]))
+    if "music_volume" in vals:
+        vals["music_volume"] = max(0.0, min(1.0, vals["music_volume"]))
+    if "pronunciations" in vals:  # tidy: no empty or blank entries
+        vals["pronunciations"] = {k.strip(): v.strip() for k, v in vals["pronunciations"].items()
+                                  if k.strip() and v.strip()}
     if "title_card" in vals or "title_card_text" in vals:
         cur = _load(slug)["settings"]
         if any(cur.get(k, True if k == "title_card" else "") != vals[k] for k in ("title_card", "title_card_text") if k in vals):

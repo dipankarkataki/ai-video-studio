@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from app.core import config
+from app.core import config, costs
 from app.ai import gemini, llm
 from app.studio import dialogue, storage
 from app.media import sfx
@@ -91,6 +91,10 @@ def studio(tmp_path, monkeypatch):
     monkeypatch.setattr(dialogue, "cast", fake_cast)
     monkeypatch.setattr(sfx, "resolve_many", lambda descs, log=print: {d: None for d in descs})
     monkeypatch.setattr(pipeline_voice, "_spoken_tags", lambda slug, items: [])
+    monkeypatch.setattr(llm, "review_script", lambda *a, **k: {"summary": "fine", "issues": [
+        {"scene_id": 1, "severity": "warn", "category": "pronunciation", "problem": "'NASA' may be misread",
+         "suggestion": "Write नासा"}]})
+    monkeypatch.setattr(costs, "DIR", tmp_path / "_costs")
     return Studio()
 
 

@@ -1,0 +1,183 @@
+"""The Advisor: looks at a project and tells the creator what they may have missed, what looks wrong, and how to
+fix it - with a one-click action where there is one.
+
+- Rule checks are free (no AI calls) and run every time a project is opened.
+- The AI script review (pipeline.script.review_script) runs once per draft; its findings are shown here too.
+- Safe, mechanical problems are fixed automatically (recorded in project["autofixes"] and shown here).
+- Nothing here approves, blocks or spends anything: the approval flow stays with the creator.
+"""
+import re
+import shutil
+import time
+from typing import List, Optional
+
+from app.core import config, costs
+from app.studio import genres, storage
+
+LATIN_WORD = re.compile(r"[A-Za-z][A-Za-z'\-]{2,}")
+LONG_SCENE_WORDS = 130          # longer than this → one picture on screen for ~1 minute
+MIN_FREE_GB = 5
+
+
+def _a(label: str, method: str, url: str, body: Optional[dict] = None, confirm: str = "") -> dict:
+    return {"label": label, "method": method, "url": url, "body": body, "confirm": confirm}
+
+
+def _tip(tips: list, level: str, title: str, detail: str = "", action: Optional[dict] = None, key: str = "") -> None:
+    tips.append({"key": key or title, "level": level, "title": title, "detail": detail, "action": action})
+
+
+def _spoken_words(d: dict) -> int:
+    return sum(len((sc.get("narration_hi") or "").split()) for sc in (d.get("script") or {}).get("scenes", []))
+
+
+def review(d: dict) -> List[dict]:
+    """All current suggestions for this project, most important first."""
+    slug, s, stage = d["slug"], d.get("settings") or {}, d.get("stage")
+    P = f"/api/projects/{slug}"
+    g = genres.get(s.get("genre"))
+    script = d.get("script") or {}
+    scenes = script.get("scenes", [])
+    job = d.get("job") or {}
+    tips: list = []
+
+    # ---- something failed or paused
+    if job.get("state") == "error":
+        _tip(tips, "error", "The last step stopped with an error", job.get("message", ""),
+             _a("Resume", "POST", f"{P}/resume"), "job")
+    elif job.get("state") == "paused":
+        _tip(tips, "warn", "Paused: the AI quota or rate limit was reached", job.get("message", ""),
+             _a("Resume", "POST", f"{P}/resume"), "job")
+
+    # ---- long video: what the creator can do next
+    if d.get("kind") == "series" and stage != "done":
+        from app.studio import series
+        nxt = next((p["k"] for p in d["series"]["parts"] if not p.get("slug")), None)
+        if nxt and series.can_start(d, nxt) is None:
+            _tip(tips, "info", f"Part {nxt} can be started now",
+                 "It continues from the previous part and keeps the same voices, characters and look.",
+                 _a(f"▶ Start part {nxt}", "POST", f"{P}/parts/{nxt}/start"), "series-next")
+        if series.can_merge(d) is None:
+            _tip(tips, "info", "All parts are approved - merge them into the complete video", "",
+                 _a("🔗 Merge all parts", "POST", f"{P}/parts/merge", confirm="Merge all parts into one video?"),
+                 "series-merge")
+
+    # ---- research
+    if g.get("fiction") is False and (d.get("research") or {}).get("skipped") and stage not in ("done",):
+        _tip(tips, "warn", f"Facts are not web-checked ({g['label']} is a factual genre)",
+             "Research was skipped, so names, dates and numbers in the script come from the AI's memory. "
+             "Read them carefully, or ask the Video Assistant to check specific claims.", key="research")
+
+    # ---- script length vs the target
+    if scenes and stage == "script" and not s.get("own_script"):
+        est = _spoken_words(d) / max(1, g["wpm"])
+        target = float(s.get("duration_min") or 0)
+        if target and not 0.75 <= est / target <= 1.3:
+            longer = est < target
+            _tip(tips, "warn", f"The script is about {est:.1f} min, but you asked for {target:g} min",
+                 "The final video will be noticeably " + ("shorter" if longer else "longer") + " than planned.",
+                 _a("Ask for a " + ("longer" if longer else "shorter") + " draft", "POST", f"{P}/script/revise",
+                    {"feedback": f"Make the script about {target:g} minutes long "
+                                 f"(≈{int(target * g['wpm'])} Hindi words); it is about {est:.1f} minutes now."}),
+                 "length")
+
+    # ---- words the Hindi voice may say wrong
+    if scenes and stage in ("script", "voice"):
+        latin = sorted({w for sc in scenes for w in LATIN_WORD.findall(sc.get("narration_hi") or "")}
+                       - set((s.get("pronunciations") or {}).keys()))
+        if latin:
+            _tip(tips, "info", f"{len(latin)} English word(s) in the Hindi script",
+                 "The Hindi voice may mispronounce them: " + ", ".join(latin[:12])
+                 + ". Add a Devanagari spelling under Settings → Pronunciations if one sounds wrong.", key="latin")
+
+    # ---- very long scenes (one picture for too long)
+    long_ = [sc["id"] for sc in scenes if len((sc.get("narration_hi") or "").split()) > LONG_SCENE_WORDS]
+    if long_ and stage in ("script",):
+        _tip(tips, "info", f"Scene(s) {', '.join(map(str, long_))} are very long",
+             "Long scenes keep the same few pictures on screen for a long time. Consider splitting them "
+             "(edit the script, or ask the Video Assistant).", key="long-scenes")
+
+    # ---- voices
+    chars = script.get("characters", [])
+    speaking = {b["speaker"] for sc in scenes for b in sc.get("beats") or [] if b.get("kind") == "line"}
+    if stage not in ("research", "script", "done") and chars:
+        no_voice = [c["name"] for c in chars if c["id"] in speaking and not c.get("voice")]
+        same = [c["name"] for c in chars if c["id"] in speaking and c.get("voice") == s.get("voice")]
+        if no_voice:
+            _tip(tips, "warn", "Some speaking characters have no voice yet: " + ", ".join(no_voice), "",
+                 _a("Cast voices", "POST", f"{P}/cast"), "cast")
+        if same:
+            _tip(tips, "info", "Same voice as the narrator: " + ", ".join(same),
+                 "Viewers may not hear who is speaking. Pick another voice in the cast list.", key="same-voice")
+
+    # ---- images and clips
+    shots = storage.all_shots(d)
+    failed = [x["id"] for x in shots if x.get("image_status") == "failed"]
+    if failed and stage in ("images", "test_video", "clips", "review"):
+        _tip(tips, "error", f"{len(failed)} image(s) failed", "Shots: " + ", ".join(map(str, failed[:20])),
+             _a("Retry failed images", "POST", f"{P}/images/retry-failed"), "images-failed")
+    if not config.STILLS_MODE and shots and stage in ("images", "test_video", "clips"):
+        from app import pipeline
+        c = pipeline.cost_estimate(d)
+        if c.get("usd"):
+            _tip(tips, "info", f"AI video clips will cost about ${c['usd']:.2f}",
+                 "You can still use free stills (smooth zoom/pan) for this video at the review step.",
+                 key="veo-cost")
+
+    # ---- the final video
+    final = d.get("final") or {}
+    if final.get("stale") and stage == "review":
+        _tip(tips, "warn", "The video is out of date", "You changed scenes, voices or sounds after it was made.",
+             _a("Re-make the video (free)", "POST", f"{P}/assemble"), "stale")
+    for c in final.get("checks") or []:
+        if not c.get("ok") and stage == "review":
+            _tip(tips, "warn", f"Quality check: {c['name']}", c.get("detail", ""), key=f"check-{c['name']}")
+    if stage == "review" and not config.CAN_BURN_SUBTITLES:
+        _tip(tips, "info", "Subtitles are a separate .srt file",
+             "This computer's FFmpeg can't burn Hindi subtitles into the picture. Upload the .srt to YouTube "
+             "with the video (YouTube shows it as captions).", key="srt")
+    yt = final.get("youtube") or {}
+    if s.get("genre") == "kids" and stage in ("review", "done"):
+        _tip(tips, "info", "Mark the video as \"Made for kids\" when you upload it",
+             "YouTube requires it for children's content (COPPA).", key="kids")
+    if yt and len(yt.get("thumbnail_text_hi", "")) > 28:
+        _tip(tips, "info", "The thumbnail text is long", "Short text (2-4 words) reads better on phones.",
+             key="thumb-text")
+
+    # ---- AI review of the current draft
+    r = d.get("review") or {}
+    if r and r.get("version") == d.get("script_version") and stage in ("script", "voice"):
+        for i, x in enumerate(r.get("issues", [])):
+            where = f"Scene {x['scene_id']}: " if x.get("scene_id") else ""
+            _tip(tips, {"important": "warn", "warn": "warn"}.get(x["severity"], "info"),
+                 f"{where}{x['problem']}", f"Suggestion: {x['suggestion']}", key=f"ai-{i}")
+
+    # ---- account-wide: spend, disk, channel
+    if config.MONTHLY_BUDGET_USD:
+        spent = costs.month_total()
+        if spent > config.MONTHLY_BUDGET_USD * 0.8:
+            _tip(tips, "warn" if spent > config.MONTHLY_BUDGET_USD else "info",
+                 f"This month's AI spend is ${spent:.2f} of your ${config.MONTHLY_BUDGET_USD:.0f} budget",
+                 "This is only a reminder - nothing is stopped. See the Spend page for details.", key="budget")
+    free_gb = shutil.disk_usage(storage.PROJECTS_DIR).free / 1e9
+    if free_gb < MIN_FREE_GB:
+        _tip(tips, "warn", f"Only {free_gb:.1f} GB of disk space left",
+             "Long videos need several GB while they are being made. Empty the trash or delete old videos.",
+             key="disk")
+    if not s.get("channel_id") and stage in ("research", "script"):
+        from app.studio import channels
+        if channels.list_all():
+            _tip(tips, "info", "No channel chosen for this video",
+                 "Choosing one applies its voice, audience, style and intro/ending automatically.", key="channel")
+
+    for f in d.get("autofixes") or []:
+        _tip(tips, "fixed", f["title"], f.get("detail", ""), key=f"fix-{f['at']}")
+
+    order = {"error": 0, "warn": 1, "info": 2, "fixed": 3}
+    return sorted(tips, key=lambda t: order[t["level"]])
+
+
+def note_autofix(data: dict, title: str, detail: str = "") -> None:
+    """Record a change the studio made on its own (inside a storage.update callback or a new project's data)."""
+    data.setdefault("autofixes", []).append({"at": round(time.time(), 3), "title": title, "detail": detail})
+    data["autofixes"] = data["autofixes"][-10:]

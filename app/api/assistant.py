@@ -8,6 +8,7 @@ from app.studio import assistant
 from app.studio import storage
 from app.core.errors import QuotaExhausted
 from fastapi import APIRouter
+from app.core import costs
 from app.api.approvals import approve_final, approve_images, approve_research, approve_script, approve_test_image, approve_voice, back_to_script, preview, reject_image, reject_test_image, rerecord_all, rerecord_scene, retry_failed_images, revise_research, revise_script, skip_research, use_stills
 from app.api.deps import _load
 from app.api.editing import assemble
@@ -42,6 +43,8 @@ def assistant_chat(slug: str, body: AssistantMessage):
     _load(slug)
     if not body.message.strip() and not body.upload_ids:
         raise HTTPException(400, "Type a message or attach a file")
+    costs.project.set(slug)
+    costs.step.set("assistant")
     try:
         return assistant.chat(slug, body.message.strip(), body.upload_ids)
     except QuotaExhausted as e:

@@ -1,4 +1,5 @@
 """Background jobs for a project: one queue per project, progress, log, approvals and shared helpers."""
+import contextvars
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -6,7 +7,7 @@ from typing import Callable, Dict, List, Optional
 
 from app.studio import channels
 from app.studio import storage
-from app.core import logs
+from app.core import costs, logs
 from app.core.errors import QuotaExhausted
 
 
@@ -39,6 +40,9 @@ def submit(slug: str, name: str, fn: Callable[[], None]) -> None:
     storage.update(slug, lambda d: d.setdefault("queue", []).append(name))
 
     def wrapper():
+        costs.project.set(slug)  # spend made by this job is recorded against this project
+        costs.step.set(name)
+
         def start(d):
             q = d.get("queue", [])
             if name in q:
@@ -100,7 +104,7 @@ def _parallel(slug: str, ids: List[str], fn, workers: int, label: str, status_ke
     total, done, errors, quota = len(ids), 0, [], None
     _progress(slug, 0, total, f"{label}: 0/{total}")
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        futures = {pool.submit(fn, slug, sid): sid for sid in ids}
+        futures = {pool.submit(contextvars.copy_context().run, fn, slug, sid): sid for sid in ids}
         for fut in futures:
             sid = futures[fut]
             try:

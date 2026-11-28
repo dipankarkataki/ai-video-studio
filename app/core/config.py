@@ -36,6 +36,8 @@ for _k in ("GOOGLE_GEMINI_BASE_URL", "GOOGLE_VERTEX_BASE_URL", "GOOGLE_GENAI_CLI
 # text model for research, script, shot planning, prompt revisions and YouTube metadata.
 # Run .venv/bin/python -m app.check_models to see which text models your key has.
 GEMINI_TEXT_MODEL = _env("GEMINI_TEXT_MODEL", "gemini-4-argon")
+# optional cheaper model for light tasks (sound design, prompt fixes, script review). Empty = GEMINI_TEXT_MODEL.
+GEMINI_FAST_MODEL = _env("GEMINI_FAST_MODEL", "") or GEMINI_TEXT_MODEL
 GEMINI_TTS_MODEL = _env("GEMINI_TTS_MODEL", "gemini-3.8-flash-tts")
 GEMINI_IMAGE_MODEL = _env("GEMINI_IMAGE_MODEL", "gemini-3.1-flash-image")
 # "stills" (free): each approved image gets a smooth zoom/pan - no AI video, no cost.
@@ -54,6 +56,18 @@ VEO_CONCURRENCY = int(_env("VEO_CONCURRENCY", "2"))
 VEO_USE_LAST_FRAME = _env("VEO_USE_LAST_FRAME", "false").lower() == "true"
 VEO_PRICE_PER_SECOND = float(_env("VEO_PRICE_PER_SECOND", "0.40"))
 IMAGE_CONCURRENCY = int(_env("IMAGE_CONCURRENCY", "3"))
+
+# ---- spend tracking (estimates; your Google bill is the truth). US$ per 1M tokens: (input, output) ----
+PRICES = {
+    "text": (float(_env("PRICE_TEXT_INPUT", "2.00")), float(_env("PRICE_TEXT_OUTPUT", "12.00"))),
+    "image": (float(_env("PRICE_IMAGE_INPUT", "0.50")), float(_env("PRICE_IMAGE_OUTPUT", "60.00"))),
+    "voice": (float(_env("PRICE_TTS_INPUT", "0.50")), float(_env("PRICE_TTS_OUTPUT", "10.00"))),
+    "video": (0.0, 0.0),  # charged per second: VEO_PRICE_PER_SECOND
+}
+# after each script draft, one light AI call checks it (facts, safety, hook, pronunciation) - suggestions only
+AUTO_SCRIPT_REVIEW = _env("AUTO_SCRIPT_REVIEW", "true").lower() == "true"
+# soft monthly budget in US$ (0 = none). Going over shows a warning; it never stops your work.
+MONTHLY_BUDGET_USD = float(_env("MONTHLY_BUDGET_USD", "0") or 0)
 
 WIDTH, HEIGHT, FPS = 1920, 1080, 30
 SCENE_TAIL_PAD = 0.5  # seconds of breathing room after each scene's narration

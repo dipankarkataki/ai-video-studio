@@ -12,7 +12,7 @@ from google.genai import types
 
 from app.studio import genres
 from app.studio.dialogue import EMOTIONS
-from app.core.config import GEMINI_TEXT_MODEL
+from app.core.config import GEMINI_FAST_MODEL, GEMINI_TEXT_MODEL
 from app.ai.gemini import _retry, client
 
 LANGUAGE_STYLES = {
@@ -33,16 +33,19 @@ def _config(system: str, effort: str, **kw) -> types.GenerateContentConfig:
 
 
 def _generate(contents, system: str, effort: str, **kw):
-    """One Gemini text call (retries transient errors; quota → QuotaExhausted → step pauses)."""
+    """One Gemini text call (retries transient errors; quota → QuotaExhausted → step pauses).
+    Light tasks (effort="low") use GEMINI_FAST_MODEL when one is set in .env - cheaper, same quality for them."""
+    model = GEMINI_FAST_MODEL if effort == "low" else GEMINI_TEXT_MODEL
+
     def call():
         try:
-            return client().models.generate_content(model=GEMINI_TEXT_MODEL, contents=contents,
+            return client().models.generate_content(model=model, contents=contents,
                                                      config=_config(system, effort, **kw))
         except Exception as e:  # older models don't take thinking_level → call without it
             if "thinking" not in str(e).lower():
                 raise
             return client().models.generate_content(
-                model=GEMINI_TEXT_MODEL, contents=contents,
+                model=model, contents=contents,
                 config=types.GenerateContentConfig(system_instruction=system, **kw))
     resp = _retry(call)
     fb = getattr(resp, "prompt_feedback", None)
@@ -670,3 +673,45 @@ def youtube_metadata(script: dict, scene_starts: List[str], research_brief: Opti
         f"Research brief: {facts}\n\nNarration with scene start times:\n{narration}",
         YOUTUBE_SCHEMA, effort="medium", max_tokens=16000,
     )
+
+
+# ================================================================ script review (the Advisor's AI check)
+
+REVIEW_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "summary": {"type": "string", "description": "One or two plain-English sentences: overall verdict."},
+        "issues": {"type": "array", "items": {"type": "object", "properties": {
+            "scene_id": {"type": "integer", "description": "0 = the whole script"},
+            "severity": {"type": "string", "enum": ["info", "warn", "important"]},
+            "category": {"type": "string", "enum": ["facts", "safety", "youtube_policy", "hook", "pacing", "language",
+                                                    "continuity", "pronunciation", "dialogue"]},
+            "problem": {"type": "string", "description": "What is wrong, in plain English, quoting the Hindi words."},
+            "suggestion": {"type": "string", "description": "A concrete fix the creator can apply."}},
+            "required": ["scene_id", "severity", "category", "problem", "suggestion"]}},
+    },
+    "required": ["summary", "issues"],
+}
+
+
+def review_script(script: dict, genre: str, settings: dict, research: Optional[dict]) -> dict:
+    """An editor's check of a draft: facts not backed by research, safety and YouTube policy risks, a weak hook,
+    pacing against the target length, unnatural Hindi, continuity, words the voice may mispronounce.
+    It only suggests - the creator decides."""
+    g = genres.get(genre)
+    facts = "\n".join(f"{f['id']}: {f['claim']}" for f in (research or {}).get("facts", [])) or "(no research)"
+    scenes = [{"id": s["id"], "text": s.get("narration_hi", ""), "visual": s.get("visual_en", "")}
+              for s in script.get("scenes", [])]
+    return _json(
+        "You are a senior Hindi YouTube script editor and standards reviewer. Review the draft and list only real, "
+        "specific problems worth the creator's time (at most 12), most important first. Check: claims stated as "
+        "fact that the research does not support (factual genres); content unsafe for the audience (stricter for "
+        "kids); YouTube policy risks (medical/financial claims, hate, graphic violence, misleading titles); the "
+        "first 15 seconds as a hook; pacing vs the target length; unnatural or wrong Hindi; continuity between "
+        "scenes; English words, numbers or names the Hindi voice may mispronounce (suggest a spelling). "
+        "Do not rewrite the script. If it is good, say so and return few or no issues.",
+        f"Genre: {g['label']}. Target length: {settings.get('duration_min')} min. "
+        f"Audience: {settings.get('audience') or 'general'}. Language style: {settings.get('language_style')}.\n\n"
+        f"Research facts:\n{facts}\n\nTitle: {script.get('title_hi')}\n\nScenes:\n"
+        + json.dumps(scenes, ensure_ascii=False, indent=1),
+        REVIEW_SCHEMA, effort="low", max_tokens=12000)

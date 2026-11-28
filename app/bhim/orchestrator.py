@@ -3,12 +3,14 @@ Assemble → Deliver. BHIM is the single point of contact; agents only talk to e
 import json
 import time
 import traceback
+import contextvars
 from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List, Optional
 
 from app.core import config
 from app.studio import genres
 from app.ai import llm
+from app.core import costs
 from app.core.errors import QuotaExhausted
 from app.bhim import agents, store, tools
 from app.bhim.store import (ASSIGNED, AWAITING_USER, CANCELLED, COMPLETED, FAILED, IN_PROGRESS, PENDING, WAITING)
@@ -82,6 +84,12 @@ plan for that, never for hand-written implementations of standard formats.
 Never claim work is done before it is. Reply in the user's language."""
 
 
+def _bhim_turn(sid: str) -> None:
+    costs.project.set(f"bhim:{sid}")  # BHIM's spend shows on the Spend page under this chat
+    costs.step.set("BHIM")
+    _turn(sid)
+
+
 def _queue(sid: str) -> ThreadPoolExecutor:
     if sid not in _turn_queues:
         _turn_queues[sid] = ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"bhim-{sid}")
@@ -123,7 +131,7 @@ def post_message(sid: str, text: str, file_paths: List[str]) -> dict:
         x["cancel"] = False
         x["turn"] = {"state": "planning", "started": time.time(), "message": "BHIM is understanding your request…"}
     store.update(sid, fn)
-    _queue(sid).submit(_turn, sid)
+    _queue(sid).submit(_bhim_turn, sid)
     return {"ok": True}
 
 
@@ -222,7 +230,7 @@ def _schedule(sid: str, turn_id: str) -> None:
                     store.set_task(sid, t["id"], status=CANCELLED, note="a task it depends on failed")
                 elif all(x and x["status"] in (COMPLETED, AWAITING_USER) for x in deps):
                     store.set_task(sid, t["id"], status=IN_PROGRESS)
-                    running[t["id"]] = pool.submit(execute_task, sid, t["id"])
+                    running[t["id"]] = pool.submit(contextvars.copy_context().run, execute_task, sid, t["id"])
                 elif t["status"] != WAITING:
                     store.set_task(sid, t["id"], status=WAITING)
             for tid, fut in list(running.items()):

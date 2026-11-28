@@ -13,8 +13,9 @@ from PIL import Image
 
 from app.core.errors import GenerationBlocked, QuotaExhausted  # noqa: F401 (GenerationBlocked re-exported)
 
-from app.core.config import (GEMINI_API_KEY, GEMINI_IMAGE_MODEL, GEMINI_TTS_MODEL, HEIGHT,
-                     VEO_MODEL, VEO_RESOLUTION, WIDTH)
+from app.core import costs
+from app.core.config import (GEMINI_API_KEY, GEMINI_IMAGE_MODEL, GEMINI_TTS_MODEL, HEIGHT, VEO_MODEL,
+                             VEO_PRICE_PER_SECOND, VEO_RESOLUTION, WIDTH)
 
 NO_TEXT = "Absolutely no text, letters, words, captions, subtitles, signs, watermarks or logos anywhere in the image."
 VIDEO_NEGATIVE = ("text, letters, captions, subtitles, watermark, logo, talking, lip sync, mouth moving, "
@@ -50,8 +51,10 @@ def client() -> genai.Client:
     if _client is None:
         # v1beta: TTS (speech_config), Veo and the -latest aliases are only served on v1beta
         from app.core.config import GEMINI_ENDPOINT
-        _client = genai.Client(api_key=GEMINI_API_KEY, vertexai=False, http_options=types.HttpOptions(
+        c = genai.Client(api_key=GEMINI_API_KEY, vertexai=False, http_options=types.HttpOptions(
             api_version="v1beta", base_url=GEMINI_ENDPOINT, httpx_client=_http_client()))
+        costs.wrap_client(c)  # every call's tokens → the spend ledger
+        _client = c
     return _client
 
 
@@ -179,7 +182,9 @@ def video(prompt: str, start_image: Path, duration: int, out_path: Path,
     """Animate a still image. VEO_MODEL decides the engine: gemini-omni-* uses the Interactions API,
     anything else (veo-*) uses generate_videos."""
     if VEO_MODEL.startswith("gemini-omni"):
-        return _omni_video(prompt, start_image, duration, out_path, last_frame, timeout_s)
+        out = _omni_video(prompt, start_image, duration, out_path, last_frame, timeout_s)
+        costs.record(VEO_MODEL, seconds=duration, usd=duration * VEO_PRICE_PER_SECOND, note="AI video clip")
+        return out
     cfg = dict(
         aspect_ratio="16:9",
         duration_seconds=duration,
@@ -227,6 +232,7 @@ def video(prompt: str, start_image: Path, duration: int, out_path: Path,
             out_path.write_bytes(data)
         else:
             v.save(str(out_path))
+    costs.record(VEO_MODEL, seconds=duration, usd=duration * VEO_PRICE_PER_SECOND, note="AI video clip")
 
 
 def _omni_video(prompt: str, start_image: Path, duration: int, out_path: Path,

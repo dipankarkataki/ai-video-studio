@@ -20,6 +20,7 @@ from app.pipeline.research import (  # noqa: F401
     run_research,
 )
 from app.pipeline.script import (  # noqa: F401
+    review_script,
     _script_for_llm,
     script_markdown,
     write_script,

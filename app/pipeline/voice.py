@@ -1,4 +1,5 @@
 """Step 3 - casting character voices and recording narration, dialogue and sound effects."""
+import hashlib
 import json
 import shutil
 import time
@@ -12,7 +13,7 @@ from app.media import ffmpeg as media
 from app.studio import series
 from app.media import sfx
 from app.studio import storage
-from app.core.config import GEMINI_TEXT_MODEL
+from app.core.config import GEMINI_TEXT_MODEL, GEMINI_TTS_MODEL
 from app.pipeline.jobs import _log, _p, _progress, delete_rejected
 
 
@@ -69,13 +70,32 @@ def _resolve_sfx(slug: str, scene_ids: List[int]) -> None:
     _log(slug, f"Sound effects: {ok}/{len(found)} found")
 
 
-def _record_beats(slug: str, d: dict, sc: dict, wav: Path, g: dict, fixes: dict) -> dict:
+def _line_cache(slug: str, text: str, voice: str) -> Path:
+    """Where the raw recording of exactly this text in this voice is kept (audio/lines/<hash>.wav)."""
+    key = hashlib.sha1(f"{GEMINI_TTS_MODEL}|{voice}|{text}".encode()).hexdigest()[:20]
+    return _p(slug) / "audio" / "lines" / f"{key}.wav"
+
+
+def _tts(slug: str, text: str, voice: str, out: Path, fresh: bool) -> None:
+    """Text → speech, reusing an earlier recording of the very same line and voice unless `fresh` is asked for.
+    Editing one line of a scene, recasting one character or adding a scene then only pays for the lines that
+    changed. An explicit "re-record" passes fresh=True and gets new takes."""
+    cached = _line_cache(slug, text, voice)
+    if not fresh and cached.exists() and cached.stat().st_size > 1000:
+        shutil.copyfile(cached, out)
+        return
+    gemini.tts(text, voice, out)
+    cached.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(out, cached)
+
+
+def _record_beats(slug: str, d: dict, sc: dict, wav: Path, g: dict, fixes: dict, fresh: bool = False) -> dict:
     """Narrator and character lines (each in their own voice and delivery) on one timeline, plus the sound
     effects track. Returns the fields to store on the scene."""
     work = _p(slug) / "work" / f"beats-{sc['id']:03}"
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
-    speech, effects, timeline, spoken_all = [], [], [], []
+    speech, effects, timeline, spoken_all, keys = [], [], [], [], []
     t, prev, held = 0.0, None, False
     for i, b in enumerate(sc["beats"]):
         if b["kind"] == "line":
@@ -83,7 +103,9 @@ def _record_beats(slug: str, d: dict, sc: dict, wav: Path, g: dict, fixes: dict)
                 t += dialogue.GAP_SAME if prev == b["speaker"] else dialogue.GAP_CHANGE
             spoken = media.apply_pronunciations(b["text_hi"], fixes)
             seg = work / f"l{i:02}.wav"
-            gemini.tts(dialogue.tts_text(b, spoken), dialogue.voice_for(d, b["speaker"]), seg)
+            line_text, line_voice = dialogue.tts_text(b, spoken), dialogue.voice_for(d, b["speaker"])
+            _tts(slug, line_text, line_voice, seg, fresh)
+            keys.append(_line_cache(slug, line_text, line_voice))
             media.change_tempo(seg, g["tempo"])
             if b["speaker"] != dialogue.NARRATOR and dialogue.reverb(sc):  # characters sound inside the scene
                 media.apply_filter(seg, dialogue.reverb(sc) + ",apad=pad_dur=0.4")
@@ -114,7 +136,9 @@ def _record_beats(slug: str, d: dict, sc: dict, wav: Path, g: dict, fixes: dict)
         bad = _spoken_tags(slug, [(speech[[x for x, y in enumerate(timeline) if y["kind"] == "line"].index(k)][0],
                                    sc["beats"][e["i"]]["emotion"]) for k, e in tagged])
         if bad:
-            return _record_beats(slug, d, _without_tags(sc, [tagged[j][1]["i"] for j in bad]), wav, g, fixes)
+            for j in bad:  # never reuse a take where the tag was read out
+                keys[[x for x, y in enumerate(timeline) if y["kind"] == "line"].index(tagged[j][0])].unlink(missing_ok=True)
+            return _record_beats(slug, d, _without_tags(sc, [tagged[j][1]["i"] for j in bad]), wav, g, fixes, fresh)
     # effects: level-matched (your files and downloads differ a lot), then the beat's volume
     for j, (p, start, vol) in enumerate(effects):
         norm = work / f"fx{j:02}.wav"
@@ -162,7 +186,8 @@ def _without_tags(sc: dict, beat_idx: List[int]) -> dict:
     return sc
 
 
-def record_voice(slug: str, scene_ids: Optional[List[int]] = None) -> None:
+def record_voice(slug: str, scene_ids: Optional[List[int]] = None, fresh: bool = False) -> None:
+    """Record the voice of all scenes (or `scene_ids`). Unchanged lines reuse their recording unless `fresh`."""
     d = storage.load(slug)
     voice = d["settings"].get("voice") or "Kore"
     fixes = d["settings"].get("pronunciations") or {}
@@ -182,10 +207,10 @@ def record_voice(slug: str, scene_ids: Optional[List[int]] = None) -> None:
             delete_rejected(slug, sc["audio"], f"voice-over of scene {sc['id']}")
         delete_rejected(slug, sc.get("sfx_audio"), f"sound effects of scene {sc['id']}")
         if sc.get("beats"):
-            fields = _record_beats(slug, d, sc, wav, g, fixes)
+            fields = _record_beats(slug, d, sc, wav, g, fixes, fresh)
         else:
             spoken = media.apply_pronunciations(sc["narration_hi"], fixes)
-            gemini.tts(spoken, voice, wav)
+            _tts(slug, spoken, voice, wav, fresh)
             media.change_tempo(wav, g["tempo"])  # genre pacing (e.g. slower horror, faster comedy)
             fields = {"audio_duration": round(media.duration(wav), 3), "spoken_text": spoken, "timeline": None,
                       "sfx_audio": None}

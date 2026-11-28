@@ -289,6 +289,43 @@ def resume(slug: str):
     return {"resumed": pipeline.resume(slug)}
 
 
+@router.post("/api/projects/{slug}/reopen")
+def reopen(slug: str):
+    """Re-open an approved video for editing: back to the review step with every working file in place. Edit scenes,
+    voice or images, re-assemble and approve again (the YouTube kit and thumbnails are then made again).
+    A part of a long video re-opens the long video too: merge again once the part is approved."""
+    d = _load(slug)
+    _require_idle(d)
+    if d.get("kind") == "series":
+        raise HTTPException(409, "A long video is edited part by part - open the part you want to change and re-open "
+                                 "it; after approving it, merge the parts again.")
+    if d.get("stage") != "done":
+        raise HTTPException(409, "This video isn't approved yet - it can already be edited.")
+    if d.get("cleaned"):
+        raise HTTPException(409, "This video was approved before working files were kept: its images, clips and voice "
+                                 "were deleted then, so it can't be re-opened. Make it again, or make the next episode.")
+
+    def fn(x):
+        x["stage"] = "review"
+        (x.get("approvals") or {}).pop("final", None)
+    storage.update(slug, fn)
+    storage.log(slug, "Re-opened for editing by the creator (back to review; approve again when done)")
+    part = d.get("part_of")
+    if part and storage.project_dir(part["id"]).exists():
+        def fm(m):
+            for p in m["series"]["parts"]:
+                if p["k"] == part["k"]:
+                    p["status"] = "making"
+                elif p["status"] == "joined":
+                    p["status"] = "done"
+            if m.get("stage") in ("review", "done"):
+                m["stage"] = "parts"                      # merge again after the part is approved
+                (m.get("approvals") or {}).pop("final", None)
+        storage.update(part["id"], fm)
+        storage.log(part["id"], f"Part {part['k']} re-opened for editing - merge the parts again after approving it")
+    return {"ok": True}
+
+
 @router.post("/api/projects/{slug}/parts/{k}/start")
 def start_part(slug: str, k: int):
     d = _load(slug)

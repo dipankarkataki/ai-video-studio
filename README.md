@@ -35,7 +35,7 @@ Topic + length → Gemini researches the web (Google Search) (sources saved)    
   → Gemini draws all other images in the approved style                ──► YOU APPROVE (reject any → deleted, redrawn)
   → Veo makes ONE test video                                           ──► YOU APPROVE (or reject → deleted, redone)
   → Veo makes all other clips → FFmpeg assembles + quality checks      ──► YOU APPROVE the final video
-  → YouTube kit (titles, description, chapters, tags, thumbnail) → intermediate files deleted
+  → YouTube kit (titles, description, chapters, tags, thumbnail) → all files kept (re-open to edit)
 ```
 
 The workflow follows the production rules in your spec, with these deliberate differences:
@@ -74,7 +74,7 @@ The workflow follows the production rules in your spec, with these deliberate di
 | 6. Test video | One Veo clip. Reject with feedback until it's right. **Approve.** | One clip |
 | 7. All clips | Veo makes the rest (2 at a time). Reject any bad clip. | **Most of the cost** |
 | 8. Final review | Watch the review copy and check the automated quality checks. Fix shots and re-assemble, or **approve**. | Free |
-| 9. Done | YouTube kit is written; all intermediate images, clips, audio, test files and `PROGRESS.md` are deleted. | Cents |
+| 9. Done | YouTube kit is written. Every working file is kept: **✏️ Re-open for editing** takes the video back to review to change scenes, voice or images, re-assemble and approve again. Files are deleted only when you delete the project (and empty it from the Trash). | Cents |
 
 **Changing scenes after the script is approved:** in the Voice, Images, Clips and Final review steps (inside **✏️ Edit scenes / fix something**), every scene has:
 - **✏️ Edit:** change its Hindi narration and/or visual. New narration re-records only that scene's voice and keeps its images. A changed visual, or the "Also redraw this scene's images" option, plans new shots and redraws them.
@@ -155,7 +155,7 @@ One project makes a video of up to 30 minutes. Longer videos, up to 120 minutes,
   - the characters' voices, looks and reference sheets
   - the approved style reference
 - **When every part's final video is approved,** click **🔗 Merge all parts → complete video** on the main project: intro once, title once, ending once, and subtitles merged and re-timed. Then the YouTube kit (chapters across the whole video), thumbnails and Instagram/Status images are made for the complete video.
-- **Afterwards,** the part projects are deleted and only the complete video is kept. Their scripts and research are in `script/part-N/` and `research/part-N/` of the main project.
+- **Afterwards,** the parts are kept (their scripts and research are also copied to `script/part-N/` and `research/part-N/` of the main project). To change one, open the part, **Re-open for editing**, approve it again, then merge again. One channel applies to the whole long video and all its parts.
 - **Deleting:** delete the whole video from the main project; a single part can't be deleted on its own.
 
 ## Your own script
@@ -249,7 +249,7 @@ If the AI can't spell the title correctly, the app draws it locally instead. Tha
 
 ## Downloads
 
-Every project has a **⬇️ Downloads** card. It lists every file, grouped by folder (final video, subtitles, thumbnails, YouTube kit, research, script, voice, images, clips and so on), with single-file downloads, one ZIP per folder, or **Download everything (.zip)**. Intermediate files are only available until you approve the final video, because they're deleted after that.
+Every project has a **⬇️ Downloads** card. It lists every file, grouped by folder (final video, subtitles, thumbnails, YouTube kit, research, script, voice, images, clips and so on), with single-file downloads, one ZIP per folder, or **Download everything (.zip)**. All files stay available after approval; they're deleted only when the project is deleted.
 
 ## Video Assistant (chat panel)
 
@@ -259,7 +259,7 @@ The **💬 Video Assistant** panel on the right of every project changes the pro
 - **What it does with files:** an **image** can become the style reference for every image, a character's design, or a replacement for any shot's image. **Audio** becomes the background music. A **PDF or text file** is read, and its key points are added to the requirements.
 - **What needs your click:** anything that approves a step, rejects or regenerates something, assembles the video or deletes files appears as a **✓ Do it** button. The assistant can't pass an approval gate by itself.
 
-Uploads are kept in `uploads/` and deleted with the other intermediate files after final approval.
+Uploads are kept in `uploads/` until the project is deleted.
 
 **Working with BHIM.** The Video Assistant is the project's quick editor. BHIM (the studio manager on the Dashboard) runs the whole agent team. When you ask the assistant for something its own tools can't do, it hands the task to BHIM. Examples:
 - editing an image while keeping the rest of it the same
@@ -327,12 +327,12 @@ Built-in savings that never limit you:
 ```
 projects/how-owls-hunt-at-night/
   project.json      ← the app's record of everything (kept)
-  PROGRESS.md       ← readable production log, checklist & approvals (deleted after final approval)
+  PROGRESS.md       ← readable production log, checklist & approvals (kept until the project is deleted)
   research/         sources.md, research-notes.md            (kept)
   script/           script-draft-NN.md, script-approved.md   (approved version kept)
-  audio/            scene-001.wav …, lines/ (reusable line recordings)   (deleted after final approval)
-  images/           char-*.png, image-test-NN.png, scene-001-part-001.png …   (deleted)
-  video/            video-test-NN.mp4, scene-001-part-001.mp4 …               (deleted)
+  audio/            scene-001.wav …, lines/ (reusable line recordings)
+  images/           char-*.png, image-test-NN.png, scene-001-part-001.png …
+  video/            video-test-NN.mp4, scene-001-part-001.mp4 …
   production/       scene-plan.md, quality-checks.md         (kept)
   work/             intermediate files                        (deleted)
   publish/          <name>.mp4, <name>.hi.srt, thumbnail, youtube-metadata.md/.json  (kept)

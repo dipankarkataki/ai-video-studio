@@ -418,10 +418,8 @@ def build_complete(series_slug: str) -> None:
     storage.log(series_slug, f"Complete video built: publish/{final.name} ({total / 60:.1f} min)")
     pipeline.finalize(series_slug)  # YouTube kit + thumbnails for the whole video
 
-    for p in m["series"]["parts"]:  # only the complete video is kept
-        shutil.rmtree(storage.project_dir(p["slug"]), ignore_errors=True)
     def joined(x):
         for q in x["series"]["parts"]:
             q["status"] = "joined"
     storage.update(series_slug, joined)
-    storage.log(series_slug, "Part projects removed - their scripts and research are in script/part-N and research/part-N")
+    storage.log(series_slug, "Complete video made - the parts are kept: re-open a part to edit it, then merge again")

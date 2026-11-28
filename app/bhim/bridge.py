@@ -188,10 +188,11 @@ def apply_to_video_project(ctx: Ctx, instruction: str, files: List[str] = None, 
 @tool("control_video_project", "Control a Video Studio project's work directly: 'stop' (stop the running step and "
       "anything queued at once - nothing more is spent, finished work is kept), 'resume' (continue a stopped, paused "
       "or failed step from its checkpoint), 'start_part' (start the next part of a long video; give part), 'merge' "
-      "(join all approved parts of a long video into one), 'status' (what is running/waiting). Use it when the user "
-      "says stop/cancel/resume/continue/start the next part/merge. Approvals are NOT done here - the creator "
+      "(join all approved parts of a long video into one), 'reopen' (re-open an approved video or part for editing - "
+      "back to the review step with all files kept; it must then be approved again), 'status' (what is running/waiting). "
+      "Use it when the user says stop/cancel/resume/continue/start the next part/merge/edit an approved video again. Approvals are NOT done here - the creator "
       "approves each step in the Video Studio.",
-      {"action": {"type": "string", "enum": ["stop", "resume", "start_part", "merge", "status"]},
+      {"action": {"type": "string", "enum": ["stop", "resume", "start_part", "merge", "reopen", "status"]},
        "project": S, "part": {"type": "integer"}}, {MEDIA, CREATOR, BHIM, CONTENT}, required=("action",))
 def control_video_project(ctx: Ctx, action: str, project: str = "", part: int = 0):
     from fastapi import HTTPException
@@ -219,6 +220,9 @@ def control_video_project(ctx: Ctx, action: str, project: str = "", part: int = 
             d = storage.load(slug)
             main = (d.get("part_of") or {}).get("id") or slug
             return {"ok": True, "project": main, **(api.merge_parts(main) or {})}
+        if action == "reopen":
+            return {"ok": True, "project": slug, **api.reopen(slug),
+                    "note": "Re-opened: the creator can now edit it in the Video Studio, re-assemble and approve again."}
         if action == "status":
             d = storage.load(slug)
             return {"ok": True, "project": slug, "stage": d.get("stage"), "job": d.get("job"),

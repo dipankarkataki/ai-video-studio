@@ -84,8 +84,7 @@ def render(d: dict) -> str:
             "Final quality checks passed"),
         box(_approved(d, "final"), "Final video approved by user"),
         box(bool((d.get("final") or {}).get("youtube")), "YouTube title, thumbnail, description, and SEO tags prepared"),
-        box(bool(d.get("cleaned")), "Cleanup completed"),
-        box(bool(d.get("cleaned")), "Progress file deletion authorized by completion conditions"),
+        box(d.get("stage") == "done", "Video complete (working files kept for re-editing)"),
     ]
 
     appr = d.get("approvals") or {}

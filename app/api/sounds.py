@@ -29,6 +29,8 @@ def redesign_sounds(slug: str):
     _require_idle(d)
     if not d.get("script") or d.get("cleaned"):
         raise HTTPException(409, "Not possible at this stage")
+    if d.get("stage") == "done":
+        raise HTTPException(409, "This video is approved - re-open it for editing first")
 
     def job():
         pipeline.design_sound(slug)

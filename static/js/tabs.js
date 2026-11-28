@@ -49,7 +49,22 @@ function renderFinished() {
     <div class="card row"><div class="grow"><b>Releasing this story in episodes?</b>
       <div class="meta">The next episode continues from this one - same characters, voices and look, and the story picks up where this ended.</div></div>
       <a href="#new/next/${data.slug}"><button>▶ Make the next episode</button></a></div>
+    ${reopenCard()}
     ${data.cleanup ? `<div class="meta" style="margin-top:10px">Working files were cleaned up after approval: ${esc(data.cleanup.deleted.join(", ") || "nothing")}.</div>` : ""}`;
+}
+
+function reopenCard() {
+  // approved videos keep every working file, so they can be edited again (files go only when the project is deleted)
+  if (data.kind === "series") return `<div class="card row"><div class="grow"><b>Need to change something?</b>
+      <div class="meta">Open the part you want to change (bar above) and re-open it. After you approve it again, merge the parts again.</div></div></div>`;
+  if (data.cleaned) return `<div class="card row"><div class="grow"><b>Can't be re-opened</b>
+      <div class="meta">This video was approved before working files were kept, so its images, clips and voice were deleted.</div></div></div>`;
+  const action = { label: "Re-open for editing", method: "POST", url: `/api/projects/${data.slug}/reopen`,
+    confirm: "Re-open this video for editing?\n\nIt goes back to the review step with all its files. Edit scenes, voice or images, re-assemble, then approve again - the YouTube details and thumbnails are made again."
+      + (data.part_of ? "\n\nThis is a part of a long video: after approving it again, merge the parts again." : "") };
+  return `<div class="card row"><div class="grow"><b>Need to change something?</b>
+      <div class="meta">All working files are kept. Re-open to edit scenes, voice or images and re-assemble${data.part_of ? " (then merge the parts again)" : ""}.</div></div>
+      <button data-action='${esc(JSON.stringify(action))}'>✏️ Re-open for editing</button></div>`;
 }
 
 function playerWithTimeline(f) {

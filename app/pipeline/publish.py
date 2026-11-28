@@ -1,6 +1,8 @@
-"""Final approval: YouTube kit, thumbnails, social images, cleanup."""
+"""Final approval: YouTube kit, thumbnails, social images.
+
+Nothing is deleted on approval: the working files (images, clips, voice, music…) stay so the video can be
+re-opened and edited later. A project's files are deleted only when the project itself is deleted (Trash)."""
 import json
-import shutil
 import time
 from pathlib import Path
 from typing import Optional
@@ -15,24 +17,13 @@ from app.pipeline.jobs import _channel_brief, _log, _p, _progress
 
 
 def _finalize_part(slug: str, d: dict) -> None:
-    """A part of a long video: keep its video for joining, delete the intermediates, tell the series."""
+    """A part of a long video: check its video, keep everything (it can be re-opened), tell the series."""
     pdir = _p(slug)
     final = pdir / d["final"]["video"].split("?")[0]
     if not final.exists() or media.duration(final) < 1:
-        raise RuntimeError("The part's video failed verification - nothing was deleted")
-    deleted = []
-    for sub in ("images", "video", "audio", "work", "uploads", "branding"):
-        folder = pdir / sub
-        if folder.exists():
-            deleted.append(f"{sub}/ ({sum(1 for f in folder.rglob('*') if f.is_file())} files)")
-            shutil.rmtree(folder)
-
-    def fn(x):
-        x["stage"] = "done"
-        x["cleaned"] = True
-        x["cleanup"] = {"at": time.time(), "deleted": deleted, "kept": ["publish/ (for joining)", "script/", "research/"]}
-    storage.update(slug, fn)
-    _log(slug, "Part approved - kept for the complete video. Deleted: " + ", ".join(deleted))
+        raise RuntimeError("The part's video failed verification")
+    storage.update(slug, lambda x: x.__setitem__("stage", "done"))
+    _log(slug, "Part approved - kept for the complete video (working files kept for re-editing)")
     series.on_part_done(slug)
 
 
@@ -74,36 +65,20 @@ def finalize(slug: str) -> None:
     _progress(slug, 2, 3, "Verifying final files, then cleaning up…")
     info = media.probe(final)
     if float(info["format"]["duration"]) < 1:
-        raise RuntimeError("Final video failed verification - nothing was deleted")
+        raise RuntimeError("Final video failed verification")
     for f in (pub / "thumbnail.jpg", pub / "thumbnail-title.jpg", pub / "youtube-metadata.md"):
         if not f.exists() or f.stat().st_size == 0:
-            raise RuntimeError(f"{f.name} is missing - nothing was deleted")
+            raise RuntimeError(f"{f.name} is missing")
 
-    episodes.save_kit(slug)   # the look and characters, for a next episode (working images go next)
-
-    # --- cleanup: intermediate images, clips, audio, test assets, temp files, old drafts
-    deleted = []
-    for sub in ("images", "video", "audio", "work", "uploads", "branding", "assets"):
-        folder = pdir / sub
-        if folder.exists():
-            n = sum(1 for _ in folder.rglob("*") if _.is_file())
-            shutil.rmtree(folder)
-            deleted.append(f"{sub}/ ({n} files)")
-    for draft in (pdir / "script").glob("script-draft-*.md"):
-        draft.unlink()
-        deleted.append(f"script/{draft.name}")
+    episodes.save_kit(slug)   # the look and characters, for a next episode
 
     def fn(x):
         x["final"]["youtube"] = meta
         x["final"].update(thumbs)
         x["stage"] = "done"
-        x["cleaned"] = True
-        x["cleanup"] = {"at": time.time(), "deleted": deleted,
-                        "kept": ["publish/", "research/", "script/script-approved.md", "production/"]}
-        x.setdefault("log", []).append({"at": time.time(), "event": "Cleanup completed. Deleted: " + ", ".join(deleted)
-                                        + ". PROGRESS.md deleted (all completion conditions met)."})
+        x.setdefault("log", []).append({"at": time.time(), "event": "Video complete. Working files kept - "
+                                        "re-open it to edit; they are deleted only when the project is deleted."})
     storage.update(slug, fn)
-    (pdir / "PROGRESS.md").unlink(missing_ok=True)
 
 
 YT_TITLE_MAX = 100

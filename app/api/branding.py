@@ -39,8 +39,8 @@ def delete_default_branding(kind: str):
 @router.post("/api/projects/{slug}/branding/{kind}")
 def set_project_branding(slug: str, kind: str, file: UploadFile = File(...), make_default: bool = Form(False)):
     d = _load(slug)
-    if d.get("cleaned"):
-        raise HTTPException(409, "This project is finished")
+    if d.get("cleaned") or d.get("stage") == "done":
+        raise HTTPException(409, "This video is approved - re-open it for editing first")
     try:
         f = branding.save(file.file, file.filename or "video.mp4", storage.project_dir(slug) / "branding", _kind(kind))
     except ValueError as e:

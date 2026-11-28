@@ -68,9 +68,21 @@ def test_long_video_in_parts(studio, monkeypatch):
     projects.merge_parts(main)
     m = studio.wait(main)
     assert m["stage"] == "done" and m["final"]["duration"] > 10
-    assert not project_dir(p1).exists() and not project_dir(p2).exists()
+    assert (project_dir(p1) / "images").exists() and (project_dir(p2) / "images").exists()   # parts kept
     assert (project_dir(main) / "script/part-2/script-approved.md").exists()
     assert m["final"].get("youtube") and m["script"]["title_hi"] == "राजा की कहानी"
+
+    # re-open part 2 after the merge: the long video waits for a new merge
+    projects.reopen(p2)
+    m = storage.load(main)
+    assert storage.load(p2)["stage"] == "review" and m["stage"] == "parts"
+    assert [p["status"] for p in m["series"]["parts"]] == ["done", "making"]
+    assert "Not all parts" in refused(lambda: projects.merge_parts(main))
+    assert "part by part" in refused(lambda: projects.reopen(main))
+    studio.finish(p2)
+    assert projects.merge_parts(main)["ok"]
+    m = studio.wait(main)
+    assert m["stage"] == "done"
 
 
 def studio_walk(studio, slug):

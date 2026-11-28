@@ -32,7 +32,7 @@ STYLES = {
 
 
 def style(genre: str) -> dict:
-    g = genres.get(genre)["id"]
+    g = genres.main(genre)   # a mixed genre uses its main genre's font
     font, fill, glow, outline, sub, motion = STYLES.get(g, STYLES["educational"])
     return {"genre": g, "font": FONT_DIR / f"{font}.ttf", "font_name": font, "fill": fill, "glow": glow,
             "outline": outline, "sub": sub, "motion": motion}

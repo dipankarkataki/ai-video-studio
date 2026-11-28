@@ -101,7 +101,7 @@ function render() {
   const tabs = PROJECT_TABS.filter(([k]) => d.kind !== "series" || ["overview", "publish", "files", "history"].includes(k))
     .map(([k, label]) => `<a href="#p/${d.slug}${k === "overview" ? "" : "/" + k}" class="${TAB === k ? "on" : ""}">${label}${
       k === "scenes" && n ? `<span class="n">${n}</span>` : ""}${k === "overview" && card(d.slug)?.attention ? `<span class="dotn"></span>` : ""}</a>`).join("");
-  const g = SYS.genres.find((x) => x.id === d.settings.genre) || {};
+  const g = genreInfo(d.settings.genre);
   const dur = d.final?.duration ? fmtDur(d.final.duration) : `${d.settings.duration_min} min`;
   $("#main").innerHTML = `
     <div id="seriesBar"></div>

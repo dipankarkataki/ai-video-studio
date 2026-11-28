@@ -2,6 +2,14 @@
 // Hindi Video Studio - single-page UI (no build step)
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+// a video can mix genres: "horror+mystery" (the first is the main genre - pace, narrator, research default)
+const genreIds = (id) => [...new Set(String(id || "").split("+").filter((x) => (SYS.genres || []).some((g) => g.id === x)))];
+function genreInfo(id) {
+  const ids = genreIds(id);
+  const all = ids.map((x) => SYS.genres.find((g) => g.id === x));
+  const m = all[0] || SYS.genres[0];
+  return { ...m, id: ids.join("+") || m.id, main: m.id, mix: ids, label: all.length > 1 ? all.map((g) => g.label).join(" + ") : m.label };
+}
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const STAGES = [
   ["research", "1 · Research"],

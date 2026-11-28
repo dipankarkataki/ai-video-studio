@@ -136,7 +136,7 @@ function voiceSettings(open) {
           <option value="true" ${d.settings.burn_subtitles !== false ? "selected" : ""}>Yes</option><option value="false" ${d.settings.burn_subtitles === false ? "selected" : ""}>No</option></select></div></div>
       ${castCard()}
       <label class="inline" style="margin-top:10px"><input type="checkbox" id="titleCard" ${d.settings.title_card !== false ? "checked" : ""}>
-        🎬 Show the video's title after the intro <span class="meta">- cinematic, in a ${esc((SYS.genres.find((g) => g.id === d.settings.genre) || {}).label || "genre")} font; it fades away as the story continues</span></label>
+        🎬 Show the video's title after the intro <span class="meta">- cinematic, in a ${esc(genreInfo(d.settings.genre).label)} font; it fades away as the story continues</span></label>
       <div class="row" style="gap:6px"><input id="titleText" class="hi grow" placeholder="${esc(d.script?.title_hi || "Title")}" value="${esc(d.settings.title_card_text || "")}" maxlength="120" title="Leave empty to use the script's title" />
         <button type="button" class="small" id="titlePrev">▶ Preview title</button></div>
       <video id="titleVid" controls style="display:none;margin-top:6px;max-width:100%;border-radius:8px"></video>

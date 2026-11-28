@@ -17,7 +17,7 @@ function renderNewVideo(tplId, fromSlug) {
   data = null;
   setTop([["Projects", "#projects"], ["New video"]], `<span class="meta">Nothing is generated past each step until you approve it</span>`);
   if (tplId === "next") tplId = "episode";
-  const st = { tpl: TEMPLATES.find((t) => t.id === tplId) ? tplId : "short", minutes: 3, own: "", ideas: [], prev: null };
+  const st = { tpl: TEMPLATES.find((t) => t.id === tplId) ? tplId : "short", minutes: 3, own: "", ideas: [], prev: null, mix: [] };
   const candidates = (OVERVIEW.projects || []).filter((p) => !p.part_of && p.stage !== "research" && (p.title_hi || p.stage !== "script"));
   const genreOpts = SYS.genres.map((g) => `<option value="${g.id}">${esc(g.label)}</option>`).join("");
   $("#main").innerHTML = `
@@ -51,7 +51,10 @@ function renderNewVideo(tplId, fromSlug) {
 
       <div class="card flush"><div class="card-head">Style &amp; format<span class="grow"></span><span class="meta" id="fromCh"></span></div>
         <div class="form-rows">
-          <div class="frow"><label for="nGenre">Genre</label><select id="nGenre">${genreOpts}</select></div>
+          <div class="frow"><label for="nGenre">Genre</label><div><select id="nGenre">${genreOpts}</select>
+            <details class="mix" id="mixBox"><summary>＋ Mix in other genres <span class="meta">(up to 2 - tone, look &amp; sounds)</span></summary>
+              <div class="chipset" id="mixChips"></div></details>
+            <div class="meta" id="mixInfo"></div></div></div>
           <div class="frow"><label for="nStyle">Language</label><select id="nStyle">
             <option value="conversational">Conversational Hindi</option><option value="hinglish">Hinglish</option><option value="shuddh">Shuddh / formal Hindi</option></select></div>
           <div class="frow"><label for="nVoice">Narrator</label><div class="row" style="flex-wrap:nowrap"><select id="nVoice" class="grow"></select>
@@ -75,7 +78,29 @@ function renderNewVideo(tplId, fromSlug) {
       <button class="primary wide" id="createBtn">Create video</button>
       <div class="meta" style="margin-top:8px">Costs are estimates; you see the real spend per project as it happens.</div></aside></div>`;
 
-  const genre = () => SYS.genres.find((g) => g.id === $("#nGenre").value) || SYS.genres[0];
+  const genre = () => genreInfo([$("#nGenre").value, ...st.mix].join("+"));
+  // extra genres mixed into the main one (tone, visuals, sounds); click to add or remove, up to 2
+  const renderMix = () => {
+    st.mix = st.mix.filter((x) => x !== $("#nGenre").value);
+    $("#mixChips").innerHTML = SYS.genres.filter((g) => g.id !== $("#nGenre").value).map((g) =>
+      `<button data-mix="${g.id}" class="${st.mix.includes(g.id) ? "on" : ""}" title="${esc(g.about || "")}">${st.mix.includes(g.id) ? "✓ " : "＋ "}${esc(g.label)}</button>`).join("");
+    if (st.mix.length) $("#mixBox").open = true;
+    const mainName = SYS.genres.find((g) => g.id === $("#nGenre").value).label.replace(/^\S+\s/, "");
+    $("#mixInfo").textContent = st.mix.length ? `Mix: ${genre().label} · ${mainName} sets the pace and narrator` : "";
+    $$("#mixChips [data-mix]").forEach((b) => (b.onclick = () => {
+      const id = b.dataset.mix;
+      if (st.mix.includes(id)) st.mix = st.mix.filter((x) => x !== id);
+      else if (st.mix.length >= 2) return toast("Up to 3 genres in one video - remove one first");
+      else st.mix.push(id);
+      renderMix(); update();
+    }));
+  };
+  const setGenre = (id) => {
+    const ids = genreIds(id);
+    if (!ids.length) return false;
+    $("#nGenre").value = ids[0]; st.mix = ids.slice(1); renderMix(); genreChanged();
+    return true;
+  };
   const minutes = () => (st.own ? st.own.split(/\s+/).length / genre().wpm : parseFloat($("#nDur").value) || st.minutes);
   const update = () => {
     const g = genre(), m = minutes();
@@ -118,7 +143,7 @@ function renderNewVideo(tplId, fromSlug) {
     const t = TEMPLATES.find((x) => x.id === id);
     $$(".tpl").forEach((b) => b.classList.toggle("on", b.dataset.tpl === id));
     if (t.minutes) { st.minutes = t.minutes; $("#nDur").value = ""; }
-    if (t.genre) { $("#nGenre").value = t.genre; genreChanged(); }
+    if (t.genre) setGenre(t.genre);
     if (t.research != null) $("#nResearch").checked = t.research;
     if (t.own) { $("#ownBox").dataset.paste = "1"; $("#ownBox").hidden = false; $("#nScript").focus(); }
     const ep = id === "episode";
@@ -135,7 +160,7 @@ function renderNewVideo(tplId, fromSlug) {
     catch (e) { $("#epInfo").textContent = e.message; return update(); }
     const p = st.prev;
     // the new episode starts with the same settings as the previous one (all still changeable below)
-    if (p.genre && SYS.genres.some((g) => g.id === p.genre)) { $("#nGenre").value = p.genre; genreChanged(); }
+    if (p.genre) setGenre(p.genre);
     if (p.channel_id && CHANNELS.some((c) => c.id === p.channel_id)) chSel.value = p.channel_id;
     if (p.language_style) $("#nStyle").value = p.language_style;
     if (p.voice) $("#nVoice").innerHTML = voiceOptions(p.voice, p.genre);
@@ -149,7 +174,7 @@ function renderNewVideo(tplId, fromSlug) {
         <div class="grow"><b class="hi" style="font-size:16px;color:var(--ink)">Episode ${p.next_n} of «${esc(p.series_title)}»</b>
           <div>continues <span class="hi">${esc(p.title)}</span>${p.stage !== "done" ? " (still in progress)" : ""}</div>
           <div style="margin-top:6px">${chip("✓ Story so far")}${p.characters.length ? chip("✓ Characters: " + esc(p.characters.map((c) => c.name).join(", "))) : ""}
-            ${chip("✓ Narrator " + esc(voiceName(p.voice)))}${chip(p.has_look ? "✓ Same look" : "Look from the description")}${chip(esc((SYS.genres.find((g) => g.id === p.genre) || {}).label || ""))}</div></div></div>
+            ${chip("✓ Narrator " + esc(voiceName(p.voice)))}${chip(p.has_look ? "✓ Same look" : "Look from the description")}${chip(esc(genreInfo(p.genre).label))}</div></div></div>
       <details style="margin-top:8px"><summary>Story so far &amp; how it ended</summary>
         <div class="hi" style="white-space:pre-wrap;margin-top:6px;color:var(--ink)">${esc(p.story)}</div>
         <div style="margin-top:6px"><b>Ended with:</b> <span class="hi">${esc(p.ending)}</span></div></details>`;
@@ -158,7 +183,7 @@ function renderNewVideo(tplId, fromSlug) {
   $("#epFrom").onchange = (e) => pickPrev(e.target.value);
   const genreChanged = () => {
     const g = genre();
-    $("#nVoice").innerHTML = voiceOptions(g.voice, g.id);
+    $("#nVoice").innerHTML = voiceOptions(g.voice, g.main);
     $("#nResearch").checked = !g.fiction && !st.own;
     update();
   };
@@ -173,7 +198,7 @@ function renderNewVideo(tplId, fromSlug) {
     localStorage.setItem("lastChannel", chSel.value);
     $("#fromCh").textContent = c ? `From ${c.name}` : "";
     if (!c) { $("#channelInfo").textContent = "No channel: the script, title and thumbnail are written for anyone interested in the topic."; return update(); }
-    if (c.genre && SYS.genres.some((g) => g.id === c.genre)) { $("#nGenre").value = c.genre; genreChanged(); }
+    if (c.genre) setGenre(c.genre);
     if (c.language_style) $("#nStyle").value = c.language_style;
     if (c.duration_min && st.tpl !== "long") { st.minutes = c.duration_min; }
     if (c.audience) $("#nAud").value = c.audience;
@@ -185,7 +210,7 @@ function renderNewVideo(tplId, fromSlug) {
   $$(".tpl").forEach((b) => (b.onclick = () => pickTpl(b.dataset.tpl)));
   $$("#lenChips [data-len]").forEach((b) => (b.onclick = () => { st.minutes = +b.dataset.len; $("#nDur").value = ""; update(); }));
   $("#nDur").oninput = update;
-  $("#nGenre").onchange = genreChanged;
+  $("#nGenre").onchange = () => { renderMix(); genreChanged(); };
   $("#nVoice").onchange = update;
   $("#nResearch").onchange = update;
   chSel.onchange = applyChannel;
@@ -209,7 +234,7 @@ function renderNewVideo(tplId, fromSlug) {
     const b = $("#nIdeas");
     b.disabled = true; b.textContent = "✦ Thinking…";
     try {
-      const r = await api("POST", "/api/ideas", { genre: $("#nGenre").value, channel_id: chSel.value || null, hint: $("#nTopic").value.slice(0, 400) });
+      const r = await api("POST", "/api/ideas", { genre: genre().id, channel_id: chSel.value || null, hint: $("#nTopic").value.slice(0, 400) });
       $("#ideaList").innerHTML = r.ideas.map((x, i) => `<button data-idea="${i}">${esc(x.topic_hi)}<small>${esc(x.why)}</small></button>`).join("");
       $$("[data-idea]").forEach((x) => (x.onclick = () => { $("#nTopic").value = r.ideas[+x.dataset.idea].topic_hi; $("#ideaList").innerHTML = ""; }));
     } catch (e) { toast("⚠️ " + e.message); }
@@ -237,7 +262,7 @@ function renderNewVideo(tplId, fromSlug) {
     try {
       const r = await api("POST", "/api/projects", {
         topic, duration_min: script ? null : dur, script_text: script || null, language_style: $("#nStyle").value,
-        genre: $("#nGenre").value, research: $("#nResearch").checked, channel_id: chSel.value || null,
+        genre: genre().id, research: $("#nResearch").checked, channel_id: chSel.value || null,
         audience: $("#nAud").value, notes: $("#nNotes").value, voice: $("#nVoice").value,
         continue_from: st.tpl === "episode" && st.prev ? st.prev.slug : null,
       });
@@ -247,6 +272,7 @@ function renderNewVideo(tplId, fromSlug) {
   };
 
   $("#nVoice").innerHTML = voiceOptions(SYS.genres[0].voice, SYS.genres[0].id);
+  renderMix();
   genreChanged();
   applyChannel();
   pickTpl(st.tpl);
@@ -264,6 +290,7 @@ function voiceName(id) {
 }
 
 function voiceOptions(selected, genre) {
+  genre = String(genre || "").split("+")[0];   // mixed genre → its main one
   const all = SYS.voices || [];
   const opt = (v) => `<option value="${esc(v.id)}" ${v.id === selected ? "selected" : ""}>${esc(v.label)}</option>`;
   const top = (g, gender) => all.filter((v) => v.hindi && v.gender === gender)

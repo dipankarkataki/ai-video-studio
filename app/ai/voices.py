@@ -162,6 +162,7 @@ def is_valid(voice: str) -> bool:
 
 
 def best_for(genre: str, gender: Optional[str] = None, hindi_first: bool = True) -> Optional[str]:
+    genre = str(genre or "").split("+")[0]   # a mixed genre → its main genre
     vs = [v for v in data()["voices"] if not gender or v["gender"] == gender]
     vs.sort(key=lambda v: (-(v["hindi"] if hindi_first else 0), -int((v.get("fit") or {}).get(genre, 0))))
     return vs[0]["id"] if vs else None

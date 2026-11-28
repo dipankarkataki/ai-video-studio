@@ -95,7 +95,7 @@ function pipelineCard() {
 
 function detailsCard() {
   const d = data, s = d.settings;
-  const g = SYS.genres.find((x) => x.id === s.genre) || {};
+  const g = genreInfo(s.genre);
   const style = { conversational: "Conversational Hindi", hinglish: "Hinglish", shuddh: "Shuddh / formal Hindi" }[s.language_style] || s.language_style || "";
   return `<div class="card"><h3>Details</h3><dl class="kv">
     <dt>Channel</dt><dd><select id="detailChannel" class="small" ${busy() || d.stage === "done" ? "disabled" : ""} style="padding:5px 8px">
@@ -217,7 +217,7 @@ function tabPublish() {
     [!f.stale, f.stale ? "The video is older than your latest edits - re-make it" : "Video matches your latest edits"],
     [!!d.settings.channel_id, d.settings.channel_id ? "Channel set - its hashtags and call to action are included" : "No channel set - channel hashtags and call to action missing"],
     [true, `Mark "Altered or synthetic content" = Yes when uploading`],
-    ...(d.settings.genre === "kids" ? [[true, `Mark "Made for kids" when uploading`]] : []),
+    ...(genreIds(d.settings.genre).includes("kids") ? [[true, `Mark "Made for kids" when uploading`]] : []),
   ];
   return `<div class="pub-grid"><div>
     <div class="card"><div class="row"><h3 style="margin:0">Metadata</h3><span class="grow"></span>

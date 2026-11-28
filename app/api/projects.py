@@ -31,8 +31,8 @@ def create(body: NewProject):
     if body.channel_id and not ch:
         fixes.append(("The chosen channel no longer exists", "The video was created without a channel."))
         body.channel_id = None
-    if body.genre not in genres.GENRES:
-        new = (ch or {}).get("genre") if (ch or {}).get("genre") in genres.GENRES else genres.DEFAULT_GENRE
+    if not genres.is_valid(body.genre):
+        new = genres.normalize(body.genre) or (genres.normalize((ch or {}).get("genre")) or genres.DEFAULT_GENRE)
         fixes.append((f"Unknown genre '{body.genre}' → {genres.get(new)['label']}", ""))
         body.genre = new
     g = genres.get(body.genre)
@@ -204,8 +204,10 @@ def update_settings(slug: str, body: Settings):
     vals = body.model_dump(exclude_none=True)
     if "voice" in vals and not voices.is_valid(vals["voice"]):
         raise HTTPException(400, "Unknown voice")
-    if vals.get("genre") not in (None, *genres.GENRES):
-        raise HTTPException(400, "Unknown genre")
+    if "genre" in vals:
+        if not genres.is_valid(vals["genre"]):
+            raise HTTPException(400, "Unknown genre")
+        vals["genre"] = genres.normalize(vals["genre"])
     if "ambience_volume" in vals:
         vals["ambience_volume"] = max(0.0, min(0.8, vals["ambience_volume"]))
     if "music_volume" in vals:

@@ -137,7 +137,7 @@ def review(d: dict) -> List[dict]:
              "This computer's FFmpeg can't burn Hindi subtitles into the picture. Upload the .srt to YouTube "
              "with the video (YouTube shows it as captions).", key="srt")
     yt = final.get("youtube") or {}
-    if s.get("genre") == "kids" and stage in ("review", "done"):
+    if genres.has(s.get("genre"), "kids") and stage in ("review", "done"):
         _tip(tips, "info", "Mark the video as \"Made for kids\" when you upload it",
              "YouTube requires it for children's content (COPPA).", key="kids")
     if yt and len(yt.get("thumbnail_text_hi", "")) > 28:

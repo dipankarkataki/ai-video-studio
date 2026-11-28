@@ -108,8 +108,9 @@ TOOLS = [types.Tool(function_declarations=[
         "pronunciations_add": {"type": "object", "additionalProperties": {"type": "string"},
                                "description": "written → spoken Hindi, e.g. {\"AI\": \"ए आई\"}"},
         "pronunciations_remove": {"type": "array", "items": {"type": "string"}},
-        "genre": {"type": "string", "enum": list(genres.GENRES),
-                  "description": "Video genre (sets tone, pace, visuals, sounds). Best changed before the script."},
+        "genre": {"type": "string",
+                  "description": "Video genre (sets tone, pace, visuals, sounds). Best changed before the script. One of "
+                                 + ", ".join(genres.GENRES) + "; mix up to 3 with '+', main first (e.g. horror+mystery)."},
         "ambience_volume": {"type": "number", "description": "Background sounds level 0-0.8 (0 = off)"},
         "title_card": {"type": "boolean", "description": "Show the cinematic title (genre font) over the opening, "
                                                          "right after the intro"},
@@ -221,6 +222,7 @@ def _voice_catalogue(genre: str) -> List[str]:
     from app.ai import voices
     vs = voices.data()["voices"]
     out = []
+    genre = genres.main(genre)
     for g in [genre] + [x for x in genres.GENRES if x != genre]:
         n = 6 if g == genre else 2
         for gender in ("female", "male"):
@@ -270,6 +272,10 @@ def t_update_settings(slug: str, a: dict) -> str:
         if "ambience_volume" in a:
             s["ambience_volume"] = max(0.0, min(0.8, float(a["ambience_volume"])))
             changes.append(f"background sounds level → {s['ambience_volume']}")
+        if "genre" in a:
+            if not genres.is_valid(a["genre"]):
+                raise ValueError(f"Unknown genre {a['genre']}")
+            a["genre"] = genres.normalize(a["genre"])
         if "voice" in a:
             from app.ai import voices
             if not voices.is_valid(a["voice"]):

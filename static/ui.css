@@ -251,6 +251,9 @@ body.as-open[data-view="studio"].in-project #assistant { display: flex; }
 .templates { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin: 10px 0 20px; }
 @media (max-width: 1300px) { .templates { grid-template-columns: repeat(3, 1fr); } }
 .ep-box { border-color: var(--accent); }
+.mix { margin-top: 8px; }
+.mix summary { cursor: pointer; color: var(--accent); font-size: 13px; }
+.mix .chipset { flex-wrap: wrap; margin-top: 8px; }
 .ep-head { display: flex; gap: 14px; align-items: flex-start; }
 .ep-head img { width: 150px; aspect-ratio: 16/9; object-fit: cover; border-radius: 8px; }
 .tpl { text-align: left; padding: 14px 16px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); }

@@ -397,7 +397,7 @@ class Orchestrator:
                             "or shorten it. Finish with status awaiting_user and ask which they prefer."}
         ch = next((c for c in channels.list_all() if args.get("channel") and
                    args["channel"].lower() in (c["id"], c["name"].lower())), None)
-        g = args.get("genre") if args.get("genre") in genres.GENRES else (ch or {}).get("genre") or genres.DEFAULT_GENRE
+        g = genres.normalize(args.get("genre")) or (ch or {}).get("genre") or genres.DEFAULT_GENRE
         body = main.NewProject(topic=args["topic"], script_text=script_text,
                                duration_min=None if script_text else float(args.get("duration_min") or (ch or {}).get("duration_min") or 3),
                                genre=g, channel_id=ch["id"] if ch else None,

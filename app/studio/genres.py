@@ -4,7 +4,7 @@ The TTS model speaks every word it is given (it can't take instructions), so pac
 voice come from: how the script is written (sentence length, punctuation, pauses), the voice chosen,
 a small tempo change applied to the recording, and the pause between scenes.
 """
-from typing import Dict
+from typing import Dict, List, Optional
 
 GENRES: Dict[str, dict] = {
     "devotional": {
@@ -111,20 +111,63 @@ GENRES: Dict[str, dict] = {
 }
 
 DEFAULT_GENRE = "devotional"
+MAX_MIX = 3   # a main genre + up to two mixed in (more just muddies the tone)
+
+# A video can mix genres, stored as one id: "horror+mystery". The FIRST is the main genre - it sets pace,
+# narrator, research default and timings; the others are blended into the tone, visuals, camera and sounds.
+
+
+def parse(genre: str) -> List[str]:
+    """Known genre ids in a (possibly mixed) id, main first, no repeats."""
+    out: List[str] = []
+    for x in str(genre or "").split("+"):
+        x = x.strip()
+        if x in GENRES and x not in out:
+            out.append(x)
+    return out[:MAX_MIX]
+
+
+def normalize(genre: str) -> Optional[str]:
+    """The tidy mixed id, or None if it names no known genre."""
+    ids = parse(genre)
+    return "+".join(ids) if ids else None
+
+
+def is_valid(genre: str) -> bool:
+    return bool(parse(genre)) and all(x.strip() in GENRES for x in str(genre).split("+"))
+
+
+def main(genre: str) -> str:
+    ids = parse(genre)
+    return ids[0] if ids else DEFAULT_GENRE
+
+
+def has(genre: str, gid: str) -> bool:
+    return gid in parse(genre)
 
 
 def get(genre: str) -> dict:
-    g = dict(GENRES.get(genre or DEFAULT_GENRE, GENRES[DEFAULT_GENRE]))
-    g["id"] = genre if genre in GENRES else DEFAULT_GENRE
+    ids = parse(genre) or [DEFAULT_GENRE]
+    g = dict(GENRES[ids[0]])
+    g["id"] = "+".join(ids)
+    if len(ids) > 1:
+        others = [GENRES[x] for x in ids[1:]]
+        g["label"] = " + ".join([g["label"]] + [o["label"] for o in others])
+        names = " + ".join(GENRES[x]["label"].split(" ", 1)[-1] for x in ids)
+        for k in ("script", "visual", "camera", "sound"):
+            g[k] = (f"A blend of {names}. Main: {g[k]} " if k == "script" else f"{g[k]} ") + " ".join(
+                f"Also bring in {GENRES[x]['label'].split(' ', 1)[-1]}: {GENRES[x][k]}" for x in ids[1:])
+        g["mix"] = ids
     return g
 
 
 def default_voice(genre: str) -> str:
+    m = main(genre)
     try:
         from app.ai import voices
-        return voices.best_for(genre) or GENRES[genre]["voice"]
+        return voices.best_for(m) or GENRES[m]["voice"]
     except Exception:  # noqa: BLE001
-        return GENRES.get(genre, GENRES[DEFAULT_GENRE])["voice"]
+        return GENRES[m]["voice"]
 
 
 def public() -> list:

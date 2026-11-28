@@ -41,29 +41,57 @@ async function renderSpendPage(month) {
   $("#spendMonth").onchange = (e) => renderSpendPage(e.target.value);
 }
 
+// ---- shared: selection, Select all and bulk Restore / Delete forever for a trash list
+function trashList(el, { items, row, empty, restore, purge, after, what }) {
+  const sel = new Set();
+  const draw = () => {
+    const all = items.length && items.every((i) => sel.has(i.id));
+    el.innerHTML = items.length ? `
+      <div class="toolbar" style="margin:6px 0 10px">
+        <label class="check" style="margin:0"><input type="checkbox" class="t-all" ${all ? "checked" : ""}> Select all (${items.length})</label>
+        <span class="grow"></span>
+        ${sel.size ? `<span class="meta">${sel.size} selected</span>
+          <button class="small primary t-restore">↩ Restore</button>
+          <button class="small danger t-purge">Delete forever</button>` : ""}</div>
+      <div class="card flush">${items.map((i) => `<div class="srow"><input type="checkbox" class="fcheck t-one" data-id="${esc(i.id)}" ${sel.has(i.id) ? "checked" : ""}>
+        ${row(i)}<button class="small primary t-r1" data-id="${esc(i.id)}">↩ Restore</button>
+        <button class="small danger t-p1" data-id="${esc(i.id)}">Delete forever</button></div>`).join("")}</div>`
+      : `<div class="empty">${empty}</div>`;
+    $(".t-all", el)?.addEventListener("change", (e) => { items.forEach((i) => (e.target.checked ? sel.add(i.id) : sel.delete(i.id))); draw(); });
+    $$(".t-one", el).forEach((c) => (c.onchange = () => { c.checked ? sel.add(c.dataset.id) : sel.delete(c.dataset.id); draw(); }));
+    const run = async (ids, fn, verb) => {
+      let ok = 0;
+      const errors = [];
+      for (const id of ids) {
+        try { await fn(id); ok++; } catch (e) { errors.push(e.message); }
+      }
+      toast(`${ok} ${what}${ok === 1 ? "" : "s"} ${verb}${errors.length ? ` · ${errors.length} failed: ${errors[0]}` : ""}`);
+      after();
+    };
+    const purgeIds = (ids) => confirm(`Delete ${ids.length} ${what}${ids.length === 1 ? "" : "s"} forever?\n\nThis can't be undone.`)
+      && run(ids, purge, "deleted forever");
+    $(".t-restore", el)?.addEventListener("click", () => run([...sel], restore, "restored"));
+    $(".t-purge", el)?.addEventListener("click", () => purgeIds([...sel]));
+    $$(".t-r1", el).forEach((x) => (x.onclick = () => run([x.dataset.id], restore, "restored")));
+    $$(".t-p1", el).forEach((x) => (x.onclick = () => purgeIds([x.dataset.id])));
+  };
+  draw();
+}
+
 async function renderTrashPage() {
   const el = $("#trashPage");
   if (!el) return;
   el.innerHTML = `<div class="meta">Loading…</div>`;
   const t = await api("GET", "/api/trash");
-  el.innerHTML = `
-    <div class="meta">Deleted videos stay here for ${t.days} days, then they are removed for good. A long video comes back with all its parts.</div>
-    ${t.items.length ? t.items.map((i) => `<div class="card row">
-        <div class="grow"><b class="hi">${i.kind === "series" ? "🧩 " : ""}${esc(i.title || i.slug)}</b>
-          <div class="meta">deleted ${fmtDate(i.deleted_at)} · ${i.size_mb} MB · removed for good on ${fmtDate(i.purge_at)}</div></div>
-        <button class="small primary" data-restore="${esc(i.id)}">↩ Restore</button>
-        <button class="small danger" data-purge="${esc(i.id)}">Delete forever</button></div>`).join("")
-      : `<div class="card empty">The trash is empty.</div>`}`;
-  $$("[data-restore]").forEach((b) => (b.onclick = async () => {
-    try {
-      const r = await api("POST", `/api/trash/${encodeURIComponent(b.dataset.restore)}/restore`);
-      toast("Restored"); await loadOverview(); openProject(r.slug);
-    } catch (e) { toast("⚠️ " + e.message); }
-  }));
-  $$("[data-purge]").forEach((b) => (b.onclick = async () => {
-    if (!confirm("Delete this video forever? This can't be undone.")) return;
-    try { await api("DELETE", `/api/trash/${encodeURIComponent(b.dataset.purge)}`); renderTrashPage(); } catch (e) { toast("⚠️ " + e.message); }
-  }));
+  el.innerHTML = `<div class="meta">Deleted videos stay here for ${t.days} days, then they are removed for good. A long video comes back with all its parts.</div><div id="trashVideos"></div>`;
+  trashList($("#trashVideos"), {
+    items: t.items, what: "video", empty: "No deleted videos.",
+    row: (i) => `<div class="grow"><b class="hi">${i.kind === "series" ? "🧩 " : ""}${esc(i.title || i.slug)}</b>
+      <span class="meta">deleted ${fmtDate(i.deleted_at)} · ${i.size_mb} MB · removed for good on ${fmtDate(i.purge_at)}</span></div>`,
+    restore: (id) => api("POST", `/api/trash/${encodeURIComponent(id)}/restore`),
+    purge: (id) => api("DELETE", `/api/trash/${encodeURIComponent(id)}`),
+    after: () => { loadOverview(); renderTrashPage(); },
+  });
 }
 
 async function renderHealthPage() {

@@ -364,18 +364,12 @@ async function renderFileTrash() {
   if (!el) return;
   const t = await api("GET", "/api/library/trash");
   const day = (x) => new Date(x * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" });
-  el.innerHTML = t.items.length ? `<div class="card flush"><table class="grid">${t.items.map((x) => `<tr>
-      <td><b>${esc(x.name)}</b><div class="meta">from ${x.origin.type === "chat" ? "a BHIM chat" : "project " + esc(x.origin.id)} · ${esc(x.origin.path)}</div></td>
-      <td class="meta">${fmtMB(x.size || 0)}</td><td class="meta">deleted ${day(x.at)} · removed for good ${day(x.purge_at)}</td>
-      <td style="text-align:right;white-space:nowrap"><button class="small primary" data-frestore="${esc(x.id)}">↩ Restore</button>
-        <button class="small danger" data-fpurge="${esc(x.id)}">Delete forever</button></td></tr>`).join("")}</table></div>`
-    : `<div class="empty">No deleted files.</div>`;
-  $$("[data-frestore]").forEach((b) => (b.onclick = async () => {
-    try { const r = await api("POST", `/api/library/trash/${b.dataset.frestore}/restore`); toast(`Restored to ${r.path}`); renderFileTrash(); }
-    catch (e) { toast("⚠️ " + e.message); }
-  }));
-  $$("[data-fpurge]").forEach((b) => (b.onclick = async () => {
-    if (!confirm("Delete this file forever? This can't be undone.")) return;
-    try { await api("DELETE", `/api/library/trash/${b.dataset.fpurge}`); renderFileTrash(); } catch (e) { toast("⚠️ " + e.message); }
-  }));
+  trashList(el, {
+    items: t.items, what: "file", empty: "No deleted files.",
+    row: (x) => `<div class="grow"><b>${esc(x.name)}</b><span class="meta">from ${x.origin.type === "chat" ? "a BHIM chat" : "project " + esc(x.origin.id)} · ${esc(x.origin.path)}
+      · ${fmtMB(x.size || 0)} · deleted ${day(x.at)} · removed for good ${day(x.purge_at)}</span></div>`,
+    restore: (id) => api("POST", `/api/library/trash/${id}/restore`),
+    purge: (id) => api("DELETE", `/api/library/trash/${id}`),
+    after: renderFileTrash,
+  });
 }

@@ -63,6 +63,15 @@ app = FastAPI(title="AI Video Studio", lifespan=lifespan)
 app.middleware("http")(local_only)
 app.middleware("http")(logs.request_errors)
 
+
+@app.middleware("http")
+async def fresh_ui(request, call_next):
+    """The page's own files are always re-checked, so an updated studio never shows an old screen."""
+    resp = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
 for r in (system, health, workspace, projects, approvals, editing, assistant, sounds, channels_api, branding_api, files, spend,
           bhim):
     app.include_router(r.router)

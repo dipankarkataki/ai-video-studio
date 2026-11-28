@@ -403,3 +403,4 @@ table.grid tr.click:hover td { background: var(--hover); }
 #dash { max-width: 1000px; }
 .fcheck { width: 16px; height: 16px; accent-color: var(--accent); margin: 0; }
 #updateBanner { position: fixed; top: 0; left: var(--nav); right: 0; z-index: 100; padding: 10px 32px; background: var(--warn); color: #1b1206; font-size: 14px; }
+.srow input.fcheck, .srow input[type="checkbox"] { width: 16px; flex: none; }

@@ -69,14 +69,16 @@ function growKpis(g) {
   const avg = recent.length ? recent.reduce((a, v) => a + v.avg_pct, 0) / recent.length : null;
   const tile = (n, l, extra = "") => `<div class="kpi"><div class="n">${n}</div><div class="l">${l}</div>${extra}</div>`;
   return `<div class="card"><div class="row"><b>📺 ${esc(ch.title || "")}</b>
-      <select id="growStudioCh" class="small" title="Which studio channel profile this is - its lessons go there">
+      <select id="growStudioCh" class="small inline" title="Which studio channel profile this is - its lessons go there">
         <option value="">Lessons: whole studio</option>${g.channels.map((c) => `<option value="${esc(c.id)}" ${c.id === g.studio_channel ? "selected" : ""}>Profile: ${esc(c.name)}</option>`).join("")}</select>
       <span class="grow"></span><button class="small" id="growSync" ${g.job.state === "running" ? "disabled" : ""}>↻ Sync now</button></div>
     <div class="yt-accounts">${(g.youtube.accounts || []).map((a) => `<span class="yt-acc"><img src="${esc(a.thumb || "")}" alt="">${esc(a.title)}
         ${a.primary ? `<span class="pill">analytics</span>` : `<button class="small ghost" data-ytprimary="${esc(a.id)}" title="Read this channel's analytics">use for analytics</button>`}
         ${a.can_upload ? `<span class="pill ok">can upload</span>` : `<a href="/api/youtube/connect"><button class="small">Reconnect to upload</button></a>`}
         <button class="small ghost" data-ytdisc="${esc(a.id)}" title="Disconnect">✕</button></span>`).join("")}
-      <a href="/api/youtube/connect"><button class="small">＋ Connect another channel</button></a></div>
+      <a href="/api/youtube/connect"><button class="small">＋ Connect another channel</button></a>
+      <span class="meta">A channel on another Google account? Add that account as a
+        <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener">test user</a> first, then pick it in Google's window.</span></div>
     <div class="kpis">${tile(fmtN(ch.subscribers), "subscribers")}${tile(fmtN(sum("views")), "views · 28 days", spark(days.map((d) => +d.views)))}
       ${tile(fmtN(sum("estimatedMinutesWatched") / 60), "watch hours · 28 days")}${tile(`+${fmtN(sum("subscribersGained"))}`, "new subscribers · 28 days")}
       ${tile(pct(avg), "watched on average · last 10")}</div></div>`;

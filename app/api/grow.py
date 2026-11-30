@@ -87,7 +87,13 @@ def connect(request: Request):
 @router.get("/api/youtube/callback")
 def callback(code: str = "", state: str = "", error: str = ""):
     if error or not code:
-        return HTMLResponse(f"<p>YouTube wasn't connected ({error or 'no code'}). <a href='/#grow'>Back to the studio</a></p>")
+        why = ("Google blocked this Google account: while your sign-in app is in <b>Testing</b> mode, only the accounts "
+               "listed as <b>test users</b> can connect. Add this account in Google Cloud → Google Auth Platform → "
+               "<a href='https://console.cloud.google.com/auth/audience' target='_blank'>Audience → Test users</a> "
+               "(or click <b>Publish app</b> there), then connect again."
+               if error == "access_denied" else f"Google said: {error or 'no sign-in code'}.")
+        return HTMLResponse(f"<div style='font:16px system-ui;max-width:640px;margin:60px auto;line-height:1.6'>"
+                            f"<h2>YouTube wasn't connected</h2><p>{why}</p><p><a href='/#grow'>← Back to the studio</a></p></div>")
     try:
         youtube.finish(code, state)
     except Exception as e:  # noqa: BLE001

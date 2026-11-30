@@ -410,8 +410,8 @@ def sync(progress=None) -> dict:
                                                         max_results=10), []),
         "devices": _safe("devices", lambda: _report("views", "deviceType", start=start90, sort="-views"), []),
     }
-    say("Reading what viewers say in the comments…")
-    data["comments"] = _safe("comments", lambda: _comments(vids), [])
+    # (comments: YouTube only lets an app read them with the "manage your channel" permission, which the studio
+    # deliberately doesn't ask for - so they're not pulled)
     if competitors():
         say("Checking what's working for the channels you watch…")
         data["market"] = _safe("market", _market, old.get("market", []))

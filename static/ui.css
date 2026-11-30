@@ -475,3 +475,5 @@ body.dock-open:not(.in-project):not([data-view="dashboard"]) .view { margin-righ
 .yt-acc { display: inline-flex; gap: 6px; align-items: center; padding: 4px 8px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
 .yt-acc img { width: 22px; height: 22px; border-radius: 50%; }
 .card.upload .up-privacy { gap: 14px; margin: 10px 0; flex-wrap: wrap; }
+
+select.inline { width: auto; flex: 0 0 auto; }

@@ -3,6 +3,7 @@ import time
 from typing import Optional
 
 from fastapi import HTTPException
+from pydantic import BaseModel
 
 from app.studio import branding
 from app.studio import channels
@@ -83,7 +84,7 @@ def create(body: NewProject):
             raise HTTPException(400, "That video has no script yet - continue from a video that has one")
         episode = episodes.start(prev)
         body.notes = (body.notes.strip() + "\n\n" + episode["notes"]).strip()
-    if body.duration_min > config.MAX_VIDEO_MIN:  # long video: made in parts, one after another, then joined
+    if body.duration_min > config.VIDEO_TARGET_MIN:  # over 15 min: made in parts of ≤ 15 min
         base = {"topic": body.topic.strip(), "settings": {
             "language_style": body.language_style, "audience": body.audience, "notes": body.notes, "voice": body.voice,
             "pronunciations": {}, "burn_subtitles": True, "music_volume": 0.18, "title_card": True,
@@ -93,7 +94,7 @@ def create(body: NewProject):
             "still_seconds": body.still_seconds or config.STILL_SECONDS}}
         if episode:
             base["episode"] = episode["record"]
-        main_slug = series.create(base, body.duration_min, own or None, do_research)
+        main_slug = series.create(base, body.duration_min, own or None, do_research, body.parts_mode)
         _record_fixes(main_slug, fixes)
         return {"slug": main_slug, "series": True}
     slug = storage.unique_slug(body.topic)
@@ -249,7 +250,7 @@ def update_settings(slug: str, body: Settings):
         vals["channel_id"] = ch["id"] if ch else None   # "" = no channel
         cur = _load(slug)["settings"]
         for k in ("intro", "outro"):  # the channel's intro/ending replace the previous choice
-            if f"{k}_mode" in vals or _load(slug).get("part_of"):   # a part's stay off: added once to the whole video
+            if f"{k}_mode" in vals or _joined_part(slug):   # a joined part's stay off: added once to the whole video
                 continue
             if ch and ch.get(k):
                 vals[f"{k}_mode"] = "channel"
@@ -298,9 +299,26 @@ def _channel_to_long_video(slug: str, channel_id: Optional[str]) -> None:
                 elif x["settings"].get(f"{k}_mode") == "channel":
                     x["settings"][f"{k}_mode"] = "default"
         storage.update(main, fm)
+    own_videos = series.is_episodes(m.get("series"))        # episodes: every part has the channel's intro/ending
     for p in (m.get("series") or {}).get("parts", []):
         if p.get("slug") and p["slug"] != slug and storage.project_dir(p["slug"]).exists():
-            storage.update(p["slug"], lambda x: x["settings"].__setitem__("channel_id", channel_id))
+            def fp(x):
+                x["settings"]["channel_id"] = channel_id
+                if own_videos:
+                    for k in ("intro", "outro"):
+                        if ch and ch.get(k):
+                            x["settings"][f"{k}_mode"] = "channel"
+                        elif x["settings"].get(f"{k}_mode") == "channel":
+                            x["settings"][f"{k}_mode"] = "default"
+            storage.update(p["slug"], fp)
+
+
+def _joined_part(slug: str) -> bool:
+    """A part of a long video that is joined into one video (its intro/ending are added once, to the whole)."""
+    d = _load(slug)
+    if not d.get("part_of") or not storage.project_dir(d["part_of"]["id"]).exists():
+        return False
+    return not series.is_episodes(storage.load(d["part_of"]["id"]).get("series"))
 
 
 @router.post("/api/projects/{slug}/stop")
@@ -318,6 +336,23 @@ def resume(slug: str):
     d = _load(slug)
     _require_idle(d)
     return {"resumed": pipeline.resume(slug)}
+
+
+class PublishAs(BaseModel):
+    mode: str
+
+
+@router.post("/api/projects/{slug}/publish-as")
+def publish_as(slug: str, body: PublishAs):
+    """A long video: each part as its own episode, or all parts joined into one video."""
+    d = _load(slug)
+    if d.get("kind") != "series":
+        raise HTTPException(409, "Only a video made in parts can change this")
+    try:
+        series.set_publish_as(slug, body.mode)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    return {"ok": True}
 
 
 @router.post("/api/projects/{slug}/reopen")

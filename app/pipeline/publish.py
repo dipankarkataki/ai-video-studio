@@ -31,8 +31,11 @@ def finalize(slug: str) -> None:
     d = storage.load(slug)
     if (d.get("approvals") or {}).get("final", {}).get("status") != "approved":
         raise RuntimeError("The final video has not been approved")
-    if d.get("part_of"):
-        return _finalize_part(slug, d)
+    part_of = d.get("part_of")
+    if part_of:
+        m = storage.load(part_of["id"]) if storage.project_dir(part_of["id"]).exists() else {}
+        if not series.is_episodes(m.get("series")):
+            return _finalize_part(slug, d)   # joined later into one video; an episode gets its own full kit below
     pdir = _p(slug)
     pub = pdir / "publish"
     final = pdir / d["final"]["video"].split("?")[0]
@@ -81,6 +84,8 @@ def finalize(slug: str) -> None:
         x.setdefault("log", []).append({"at": time.time(), "event": "Video complete. Working files kept - "
                                         "re-open it to edit; they are deleted only when the project is deleted."})
     storage.update(slug, fn)
+    if part_of:
+        series.on_part_done(slug)        # an episode of a long story: the series moves on
 
 
 YT_TITLE_MAX = 100

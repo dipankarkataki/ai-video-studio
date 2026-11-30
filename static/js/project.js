@@ -179,7 +179,7 @@ function renderSeriesBar() {
   el.innerHTML = `<div class="series-bar"><span class="lbl">🧩 Long video</span>
       <a class="part ${s.main.slug === here ? "on" : ""}" href="#p/${s.main.slug}">${merged ? "✓ Complete video" : "Whole video"}</a>
       <span class="arrow">›</span>${s.parts.map(chip).join(`<span class="arrow">›</span>`)}
-      ${merged ? "" : `<span class="arrow">›</span><span class="part ${s.action?.label?.startsWith("Merge") ? "" : "todo"}">🔗 Merge</span>`}
+      ${merged || (card(s.main.slug)?.publish_as || data.series?.publish_as) === "episodes" ? "" : `<span class="arrow">›</span><span class="part ${s.action?.label?.startsWith("Merge") ? "" : "todo"}">🔗 Merge</span>`}
       <span class="grow"></span>
       ${s.action ? `<button class="primary small" data-action='${esc(JSON.stringify(s.action))}' ${busy() && s.main.slug === here ? "disabled" : ""}>${
         s.action.label.startsWith("Merge") ? "🔗 " : "▶ "}${esc(s.action.label)}</button>` : ""}</div>

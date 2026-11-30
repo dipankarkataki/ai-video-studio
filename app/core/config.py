@@ -17,7 +17,10 @@ def _env(name: str, default: str) -> str:
 GEMINI_API_KEY = _env("GEMINI_API_KEY", "")
 # optional, free (freesound.org → your profile → API credentials): unlocks Freesound's large CC0 sound-effect
 # library. It is only ever sent to freesound.org.
-MAX_VIDEO_MIN = 30   # longest single video (minutes)
+# Length rules: a video aims at ≤ 15 minutes (attention); nothing is ever longer than 20. Longer stories are split
+# at natural breaks into parts of ≤ 15 minutes (published as separate episodes, or joined into one long video).
+VIDEO_TARGET_MIN = float(_env("VIDEO_TARGET_MIN", "15"))
+MAX_VIDEO_MIN = float(_env("MAX_VIDEO_MIN", "20"))
 FREESOUND_API_KEY = _env("FREESOUND_API_KEY", "")
 os.environ.pop("FREESOUND_API_KEY", None)
 

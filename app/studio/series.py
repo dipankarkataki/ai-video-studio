@@ -21,9 +21,10 @@ from app.studio import genres
 from app.ai import llm
 from app.media import ffmpeg as media
 from app.studio import episodes, storage
-from app.core.config import MAX_VIDEO_MIN, STILLS_MODE
+from app.core.config import MAX_VIDEO_MIN, STILLS_MODE, VIDEO_TARGET_MIN
 
-PART_TARGET_MIN = MAX_VIDEO_MIN - 2      # leave room for pauses and effects
+PART_TARGET_MIN = VIDEO_TARGET_MIN       # every part ≤ 15 min (split at natural breaks), never over MAX_VIDEO_MIN
+PUBLISH_MODES = ("episodes", "one")      # each part its own video (default) | joined into one long video
 MAX_TOTAL_MIN = 120                      # longest complete video made from parts
 
 
@@ -57,12 +58,17 @@ OUTLINE_SCHEMA = {"type": "object", "properties": {"parts": {"type": "array", "i
     "required": ["title_en", "covers"]}}}, "required": ["parts"]}
 
 
-def outline(topic: str, minutes: float, n: int, genre: str, notes: str, channel_brief: str) -> List[dict]:
+def outline(topic: str, minutes: float, n: int, genre: str, notes: str, channel_brief: str,
+            episodes: bool = False) -> List[dict]:
     g = genres.get(genre)
     res = llm._json(
-        "You plan a long Hindi YouTube video that is produced in consecutive parts and joined into ONE continuous "
-        "video. Divide the story/topic into parts of similar length with a strong arc: the hook and set-up in part 1, "
-        "rising development, the climax near the end, the conclusion in the last part.",
+        ("You plan a Hindi YouTube story released as a SERIES OF EPISODES, each its own video of similar length. "
+         "Every episode needs its own mini-arc and a satisfying moment, opens with a hook, and ends on a cliffhanger "
+         "that makes people click the next one; the whole series still has one strong arc to a climax in the last "
+         "episode. Split at natural turning points." if episodes else
+         "You plan a long Hindi YouTube video that is produced in consecutive parts and joined into ONE continuous "
+         "video. Divide the story/topic into parts of similar length with a strong arc: the hook and set-up in part 1, "
+         "rising development, the climax near the end, the conclusion in the last part."),
         (channel_brief + "\n\n" if channel_brief else "") + f"Genre: {g['label']} ({g['script'][:200]})\n"
         f"Topic: {topic}\nTotal length: {minutes} minutes in exactly {n} parts of about {minutes / n:.1f} minutes.\n"
         + (f"Creator's notes: {notes}\n" if notes else ""), OUTLINE_SCHEMA, effort="medium", max_tokens=8000)
@@ -74,12 +80,18 @@ def outline(topic: str, minutes: float, n: int, genre: str, notes: str, channel_
 
 # ================================================================ creating
 
-def create(base: dict, minutes: float, own_text: Optional[str], do_research: bool) -> str:
+def is_episodes(s: Optional[dict]) -> bool:
+    """Each part is published as its own self-contained video (own intro, ending, title, recap and teaser)."""
+    return (s or {}).get("publish_as", "one") == "episodes"
+
+
+def create(base: dict, minutes: float, own_text: Optional[str], do_research: bool, publish_as: str = "episodes") -> str:
     """Create the main project and start part 1. `base` = the normal project settings and topic."""
     n = parts_needed(minutes)
     topic = base["topic"]
     slug = storage.unique_slug(topic)
     series = {"n": n, "mode": "script" if own_text else "topic", "research": do_research,
+              "publish_as": publish_as if publish_as in PUBLISH_MODES else "episodes",
               "parts": [{"k": k, "slug": None, "status": "waiting"} for k in range(1, n + 1)]}
     if own_text:
         series["texts"] = split_text(own_text, n)
@@ -94,16 +106,30 @@ def create(base: dict, minutes: float, own_text: Optional[str], do_research: boo
     else:
         from app.pipeline import _channel_brief
         series["outline"] = outline(topic, minutes, n, base["settings"].get("genre", ""),
-                                    base["settings"].get("notes", ""), _channel_brief({"settings": base["settings"]}))
+                                    base["settings"].get("notes", ""), _channel_brief({"settings": base["settings"]}),
+                                    episodes=is_episodes(series))
         storage.update(slug, lambda x: x["series"].__setitem__("outline", series["outline"]))
-    storage.log(slug, f"Long video ({minutes:.0f} min) - made in {n} parts, one after another, then joined into one "
-                      "video" + (" (your script split at paragraph breaks, words unchanged)" if own_text else ""))
+    storage.log(slug, f"Long video ({minutes:.0f} min) - made in {n} parts of ≤ {PART_TARGET_MIN:.0f} min, "
+                      + ("each published as its own episode" if is_episodes(series) else "then joined into one video")
+                      + (" (your script split at paragraph breaks, words unchanged)" if own_text else ""))
     start_part(slug, 1)
     return slug
 
 
 def _part_notes(s: dict, k: int, prev_tail: str) -> str:
     n = s["n"]
+    if is_episodes(s):
+        out = [f"THIS IS EPISODE {k} OF {n}, published as its OWN video on YouTube - many viewers start here."]
+        if s.get("outline"):
+            out.append("The series: " + " | ".join(f"{i + 1}. {p['title_en']}: {p['covers']}" for i, p in enumerate(s["outline"])))
+            out.append(f"THIS EPISODE covers: {s['outline'][k - 1]['covers']}")
+        out.append("Open with the series' hook and introduction." if k == 1 else
+                   f"Open with a gripping 10-20 second recap of the story so far ('पिछले भाग में…'), as a hook for "
+                   f"new viewers, then continue from where episode {k - 1} ended: «{prev_tail}».")
+        out.append("End with the series' satisfying conclusion, then a light like/subscribe line." if k == n else
+                   "End on a strong cliffhanger, then one line teasing the next episode ('अगले भाग में…'), then a "
+                   "light like/subscribe line.")
+        return "\n".join(out)
     out = [f"THIS IS PART {k} OF {n} of ONE continuous video (the parts are joined; viewers watch one film)."]
     if s.get("outline"):
         out.append("Whole video: " + " | ".join(f"{i + 1}. {p['title_en']}: {p['covers']}" for i, p in enumerate(s["outline"])))
@@ -124,10 +150,16 @@ def start_part(series_slug: str, k: int) -> Optional[str]:
         return None
     prev = storage.load(s["parts"][k - 2]["slug"]) if k > 1 and s["parts"][k - 2]["slug"] else None
     settings = dict((prev or m)["settings"])  # the previous part's current voice, pronunciations, levels…
-    for key in ("intro_mode", "outro_mode"):
-        settings[key] = "none"               # added once to the complete video
-    settings["title_card"] = bool(m["settings"].get("title_card", True)) and k == 1
-    settings["title_card_text"] = m["settings"].get("title_card_text", "")
+    if is_episodes(s):                          # its own video: the channel's intro/ending and its own title card
+        for key in ("intro_mode", "outro_mode"):
+            settings[key] = m["settings"].get(key, "default")
+        settings["title_card"] = bool(m["settings"].get("title_card", True))
+        settings["title_card_text"] = ""     # the episode's own title (… भाग k)
+    else:
+        for key in ("intro_mode", "outro_mode"):
+            settings[key] = "none"           # added once to the complete video
+        settings["title_card"] = bool(m["settings"].get("title_card", True)) and k == 1
+        settings["title_card_text"] = m["settings"].get("title_card_text", "")
     tail = ""
     if prev and prev.get("script"):
         tail = " ".join(sc["narration_hi"] for sc in prev["script"]["scenes"][-2:])[-300:]
@@ -283,7 +315,42 @@ def can_start(m: dict, k: int) -> Optional[str]:
     return None
 
 
+def set_publish_as(series_slug: str, mode: str) -> None:
+    """Switch between separate episodes and one long video, while no part is approved yet."""
+    if mode not in PUBLISH_MODES:
+        raise ValueError("Unknown mode")
+    m = storage.load(series_slug)
+    if any(p["status"] in ("done", "joined") for p in m["series"]["parts"]):
+        raise ValueError("A part is already approved - re-open it first, or keep the current way of publishing")
+
+    def fm(x):
+        x["series"]["publish_as"] = mode
+    storage.update(series_slug, fm)
+    m = storage.load(series_slug)
+    for p in m["series"]["parts"]:
+        if not p.get("slug") or not storage.project_dir(p["slug"]).exists():
+            continue
+
+        def fp(x, k=p["k"]):
+            st = x["settings"]
+            if mode == "episodes":
+                st["intro_mode"] = m["settings"].get("intro_mode", "default")
+                st["outro_mode"] = m["settings"].get("outro_mode", "default")
+                st["title_card"], st["title_card_text"] = bool(m["settings"].get("title_card", True)), ""
+            else:
+                st["intro_mode"] = st["outro_mode"] = "none"
+                st["title_card"] = bool(m["settings"].get("title_card", True)) and k == 1
+            if x.get("final"):
+                x["final"]["stale"] = True
+        storage.update(p["slug"], fp)
+    storage.log(series_slug, "Publishing: " + ("each part as its own episode (own intro, ending, title, recap and "
+                                                "teaser - rewrite a part's script to add its recap/teaser)" if mode == "episodes"
+                                                else "parts joined into one long video"))
+
+
 def can_merge(m: dict) -> Optional[str]:
+    if is_episodes(m.get("series")):
+        return "These parts are published as separate episodes - each one is uploaded on its own (Publish page)."
     left = [str(p["k"]) for p in m["series"]["parts"] if p["status"] not in ("done", "joined")]
     if left:
         return "Not all parts are approved yet (waiting for part " + ", ".join(left) + ")."

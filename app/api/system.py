@@ -39,7 +39,7 @@ def system():
         "still_seconds": config.STILL_SECONDS,
         "genres": genres.public(),
         "dialogue": dialogue.public(),
-        "max_video_min": config.MAX_VIDEO_MIN, "max_total_min": series.MAX_TOTAL_MIN,
+        "max_video_min": config.MAX_VIDEO_MIN, "video_target_min": config.VIDEO_TARGET_MIN, "max_total_min": series.MAX_TOTAL_MIN,
         "freesound": bool(config.FREESOUND_API_KEY),
     }
 

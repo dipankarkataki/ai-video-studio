@@ -10,7 +10,7 @@ const TEMPLATES = [
   { id: "explainer", title: "Explainer", sub: "5–10 min · facts checked", minutes: 8, genre: "educational", research: true },
   { id: "script", title: "From my script", sub: "Your words, used as written", own: true },
 ];
-const LENGTHS = [1, 3, 10, 45];
+const LENGTHS = [1, 3, 8, 15];
 
 function renderNewVideo(tplId, fromSlug) {
   current = null;
@@ -49,6 +49,10 @@ function renderNewVideo(tplId, fromSlug) {
           <textarea id="nScript" class="hi" rows="9" placeholder="Paste your full Hindi script. Dialogue in quotes (or after 'X ने कहा') goes to that character's voice."></textarea>
           <div class="meta">Your words are used as written; the AI adds scenes, character voices, sound effects and visuals.</div></div>
         <div class="row" style="margin-top:14px"><div class="grow"><label>Channel</label><select id="nChannel"></select></div></div>
+        <div id="partsMode" class="parts-mode" hidden>
+          <label>Longer than 15 minutes - how to publish the parts?</label>
+          <label class="check"><input type="radio" name="partsMode" value="episodes" checked> <span><b>Separate episodes</b> <span class="meta">(recommended) - each part is its own video of ≤ 15 min with the channel's intro and ending, a recap and a cliffhanger</span></span></label>
+          <label class="check"><input type="radio" name="partsMode" value="one"> <span><b>One long video</b> <span class="meta">- the parts are joined at the end</span></span></label></div>
         <div id="channelInfo" class="meta" style="margin-top:6px"></div>
       </div>
 
@@ -62,7 +66,7 @@ function renderNewVideo(tplId, fromSlug) {
             <option value="conversational">Conversational Hindi</option><option value="hinglish">Hinglish</option><option value="shuddh">Shuddh / formal Hindi</option></select></div>
           <div class="frow"><label for="nVoice">Narrator</label><div class="row" style="flex-wrap:nowrap"><select id="nVoice" class="grow"></select>
             <button class="small" id="previewVoice">▶ Hear</button></div></div>
-          <div class="frow"><label>Length</label><div class="row"><div class="chipset" id="lenChips">${LENGTHS.map((m) => `<button data-len="${m}">${m === 45 ? "~45" : m} min</button>`).join("")}
+          <div class="frow"><label>Length</label><div class="row"><div class="chipset" id="lenChips">${LENGTHS.map((m) => `<button data-len="${m}">${m} min</button>`).join("")}
             <input id="nDur" type="number" min="0.5" max="120" step="0.5" placeholder="custom" title="minutes"></div><span class="meta" id="nWords"></span></div></div>
           <div class="frow"><label>Research</label><label class="check" style="margin:0"><input type="checkbox" id="nResearch"> Check facts on the web first
             <span class="meta">- on for factual genres, off for stories and your own script</span></label></div>
@@ -111,9 +115,13 @@ function renderNewVideo(tplId, fromSlug) {
   const minutes = () => (st.own ? st.own.split(/\s+/).length / genre().wpm : parseFloat($("#nDur").value) || st.minutes);
   const update = () => {
     const g = genre(), m = minutes();
-    const parts = m > SYS.max_video_min ? Math.ceil(m / (SYS.max_video_min - 2)) : 1;
+    const cap = SYS.video_target_min || 15;
+    const parts = m > cap ? Math.max(2, Math.ceil(m / cap)) : 1;
+    const pm = $("#partsMode");
+    if (pm) pm.hidden = parts < 2;
     const research = $("#nResearch").checked;
     if ($("#nStill")) $("#nStill").onchange = update;
+  $$("[name=partsMode]").forEach((r) => (r.onchange = update));
   $$("#lenChips [data-len]").forEach((b) => b.classList.toggle("on", !st.own && +b.dataset.len === st.minutes && !$("#nDur").value));
     $("#nWords").textContent = st.own ? `measured from your script: ≈ ${m.toFixed(1)} min` : `≈ ${Math.round(m * g.wpm)} Hindi words`;
     const per = SYS.stills_mode ? +($("#nStill")?.value || SYS.still_seconds || 14) : 8;
@@ -129,7 +137,8 @@ function renderNewVideo(tplId, fromSlug) {
       `Assemble with intro &amp; ending → <span class="approve">final approval</span>`,
       "Upload kit: title, tags, thumbnails, .srt",
     ].filter(Boolean).map((x) => `<li>${x}</li>`).join("")
-      + (parts > 1 ? `<div class="meta">Over ${SYS.max_video_min} min: made in <b>${parts} parts</b>, one after another, then merged into one video.</div>` : "");
+      + (parts > 1 ? `<div class="meta">Over ${cap} min: split at natural breaks into <b>${parts} parts</b> of ≤ ${cap} min, ${
+        ($("[name=partsMode]:checked")?.value || "episodes") === "episodes" ? "each published as its own episode" : "then joined into one video"}.</div>` : "");
     const cost = shots * IMAGE_USD + m * 0.02 + (research ? 0.15 : 0) + 0.25 * parts;
     $("#estCost").textContent = `≈ ${money(cost)}`;
     $("#estApprovals").textContent = `${(research ? 6 : 5) * parts}${parts > 1 ? ` (${parts} parts)` : ""}`;
@@ -302,6 +311,7 @@ function renderNewVideo(tplId, fromSlug) {
         audience: $("#nAud").value, notes: $("#nNotes").value, voice: $("#nVoice").value,
         continue_from: st.tpl === "episode" && st.prev ? st.prev.slug : null,
         still_seconds: $("#nStill") ? +$("#nStill").value : null,
+        parts_mode: $("[name=partsMode]:checked")?.value || "episodes",
         brief: st.brief || null,
       });
       await loadOverview();

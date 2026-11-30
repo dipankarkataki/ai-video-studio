@@ -22,11 +22,20 @@ function renderParts() {
   }).join("");
   const allDone = s.parts.every((p) => p.status === "done" || p.status === "joined");
   const mergeAct = info?.action?.url?.endsWith("/parts/merge") ? info.action : null;
+  const ep = s.publish_as === "episodes";
+  const locked = s.parts.some((p) => p.status === "done" || p.status === "joined");
+  const other = { label: ep ? "Switch to one long video" : "Switch to separate episodes", method: "POST",
+    url: `/api/projects/${data.slug}/publish-as`, body: { mode: ep ? "one" : "episodes" },
+    confirm: ep ? "Join the parts into one long video instead? (intro and ending once; parts lose their own recap/teaser framing)"
+      : "Publish each part as its own episode? Parts not yet approved get the channel's intro and ending and their own title; rewrite a part's script to add its recap and teaser." };
   return `
-    <div class="card"><b>🧩 Long video · ${s.n} parts</b> <span class="meta">(${data.settings.duration_min} min in total)</span>
-      <div class="meta" style="margin-top:6px">Each part goes through the usual approvals, one after another, with the same narrator, characters and look.
-      When every part is approved, merge them into <b>one complete video</b> (intro and title once, ending once, one set of subtitles, chapters and the upload kit).</div></div>
+    <div class="card"><b>🧩 ${ep ? "Story in episodes" : "Long video"} · ${s.n} parts</b> <span class="meta">(${data.settings.duration_min} min in total, ≤ ${SYS.video_target_min || 15} min each)</span>
+      <div class="meta" style="margin-top:6px">${ep
+        ? "Each part is its <b>own video</b>: the channel's intro and ending, its own title card, a recap at the start and a cliffhanger at the end, its own YouTube kit - publish each one from the 🚀 Publish page as soon as it's approved."
+        : "Each part goes through the usual approvals, one after another, with the same narrator, characters and look. When every part is approved, merge them into <b>one complete video</b> (intro and title once, ending once, one set of subtitles, chapters and the upload kit)."}</div>
+      <div class="row" style="margin-top:8px">${locked ? `<span class="meta">Publishing mode is fixed once a part is approved.</span>`
+        : `<button class="small" data-action='${esc(JSON.stringify(other))}'>${esc(other.label)}</button>`}</div></div>
     ${rows}
-    ${footer(`<span class="grow meta">${allDone ? "All parts are approved." : `Merge becomes available when every part is approved (waiting for part ${s.parts.filter((p) => p.status !== "done" && p.status !== "joined").map((p) => p.k).join(", ")}).`}</span>
+    ${ep ? "" : footer(`<span class="grow meta">${allDone ? "All parts are approved." : `Merge becomes available when every part is approved (waiting for part ${s.parts.filter((p) => p.status !== "done" && p.status !== "joined").map((p) => p.k).join(", ")}).`}</span>
       <button class="primary" ${mergeAct ? `data-action='${esc(JSON.stringify(mergeAct))}'` : "disabled"}>🔗 Merge all parts → complete video</button>`)}`;
 }

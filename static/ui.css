@@ -578,3 +578,6 @@ img, video { max-width: 100%; }
   .banner { flex-wrap: wrap; }
   input, select, textarea { font-size: 16px; }          /* stops iPhone zooming into fields */
 }
+
+.parts-mode { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; display: grid; gap: 8px; }
+.parts-mode .check { align-items: flex-start; }

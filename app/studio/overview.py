@@ -93,6 +93,7 @@ def card(d: dict) -> dict:
         parts = d["series"]["parts"]
         done = sum(1 for p in parts if p["status"] in ("done", "joined"))
         out["parts"] = [{"k": p["k"], "slug": p.get("slug"), "status": p["status"]} for p in parts]
+        out["publish_as"] = d["series"].get("publish_as", "one")
         out["progress"] = 1.0 if stage == "done" else round(done / max(1, len(parts)) * 0.9, 2)
     return out
 

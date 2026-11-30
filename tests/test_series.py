@@ -10,7 +10,8 @@ from app.studio import series, storage
 from conftest import project_dir
 
 PARA = "बहुत समय पहले एक राजा था जो बहुत घमंडी था और उसकी प्रजा उससे डरती थी। " * 12
-SCRIPT = "\n\n".join(f"अनुच्छेद {i}। " + PARA for i in range(1, 31))  # ≈ 47 minutes → 2 parts
+SCRIPT = "\n\n".join(f"अनुच्छेद {i}। " + PARA for i in range(1, 31))  # ≈ 47 minutes → 4 parts of ≤ 15 min
+SCRIPT25 = "\n\n".join(f"अनुच्छेद {i}। " + PARA for i in range(1, 17))  # ≈ 25 minutes → 2 parts
 
 
 def adapt(source, language_style, genre="", notes="", channel_brief="", feedback="", on_progress=None):
@@ -35,11 +36,11 @@ def refused(fn):
 
 def test_long_video_in_parts(studio, monkeypatch):
     monkeypatch.setattr(llm, "adapt_script", adapt)
-    r = projects.create(NewProject(topic="राजा की कहानी", script_text=SCRIPT, genre="devotional"))
+    r = projects.create(NewProject(topic="राजा की कहानी", script_text=SCRIPT25, genre="devotional", parts_mode="one"))
     main = r["slug"]
     m = storage.load(main)
     assert r["series"] and m["series"]["n"] == 2
-    assert " ".join(" ".join(m["series"]["texts"]).split()) == " ".join(SCRIPT.split())  # words unchanged
+    assert " ".join(" ".join(m["series"]["texts"]).split()) == " ".join(SCRIPT25.split())  # words unchanged
 
     p1 = m["series"]["parts"][0]["slug"]
     d1 = studio.wait(p1)
@@ -100,4 +101,30 @@ def studio_walk(studio, slug):
 def test_split_text_keeps_every_word():
     parts = series.split_text(SCRIPT, 3)
     assert len(parts) == 3 and " ".join(" ".join(parts).split()) == " ".join(SCRIPT.split())
-    assert series.parts_needed(29) == 2 and series.parts_needed(90) == 4
+    assert series.parts_needed(29) == 2 and series.parts_needed(90) == 6
+
+
+def test_long_story_as_separate_episodes(studio, monkeypatch):
+    """Over 15 min → parts of ≤ 15 min, each its own video: channel intro/ending, title card, recap, teaser, kit."""
+    monkeypatch.setattr(llm, "adapt_script", adapt)
+    r = projects.create(NewProject(topic="राजा की कहानी", script_text=SCRIPT, genre="devotional"))
+    main = r["slug"]
+    m = storage.load(main)
+    assert m["series"]["publish_as"] == "episodes" and m["series"]["n"] >= 4          # ~47 min → ≤ 15 min each
+    p1 = m["series"]["parts"][0]["slug"]
+    d1 = studio.wait(p1)
+    assert d1["settings"]["intro_mode"] != "none" and d1["settings"]["title_card"]
+    assert "its OWN video" in d1["settings"]["notes"] and "cliffhanger" in d1["settings"]["notes"]
+    assert "separate episodes" in refused(lambda: projects.merge_parts(main))
+    approvals.approve_script(p1)
+    studio.wait(p1)
+    if storage.load(p1)["stage"] != "review":
+        studio_walk(studio, p1)
+    d1 = studio.finish(p1)
+    assert d1["stage"] == "done" and d1["final"]["youtube"]["title"]                   # its own upload kit
+    assert storage.load(main)["series"]["parts"][0]["status"] == "done"
+    p2 = projects.start_part(main, 2)["slug"]
+    d2 = studio.wait(p2)
+    assert "पिछले भाग में" in d2["settings"]["notes"] and d2["settings"]["title_card"]
+    with pytest.raises(HTTPException):                                                  # parts approved → mode locked
+        projects.publish_as(main, projects.PublishAs(mode="one"))

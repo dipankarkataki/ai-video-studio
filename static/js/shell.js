@@ -48,6 +48,22 @@ async function switchChannel(id) {
 
 const inActive = (p) => !ACTIVE_CH || p.channel_id === ACTIVE_CH;
 
+// ---------------------------------------------------------------- small screens: the sidebar slides in
+function setNav(open) {
+  document.body.classList.toggle("nav-open", open);
+  $("#navToggle")?.setAttribute("aria-expanded", open ? "true" : "false");
+  const sh = $("#navShade");
+  if (sh) sh.hidden = !open;
+}
+(function bindNavToggle() {
+  const t = $("#navToggle");
+  if (t) t.onclick = () => setNav(!document.body.classList.contains("nav-open"));
+  const sh = $("#navShade");
+  if (sh) sh.onclick = () => setNav(false);
+  window.addEventListener("hashchange", () => setNav(false));
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") setNav(false); });
+})();
+
 async function loadOverview() {
   try { OVERVIEW = await api("GET", "/api/overview"); } catch (e) { return OVERVIEW; }
   PROJECTS = OVERVIEW.projects;

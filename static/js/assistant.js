@@ -96,7 +96,8 @@ async function sendAssistant() {
 
 (function bindAssistant() {
   const setOpen = (open) => { document.body.classList.toggle("as-open", open); localStorage.setItem("asOpen", open ? "1" : ""); };
-  setOpen(localStorage.getItem("asOpen") !== "");
+  // wide screens remember the panel; on tablets/phones it covers the page, so it starts closed
+  setOpen(innerWidth > 1100 && localStorage.getItem("asOpen") !== "");
   $("#asOpen").onclick = () => setOpen(true);
   $("#asClose").onclick = () => { setOpen(false); if (window.bhimButtonUpdate) bhimButtonUpdate(); };
   $("#asSend").onclick = sendAssistant;

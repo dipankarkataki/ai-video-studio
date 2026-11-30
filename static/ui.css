@@ -487,3 +487,94 @@ select.inline { width: auto; flex: 0 0 auto; }
   font-size: 14px; padding: 2px 18px 2px 0; width: 100%; cursor: pointer; }
 .ch-switch-in select:focus { outline: none; }
 .ch-switch-in .ch-caret { position: absolute; right: 12px; color: var(--muted); pointer-events: none; }
+
+/* =====================================================================================================
+   RESPONSIVE - laptop, tablet and phone
+   ===================================================================================================== */
+.nav-toggle { display: none; background: transparent; border: 1px solid var(--line); border-radius: 10px; width: 38px; height: 38px;
+  font-size: 18px; line-height: 1; padding: 0; color: var(--ink); flex-shrink: 0; }
+.nav-shade { position: fixed; inset: 0; background: rgba(0, 0, 0, .45); z-index: 49; }
+.card.flush, .tbl-wrap { overflow-x: auto; }
+img, video { max-width: 100%; }
+
+/* laptops: side columns get narrower */
+@media (max-width: 1400px) {
+  .pub-grid { grid-template-columns: minmax(0, 1fr) 360px; }
+  .nv-grid { grid-template-columns: minmax(0, 1fr) 330px; }
+}
+
+/* tablets and small laptops: the sidebar becomes a slide-in menu, everything stacks */
+@media (max-width: 1100px) {
+  :root { --nav: 280px; }
+  .nav-toggle { display: inline-grid; place-items: center; }
+  #nav { transform: translateX(-100%); transition: transform .2s ease; box-shadow: 0 0 40px rgba(0, 0, 0, .35); }
+  body.nav-open #nav { transform: none; }
+  #app { margin-left: 0; }
+  #topbar { padding: 0 16px; }
+  #crumbs .cur { max-width: 38vw; }
+  .two-col, .pub-grid, .nv-grid, .lib-grid, .board-wrap, .ch-grid, .settings-grid { grid-template-columns: 1fr; }
+  .side-col { position: static; }
+  .ch-layout { grid-template-columns: 1fr; margin: -20px -20px -60px; }
+  .tabs { margin: 0 -20px 20px; padding: 0 12px; }
+  .ch-list { max-height: 220px; overflow-y: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+  .templates { grid-template-columns: repeat(3, 1fr); }
+  .stats { grid-template-columns: repeat(2, 1fr); }
+  #studioView #main, main#main { padding: 20px 20px 100px; }
+  .footer-bar { margin: 18px -20px -100px; padding: 12px 20px; }
+  /* BHIM panels cover the page instead of squeezing it */
+  #studioView #assistant { position: fixed; inset: var(--top) 0 0 auto; width: min(420px, 100vw); z-index: 45; }
+  #bhimDock { width: min(420px, 100vw); z-index: 45; }
+  body.dock-open:not(.in-project):not([data-view="dashboard"]) .view { margin-right: 0; }
+  .inspector { position: static; max-height: none; }
+}
+
+/* phones */
+@media (max-width: 700px) {
+  :root { --top: 56px; }
+  body { font-size: 14px; }
+  #topbar { gap: 8px; padding: 0 10px; }
+  #crumbs { font-size: 14px; }
+  #crumbs a, #crumbs .sep { display: none; }            /* only the current page name */
+  #crumbs .cur { max-width: 52vw; }
+  #topActions .meta { display: none; }
+  #topActions button { padding: 6px 10px; }
+  #studioView #main, main#main { padding: 14px 12px 90px; }
+  .footer-bar { margin: 14px -12px -90px; padding: 10px 12px; flex-wrap: wrap; }
+  .ph h1, h1 { font-size: 22px; }
+  .card { padding: 14px; border-radius: 12px; }
+  .row { flex-wrap: wrap; }
+  .templates { grid-template-columns: repeat(2, 1fr); }
+  .form-rows .frow { grid-template-columns: 1fr; gap: 6px; padding: 12px 14px; }
+  .kv { grid-template-columns: 1fr; gap: 2px 0; }
+  .kv dt { margin-top: 8px; }
+  .stats, .themes { grid-template-columns: 1fr 1fr; }
+  .pgrid, .grow-3 { grid-template-columns: 1fr; }
+  .kpis { grid-template-columns: repeat(2, 1fr); }
+  .kpi .n { font-size: 22px; }
+  .board { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .inspector .shots { grid-template-columns: 1fr; }
+  .frow2 { grid-template-columns: 22px 36px 1fr 60px; }
+  .frow2 > :nth-child(5), .frow2 > :nth-child(6) { display: none; }
+  .team .trow { grid-template-columns: 36px 1fr auto; }
+  .team .trow > :last-child { display: none; }
+  .tabs { overflow-x: auto; white-space: nowrap; scrollbar-width: none; margin: 0 -12px 16px; padding: 0 6px; }
+  .tabs a { padding: 12px 9px 10px; font-size: 14px; }
+  .ch-layout { margin: -14px -12px -90px; }
+  .ch-list, #chForm { min-width: 0; }
+  #chForm { padding: 14px 12px; }
+  .series-bar { min-width: 0; max-width: 100%; }
+  .series-bar .part, .series-bar .lbl { white-space: nowrap; font-size: 13px; }
+  .proj-head h1 { font-size: 20px; line-height: 1.35; }
+  #topActions .pill { display: none; }
+  #crumbs { min-width: 0; overflow: hidden; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .proj-head .chips { flex-wrap: wrap; }
+  .series-bar { overflow-x: auto; flex-wrap: nowrap; }
+  .tbl th, .tbl td { padding: 8px; }
+  .yt-thumb { width: 72px; }
+  .idea-row { flex-wrap: wrap; }
+  .shorts { grid-template-columns: repeat(2, 1fr); }
+  #studioView #assistant, #bhimDock { width: 100vw; }
+  .banner { flex-wrap: wrap; }
+  input, select, textarea { font-size: 16px; }          /* stops iPhone zooming into fields */
+}

@@ -14,6 +14,7 @@
 </head>
 <body data-view="dashboard">
   <!-- ===================== sidebar ===================== -->
+  <div id="navShade" class="nav-shade" hidden></div>
   <aside id="nav" aria-label="Main navigation">
     <a class="brand" href="#chat"><span class="logo-mark">भ</span><span>BHIM Studio</span></a>
     <div id="chSwitch" class="ch-switch" title="The channel the whole studio shows"></div>
@@ -46,7 +47,7 @@
   </aside>
 
   <div id="app">
-    <header id="topbar"><div id="crumbs"></div><span class="grow"></span><div id="topActions"></div></header>
+    <header id="topbar"><button id="navToggle" class="nav-toggle" type="button" aria-label="Menu" aria-expanded="false">☰</button><div id="crumbs"></div><span class="grow"></span><div id="topActions"></div></header>
 
     <!-- ===================== Chat with BHIM ===================== -->
     <div id="dashView" class="view">

@@ -115,7 +115,7 @@ async function dockSend() {
   document.addEventListener("keydown", (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") { e.preventDefault(); if (document.body.dataset.view !== "dashboard") toggleBhim(); }
   });
-  if (localStorage.getItem("dockOpen") || new URLSearchParams(location.search).has("bhim")) document.body.classList.add("dock-open");
+  if ((localStorage.getItem("dockOpen") && innerWidth > 1100) || new URLSearchParams(location.search).has("bhim")) document.body.classList.add("dock-open");
   window.addEventListener("hashchange", () => setTimeout(() => { bhimButtonUpdate(); if (document.body.classList.contains("dock-open")) dockLoad(); }, 0));
   setTimeout(() => { bhimButtonUpdate(); dockLoad(); }, 0);
 })();

@@ -60,6 +60,16 @@ def fake_plan_shots(script, specs, genre="", channel_brief=""):
                              "narration_part": "x", "continuity": ""} for j in range(s["n_shots"])] for s in specs}
 
 
+def fake_plan(topic, duration_min=None, genre="", notes="", channel_brief="", own_script="", auto_genre=False):
+    return {"promise": f"the truth about {topic}", "viewer_intent": "curiosity", "angle": "a fresh angle",
+            "audience": "general", "genre": genre or "mystery", "genre_mix": [], "genre_id": genre or "mystery",
+            "genre_why": "fits", "minutes": duration_min or 3, "minutes_why": "enough", "research": False,
+            "hooks": [{"type": "question", "idea": "a question", "first_line_hi": "क्या आप जानते हैं?"}],
+            "best_hook": 0, "structure": [{"at_percent": 0, "beat": "hook", "purpose": "stay"}], "open_loops": [],
+            "titles": [{"title_hi": "रहस्य", "why": "curiosity"}], "thumbnail": "a face", "narration": "calm",
+            "visual_rules": "", "avoid": [], "next_video": "part two"}
+
+
 def fake_youtube(*a, **k):
     starts = a[1] if len(a) > 1 else []
     return {"title_options": ["उल्लू"], "title": "उल्लू", "description": "desc",
@@ -82,6 +92,10 @@ def studio(tmp_path, monkeypatch):
     monkeypatch.setattr(gemini, "tts", fake_tts)
     monkeypatch.setattr(gemini, "image", fake_image)
     monkeypatch.setattr(gemini, "read_text_in_image", lambda p: "उल्लू")
+    from app.ai import inspect, strategist
+    from app.studio import playbook
+    monkeypatch.setattr(playbook, "DIR", tmp_path / "_playbook")
+    monkeypatch.setattr(strategist, "plan", fake_plan)
     from app.ai import inspect
     monkeypatch.setattr(inspect, "check", lambda *a, **k: {"ok": True, "problems": [], "fix": "",
                                                             "focus": [{"label": "face", "x": 0.4, "y": 0.2, "w": 0.2, "h": 0.3}]})

@@ -287,9 +287,18 @@ Rules for every spoken text_hi (it goes straight to a Hindi text-to-speech engin
 - Write acronyms phonetically (NASA → नासा, AI → ए आई) unless the style says to keep English words in Latin script.
 - No stage directions, emojis, brackets, markdown or speaker labels inside text_hi (speaker and emotion are
   separate fields; sounds are sfx beats).
-- Compelling hook in the first scene, clear progression, smooth transitions. Let the story/topic END properly
-  first; then put the light call to like/subscribe in its OWN final narrator line, after an sfx beat or a pause
-  (never in the same breath as the climax).
+- Let the story/topic END properly first; then put the light call to like/subscribe in its OWN final narrator
+  line, after an sfx beat or a pause (never in the same breath as the climax).
+
+ATTENTION - written for YouTube, where viewers leave in seconds (follow THE CONTENT PLAN when one is given):
+- The first line IS the hook: the most intriguing moment, question, fact or danger. No greeting, no channel intro,
+  no "दोस्तों आज हम बात करेंगे", no summary of what's coming. Within 10 seconds the viewer must know why to stay.
+- Plant open loops early ("लेकिन उस रात जो हुआ, वो किसी ने नहीं सोचा था…") and pay them off later.
+- Every 45-90 seconds a re-hook: a reveal, twist, new question or raised stakes. No scene without a reason to
+  continue to the next one; end scenes on a small cliffhanger or question.
+- Cut filler: no repetition, no recaps, no slow throat-clearing. Vary rhythm: short punchy lines between longer ones.
+- Make it vivid and concrete (names, places, sensory details) so every line can become a clear picture.
+- The ending pays off the promise, then teases the next video in one line, then the light call to subscribe.
 - Each scene: one idea, about 30-80 Hindi words (roughly 12-35 seconds spoken). Natural pace ≈ 140 words/minute.
 - The total should match the requested runtime as closely as practical.
 
@@ -725,12 +734,27 @@ REVIEW_SCHEMA = {
             "problem": {"type": "string", "description": "What is wrong, in plain English, quoting the Hindi words."},
             "suggestion": {"type": "string", "description": "A concrete fix the creator can apply."}},
             "required": ["scene_id", "severity", "category", "problem", "suggestion"]}},
+        "impact": {"type": "object", "description": "Predicted impact on YouTube viewers.", "properties": {
+            "overall": {"type": "integer", "description": "0-100: how well this will hold and please viewers."},
+            "hook": {"type": "integer", "description": "0-10: do the first 10 seconds make people stay?"},
+            "pacing": {"type": "integer", "description": "0-10"},
+            "curiosity": {"type": "integer", "description": "0-10: open loops, re-hooks, reasons to keep watching"},
+            "clarity": {"type": "integer", "description": "0-10"},
+            "emotion": {"type": "integer", "description": "0-10"},
+            "retention_30s": {"type": "integer", "description": "Predicted % of viewers still watching at 30 s."},
+            "avg_view_percent": {"type": "integer", "description": "Predicted average % of the video watched."},
+            "drop_risks": {"type": "array", "items": {"type": "object", "properties": {
+                "scene_id": {"type": "integer"}, "why": {"type": "string"}, "fix": {"type": "string"}},
+                "required": ["scene_id", "why", "fix"]}},
+            "strengths": {"type": "array", "items": {"type": "string"}}},
+            "required": ["overall", "hook", "pacing", "curiosity", "clarity", "emotion", "retention_30s",
+                         "avg_view_percent", "drop_risks", "strengths"]},
     },
-    "required": ["summary", "issues"],
+    "required": ["summary", "issues", "impact"],
 }
 
 
-def review_script(script: dict, genre: str, settings: dict, research: Optional[dict]) -> dict:
+def review_script(script: dict, genre: str, settings: dict, research: Optional[dict], channel_brief: str = "") -> dict:
     """An editor's check of a draft: facts not backed by research, safety and YouTube policy risks, a weak hook,
     pacing against the target length, unnatural Hindi, continuity, words the voice may mispronounce.
     It only suggests - the creator decides."""
@@ -745,8 +769,13 @@ def review_script(script: dict, genre: str, settings: dict, research: Optional[d
         "kids); YouTube policy risks (medical/financial claims, hate, graphic violence, misleading titles); the "
         "first 15 seconds as a hook; pacing vs the target length; unnatural or wrong Hindi; continuity between "
         "scenes; English words, numbers or names the Hindi voice may mispronounce (suggest a spelling). "
-        "Do not rewrite the script. If it is good, say so and return few or no issues.",
-        f"Genre: {g['label']}. Target length: {settings.get('duration_min')} min. "
+        "Do not rewrite the script. If it is good, say so and return few or no issues.\n"
+        "Then PREDICT THE IMPACT like a YouTube retention analyst: score the hook (first 10 s), pacing, curiosity "
+        "(open loops, re-hooks every 45-90 s), clarity and emotion; predict the % still watching at 30 s and the "
+        "average % watched (typical Hindi story/explainer videos: 35-55%; be honest, not flattering); list the "
+        "scenes where viewers are most likely to leave, why, and the concrete fix; and the strengths to keep. "
+        "Judge it against the content plan and the channel's lessons when given.",
+        (channel_brief + "\n\n" if channel_brief else "") + f"Genre: {g['label']}. Target length: {settings.get('duration_min')} min. "
         f"Audience: {settings.get('audience') or 'general'}. Language style: {settings.get('language_style')}.\n\n"
         f"Research facts:\n{facts}\n\nTitle: {script.get('title_hi')}\n\nScenes:\n"
         + json.dumps(scenes, ensure_ascii=False, indent=1),

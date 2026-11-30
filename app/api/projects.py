@@ -6,7 +6,7 @@ from fastapi import HTTPException
 
 from app.studio import branding
 from app.studio import channels
-from app.core import config
+from app.core import config, costs
 from app.studio import genres
 from app import pipeline
 from app.studio import series
@@ -15,7 +15,7 @@ from app.ai import voices
 from fastapi import APIRouter
 from app.studio import advisor, episodes, trash
 from app.api.deps import _load, _require_idle, _require_stage
-from app.api.schemas import NewProject, Settings
+from app.api.schemas import NewProject, PlanRequest, Settings
 
 router = APIRouter()
 
@@ -23,6 +23,20 @@ router = APIRouter()
 @router.get("/api/projects")
 def projects():
     return storage.list_projects()
+
+
+@router.post("/api/plan")
+def plan_video(body: PlanRequest):
+    """The Strategist studies an idea on the New video page: genre, length, research, hooks, structure, titles."""
+    from app.ai import strategist
+    ch = channels.get(body.channel_id) if body.channel_id else None
+    g = genres.normalize(body.genre) if body.genre else ""
+    try:
+        costs.step.set("content plan")   # per-request context: recorded under "other" on the spend page
+        return strategist.plan(body.topic.strip(), body.duration_min, g or "", body.notes,
+                               channels.brief(ch), body.script_text, auto_genre=not g)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"BHIM couldn't plan this right now: {str(e)[:200]}")
 
 
 @router.post("/api/projects")
@@ -98,6 +112,8 @@ def create(body: NewProject):
         **({"episode": episode["record"]} if episode else {}),
     })
     _record_fixes(slug, fixes)
+    if isinstance(body.brief, dict) and body.brief.get("promise") and len(str(body.brief)) < 60_000:
+        storage.update(slug, lambda x: x.__setitem__("brief", body.brief))   # planned on the New video page
     if episode:
         storage.log(slug, f"Episode {episode['record']['n']} of «{episode['record']['series_title']}» - continues from "
                           f"projects/{body.continue_from}/ (story, characters, voices and look)")

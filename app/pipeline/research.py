@@ -7,6 +7,8 @@ from app.pipeline.jobs import _channel_brief, _log, _p, _progress
 
 
 def run_research(slug: str, feedback: str = "") -> None:
+    from app.pipeline.jobs import ensure_brief
+    ensure_brief(slug)
     d = storage.load(slug)
     s = d["settings"]
     _progress(slug, 0, 2, "Gemini is researching the topic on the web…" if not feedback

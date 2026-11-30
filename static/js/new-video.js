@@ -39,8 +39,11 @@ function renderNewVideo(tplId, fromSlug) {
         <div class="row" style="margin-top:10px">
           <label class="attach-btn"><input type="file" id="nFile" accept=".txt,.md,.docx,.pdf" hidden><span class="tag" style="cursor:pointer;padding:6px 12px">📎 Attach script</span></label>
           <button class="small ghost" id="nPaste">or paste a script</button>
-          <button class="small" id="nIdeas">✦ Suggest 5 ideas</button><span class="meta">.txt .md .docx .pdf</span></div>
+          <button class="small" id="nIdeas">✦ Suggest 5 ideas</button>
+          <button class="small primary" id="nPlan" title="BHIM studies the idea: viewer, genre, length, hook, structure, titles">🧠 Let BHIM plan it</button>
+          <span class="meta">.txt .md .docx .pdf</span></div>
         <div class="ideas" id="ideaList"></div>
+        <div id="planBox"></div>
         <div id="ownBox" hidden style="margin-top:12px">
           <div class="row"><b>📝 Your script</b><span class="meta grow" id="nScriptInfo"></span><button class="small ghost" id="nOwnClear">Remove</button></div>
           <textarea id="nScript" class="hi" rows="9" placeholder="Paste your full Hindi script. Dialogue in quotes (or after 'X ने कहा') goes to that character's voice."></textarea>
@@ -237,6 +240,31 @@ function renderNewVideo(tplId, fromSlug) {
     setOwn(j.text, f.name);
     $$(".tpl").forEach((b) => b.classList.toggle("on", b.dataset.tpl === "script"));
   };
+  // the Strategist: studies the idea and fills the form with its choices (all can still be changed)
+  $("#nPlan").onclick = async () => {
+    const topic = $("#nTopic").value.trim();
+    if (topic.length < 3 && !st.own) return toast("Describe the topic or idea first");
+    const b = $("#nPlan");
+    b.disabled = true; b.textContent = "🧠 Studying the idea…";
+    try {
+      const p = await api("POST", "/api/plan", { topic: topic || (st.own || "").slice(0, 200), genre: "", notes: $("#nNotes").value,
+        channel_id: chSel.value || null, duration_min: null, script_text: st.own || "" });
+      st.brief = p;
+      setGenre(p.genre_id);
+      if (!st.own) { st.minutes = p.minutes; $("#nDur").value = LENGTHS.includes(p.minutes) ? "" : p.minutes; }
+      $("#nResearch").checked = !!p.research && !st.own;
+      const hook = (p.hooks || [])[p.best_hook || 0] || {};
+      $("#planBox").innerHTML = `<div class="plan-box"><div class="row"><b>🧠 BHIM's plan</b><span class="meta grow">applied below - change anything</span>
+          <button class="small ghost" id="planClear">✕</button></div>
+        <div><b>Promise:</b> ${esc(p.promise)}</div>
+        <div class="meta">${esc(genreInfo(p.genre_id).label)} - ${esc(p.genre_why)} · ${p.minutes} min - ${esc(p.minutes_why)}</div>
+        <div style="margin-top:6px"><b>Hook:</b> <span class="hi">${esc(hook.first_line_hi || hook.idea || "")}</span></div>
+        <div style="margin-top:6px"><b>Title ideas:</b> ${(p.titles || []).slice(0, 3).map((t) => `<span class="tag hi">${esc(t.title_hi)}</span>`).join(" ")}</div></div>`;
+      $("#planClear").onclick = () => { st.brief = null; $("#planBox").innerHTML = ""; };
+      update();
+    } catch (e) { toast("⚠️ " + e.message); }
+    b.disabled = false; b.textContent = "🧠 Let BHIM plan it";
+  };
   $("#nIdeas").onclick = async () => {
     const b = $("#nIdeas");
     b.disabled = true; b.textContent = "✦ Thinking…";
@@ -273,6 +301,7 @@ function renderNewVideo(tplId, fromSlug) {
         audience: $("#nAud").value, notes: $("#nNotes").value, voice: $("#nVoice").value,
         continue_from: st.tpl === "episode" && st.prev ? st.prev.slug : null,
         still_seconds: $("#nStill") ? +$("#nStill").value : null,
+        brief: st.brief || null,
       });
       await loadOverview();
       openProject(r.slug);

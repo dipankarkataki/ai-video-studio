@@ -16,6 +16,7 @@ function bindTab() {
   bindBumpers();
   bindDownloads();
   bindAdvisor();
+  bindImpact();
   bindSceneEditor();
   if (TAB === "scenes") bindBoard();
   if (TAB === "publish") bindPublish();
@@ -43,7 +44,7 @@ function bindTab() {
 function tabOverview() {
   const d = data;
   const main = d.kind === "series" && d.stage !== "done" ? renderParts() : STEP_SCREEN()();
-  return `<div class="two-col"><div>${advisorCard()}${main}</div>
+  return `<div class="two-col"><div>${advisorCard()}${planCard()}${["script", "voice"].includes(d.stage) ? impactCard() : ""}${main}</div>
     <div class="side-col">${pipelineCard()}${detailsCard()}${d.kind === "series" || d.part_of || d.stage === "done" ? "" : bumperCard()}${storageCard()}</div></div>`;
 }
 

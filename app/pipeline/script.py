@@ -9,10 +9,11 @@ from app.studio import series
 from app.studio import storage
 from app.core.config import AUTO_SCRIPT_REVIEW
 from app.core.errors import QuotaExhausted
-from app.pipeline.jobs import _channel_brief, _log, _p, _progress, delete_rejected
+from app.pipeline.jobs import _channel_brief, _log, _p, _progress, delete_rejected, ensure_brief
 
 
 def write_script(slug: str, feedback: str = "") -> None:
+    ensure_brief(slug)
     d = storage.load(slug)
     s = d["settings"]
     source = _p(slug) / "script" / "source-script.md"
@@ -92,7 +93,8 @@ def review_script(slug: str) -> None:
     _progress(slug, 1, 1, "Checking the draft for facts, safety, hook and pronunciation…")
     try:
         r = llm.review_script(d["script"], d["settings"].get("genre", ""), d["settings"],
-                              None if (d.get("research") or {}).get("skipped") else d.get("research"))
+                              None if (d.get("research") or {}).get("skipped") else d.get("research"),
+                              channel_brief=_channel_brief(d))
     except QuotaExhausted:
         raise
     except Exception as e:  # noqa: BLE001 - a failed review must never cost the creator the draft
@@ -100,7 +102,8 @@ def review_script(slug: str) -> None:
         return
     storage.update(slug, lambda x: x.__setitem__("review", {"version": d.get("script_version"), "at": time.time(),
                                                            "summary": r.get("summary", ""),
-                                                           "issues": r.get("issues", [])[:12]}))
+                                                           "issues": r.get("issues", [])[:12],
+                                                           "impact": r.get("impact") or {}}))
     _log(slug, f"Script reviewed: {len(r.get('issues', []))} suggestion(s)")
 
 

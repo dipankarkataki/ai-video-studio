@@ -432,3 +432,13 @@ body.dock-open:not(.in-project):not([data-view="dashboard"]) .view { margin-righ
 #bhimDock .as-input textarea { min-height: 64px; }
 #dockLog .msg-a { white-space: normal; max-width: 100%; }
 #dockLog .msg-a li { color: var(--ink); }
+
+/* ---------- BHIM's plan and predicted impact ---------- */
+.plan-box { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--accent); border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent); display: grid; gap: 4px; }
+.plan-box .tag { margin: 2px 4px 2px 0; display: inline-block; }
+.card.plan summary { cursor: pointer; display: flex; gap: 10px; align-items: baseline; }
+.card.plan .hi { margin-top: 2px; }
+.card.impact .imp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 6px 18px; margin-top: 10px; }
+.card.impact .imp-row { display: grid; grid-template-columns: 70px 1fr 22px; gap: 8px; align-items: center; font-size: 13px; }
+.card.impact .imp-row .progress { height: 6px; }

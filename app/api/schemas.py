@@ -21,6 +21,16 @@ class NewProject(BaseModel):
     voice: str = config.DEFAULT_VOICE
     continue_from: Optional[str] = Field(None, max_length=80)  # the earlier episode this video continues
     still_seconds: Optional[float] = Field(None, ge=6, le=20)  # stills mode: seconds each picture stays on screen
+    brief: Optional[dict] = None   # the Strategist's plan made on the New video page (kept, not made again)
+
+
+class PlanRequest(BaseModel):
+    topic: str = Field(min_length=3, max_length=4000)
+    genre: str = ""                 # "" = let BHIM choose
+    duration_min: Optional[float] = Field(None, ge=0.5, le=120)
+    notes: str = Field("", max_length=4000)
+    channel_id: Optional[str] = None
+    script_text: str = Field("", max_length=300_000)
 
 
 class ScriptEdit(BaseModel):

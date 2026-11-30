@@ -128,7 +128,38 @@ def stop(slug: str) -> dict:
 
 
 def _channel_brief(d: dict) -> str:
-    return channels.brief(channels.get((d.get("settings") or {}).get("channel_id")))
+    """Everything an AI step should know about who this video is for: the channel's brief, the lessons learned
+    from the channel's past videos (playbook) and this video's content plan from the Strategist."""
+    from app.ai import strategist
+    from app.studio import playbook
+    cid = (d.get("settings") or {}).get("channel_id")
+    parts = [channels.brief(channels.get(cid)), playbook.for_prompt(cid), strategist.for_prompt(d.get("brief"))]
+    return "\n\n".join(p for p in parts if p)
+
+
+def ensure_brief(slug: str) -> None:
+    """The Strategist's plan for this video, made once before research/script (a part uses its long video's)."""
+    d = storage.load(slug)
+    if d.get("brief"):
+        return
+    from app.ai import strategist
+    main = (d.get("part_of") or {}).get("id")
+    if main and storage.project_dir(main).exists() and storage.load(main).get("brief"):
+        storage.update(slug, lambda x: x.__setitem__("brief", storage.load(main)["brief"]))
+        return
+    _progress(slug, 0, 1, "BHIM is studying the idea: viewer, promise, hook, structure…")
+    own = _p(slug) / "script" / "source-script.md"
+    try:
+        b = strategist.plan(d["topic"], d["settings"].get("duration_min"), d["settings"].get("genre", ""),
+                            d["settings"].get("notes", ""), channels.brief(channels.get(d["settings"].get("channel_id"))),
+                            own.read_text(encoding="utf-8") if own.exists() else "")
+    except cancel.Stopped:
+        raise
+    except Exception as e:  # noqa: BLE001 - the plan helps; it never blocks the video
+        _log(slug, f"Content plan skipped: {str(e)[:150]}")
+        return
+    storage.update(slug, lambda x: x.__setitem__("brief", b))
+    _log(slug, f"Content plan: promise '{b.get('promise', '')[:120]}' · hook: {b['hooks'][b['best_hook']]['type'] if b.get('hooks') else '-'}")
 
 
 def _p(slug: str) -> Path:

@@ -112,3 +112,15 @@ def test_upload_needs_a_destination_and_approval(ready, monkeypatch):
     assert channels.save({"name": "Gyan 2"}, ch["id"])["youtube_channel_id"] == "UC2"   # editing keeps the link
     with pytest.raises(RuntimeError, match="in the past"):
         uploader.upload(ready, "private", publish_at="2001-01-01T10:00:00+00:00")
+
+
+def test_publish_page_lists_ready_then_published(ready):
+    from app.api import publish_page
+    p = publish_page.publish_list()
+    row = next(x for x in p["ready"] if x["slug"] == ready)
+    assert row["status"]["state"] == "ready" and row["destination"] == "Gyan Hi Moksh" and row["can_upload"]
+    storage.update(ready, lambda x: x.setdefault("uploads", {}).__setitem__(
+        "video", {"video_id": "v1", "url": "https://youtu.be/v1", "privacy": "private", "publish_at": "2099-01-01T00:00:00.000Z"}))
+    p = publish_page.publish_list()
+    assert not any(x["slug"] == ready for x in p["ready"])
+    assert next(x for x in p["done"] if x["slug"] == ready)["status"]["state"] == "scheduled"

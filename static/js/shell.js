@@ -68,6 +68,7 @@ async function loadOverview() {
   try { OVERVIEW = await api("GET", "/api/overview"); } catch (e) { return OVERVIEW; }
   PROJECTS = OVERVIEW.projects;
   const top = OVERVIEW.projects.filter((p) => !p.part_of && inActive(p)).length;
+  api("GET", "/api/publish").then((p) => { const c = $("#cPublish"); if (c) c.textContent = p.ready.length || ""; }).catch(() => {});
   $("#cProjects").textContent = top || "";
   const running = OVERVIEW.runs.running || 0;
   const cr = $("#cRuns");
@@ -118,6 +119,7 @@ function route() {
   if (r === "p" && a) return loadProject(a, b || "overview");
   if (r === "runs") return renderRunsPage();
   if (r === "grow") return renderGrowPage();
+  if (r === "publish") return renderPublishPage();
   if (r === "library") return renderLibraryPage(a || "all");
   if (r === "settings") return renderSettingsPage(a);
   if (r === "channels") { setTop([["Channels"]], `<button class="primary" id="addChannel">＋ Add channel</button>`); return renderChannelsPage(); }
@@ -175,7 +177,7 @@ function openPalette() {
   pal.hidden = false;
   const input = $("#palInput");
   input.value = "";
-  const pages = [["💬 Chat with BHIM", "#chat"], ["⊕ New video", "#new"], ["📈 Grow - analytics, ideas, playbook", "#grow"], ["▦ Projects", "#projects"], ["≣ Runs & queue", "#runs"],
+  const pages = [["💬 Chat with BHIM", "#chat"], ["⊕ New video", "#new"], ["📈 Grow - analytics, ideas, playbook", "#grow"], ["🚀 Publish - ready to upload", "#publish"], ["▦ Projects", "#projects"], ["≣ Runs & queue", "#runs"],
     ["📺 Channels", "#channels"], ["🗂 Library", "#library"], ["🗑 Trash", "#library/trash"], ["🤖 Agents & tools", "#agents"],
     ["⚙ Settings", "#settings"], ["💰 Usage & spend", "#settings/usage"], ["🩺 System check", "#settings/system"]];
   let sel = 0;

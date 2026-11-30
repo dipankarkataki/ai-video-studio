@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.ai import voices
-from app.api import (approvals, grow, assistant, bhim, branding as branding_api, channels as channels_api, editing, files,
+from app.api import (approvals, grow, publish_page, assistant, bhim, branding as branding_api, channels as channels_api, editing, files,
                      health, projects, sounds, spend, system, workspace)
 from app.bhim import store as bstore
 from app.core import config, instance, logs
@@ -96,7 +96,7 @@ async def fresh_ui(request, call_next):
     return resp
 
 for r in (system, health, workspace, projects, approvals, editing, assistant, sounds, channels_api, branding_api, files, spend,
-          bhim, grow):
+          bhim, grow, publish_page):
     app.include_router(r.router)
 
 # ---------------------------------------------------------------- files + UI

@@ -77,6 +77,45 @@ def still_to_clip(image: Path, seconds: float, dst: Path, motion: str = "in", am
     run(["-loop", "1", "-i", str(image), "-vf", vf, "-frames:v", str(frames), *V_ENC, str(dst)])
 
 
+def _punch(box: dict, amount: float, frames: int) -> Tuple[str, str, str]:
+    """zoompan z/x/y for a punch-in framing on a focal box (x, y, w, h as 0-1), with a slow drift in."""
+    span = max(box["w"], box["h"] * 0.9)
+    z0 = min(1.4, max(1.15, 0.55 / max(span, 0.05)))     # ≤1.4x keeps a 1920px picture sharp
+    p = f"(on/{frames})"
+    z = f"{z0:.3f}+{amount * 0.5:.3f}*{p}"
+    cx, cy = box["x"] + box["w"] / 2, box["y"] + box["h"] / 2
+    x = f"max(0,min(iw-iw/zoom,{cx:.4f}*iw-iw/zoom/2))"
+    y = f"max(0,min(ih-ih/zoom,{cy:.4f}*ih-ih/zoom/2))"
+    return z, x, y
+
+
+def still_edit(image: Path, seconds: float, dst: Path, motion: str = "in", amount: float = 0.12,
+               focus: Optional[List[dict]] = None, beat: float = 4.5) -> List[Path]:
+    """A still edited like a pro would: if it stays on screen long, cut between framings of the same picture every
+    ~`beat` seconds - the wide shot with its move, then punch-ins on the focal points (faces, the key object).
+    A fresh view every few seconds holds attention at no extra picture cost. Returns the clip(s) in order."""
+    boxes = [b for b in (focus or []) if b.get("w", 1) < 0.85]
+    n = min(4, max(1, round(seconds / beat))) if boxes else 1
+    if n == 1:
+        still_to_clip(image, seconds, dst, motion, amount)
+        return [dst]
+    outs, left = [], seconds
+    for i in range(n):
+        secs = left if i == n - 1 else round(seconds / n, 3)
+        left -= secs
+        out = dst.with_name(f"{dst.stem}-{i}{dst.suffix}")
+        if i == 0:
+            still_to_clip(image, secs, out, motion, amount)
+        else:
+            frames = max(1, int(secs * FPS))
+            z, x, y = _punch(boxes[(i - 1) % len(boxes)], amount, frames)
+            vf = (f"scale={WIDTH * 2}:-2,zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s={WIDTH}x{HEIGHT}:fps={FPS},"
+                  "format=yuv420p")
+            run(["-loop", "1", "-i", str(image), "-vf", vf, "-frames:v", str(frames), *V_ENC, str(out)])
+        outs.append(out)
+    return outs
+
+
 def _concat_list(paths: List[Path], list_file: Path) -> None:
     list_file.write_text("".join(f"file '{p.resolve()}'\n" for p in paths), encoding="utf-8")
 

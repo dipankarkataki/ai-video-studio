@@ -3,7 +3,7 @@ import shutil
 from pathlib import Path
 from typing import List, Optional
 
-from app.ai import gemini
+from app.ai import gemini, inspect
 from app.ai import llm
 from app.studio import series
 from app.studio import storage
@@ -36,6 +36,7 @@ def plan_and_test_image(slug: str) -> None:
                 "id": f"{sc['id']}{chr(97 + j)}", "scene": sc["id"], "part": j + 1,
                 "image_prompt_en": sh["image_prompt_en"], "motion_prompt_en": sh["motion_prompt_en"],
                 "narration_part": sh.get("narration_part", ""), "continuity": sh.get("continuity", ""),
+                **framing_fields(sh, data["script"]),
                 "duration": spec["_clip_len"],
                 "image": None, "image_status": "pending", "clip": None, "clip_status": "pending", "error": None,
             } for j, sh in enumerate(planned[spec["scene_id"]])]
@@ -78,6 +79,14 @@ def plan_and_test_image(slug: str) -> None:
     make_test_image(slug)
 
 
+def framing_fields(sh: dict, script: dict) -> dict:
+    """Who is in the picture (known character ids, each once), unnamed extras and the real setting."""
+    known = {c["id"] for c in script.get("characters", [])}
+    people = list(dict.fromkeys(c for c in (sh.get("people_in_frame") or []) if c in known))
+    return {"people_in_frame": people, "extra_people": max(0, int(sh.get("extra_people") or 0)),
+            "setting": str(sh.get("setting") or "")[:300]}
+
+
 def write_scene_plan(slug: str, d: dict) -> None:
     from app.core.config import FPS, HEIGHT, WIDTH
     sc_ = d["script"]
@@ -106,27 +115,57 @@ def _scene_context(d: dict, shot: dict) -> str:
             f"Narration for this shot: {shot.get('narration_part') or scene['narration_hi']}")
 
 
-def _image_refs(d: dict, slug: str, shot: dict, out: Path) -> List[Path]:
+def _visible(d: dict, shot: dict) -> List[str]:
+    """The characters really in this picture: the shot's own list (planned per shot) - not everyone in the scene,
+    which made the model draw extra people or the same person twice."""
+    if "people_in_frame" in shot:
+        return list(shot["people_in_frame"])
+    return list(storage.find_scene_of_shot(d, shot["id"]).get("characters", []))
+
+
+def _image_refs(d: dict, slug: str, shot: dict, out: Path) -> List[tuple]:
     pdir = _p(slug)
-    scene = storage.find_scene_of_shot(d, shot["id"])
-    refs = [pdir / c["ref_image"] for c in d["script"].get("characters", [])
-            if c["id"] in scene.get("characters", []) and c.get("ref_image")]
+    chars = {c["id"]: c for c in d["script"].get("characters", [])}
+    refs = [(f"character:{chars[c]['name']}", pdir / chars[c]["ref_image"]) for c in _visible(d, shot)
+            if c in chars and chars[c].get("ref_image")]
     style = d.get("style_ref")
     if style and (pdir / style) != out and (pdir / style).exists():
-        refs.append(pdir / style)  # the approved test image sets the look for every other image
+        refs.append(("style", pdir / style))  # the approved test image sets the look for every other image
     return refs
 
 
-def _draw(slug: str, shot_id: str, out: Path) -> None:
+def _shot_prompt(d: dict, shot: dict, body: str, avoid: str = "") -> str:
+    """Style + the shot, with the exact people count and the real setting spelled out."""
+    chars = {c["id"]: c for c in d["script"].get("characters", [])}
+    people = [chars[c] for c in _visible(d, shot) if c in chars]
+    extra = int(shot.get("extra_people") or 0)
+    lines = [d["script"]["style_bible"], "", body]
+    if "people_in_frame" in shot:
+        if not people and not extra:
+            lines.append("\nNo people in this picture.")
+        else:
+            n = len(people) + extra
+            who = "; ".join(f"{c['name']}: {c['description_en']}" for c in people)
+            lines.append(f"\nExactly {n} {'person' if n == 1 else 'people'} in the picture"
+                         + (f" - {who}" if who else "") + (f"; plus {extra} unnamed" if extra and people else "")
+                         + ". Each person appears only once.")
+    if shot.get("setting"):
+        lines.append(f"Setting and its only light sources: {shot['setting']}. Nothing that doesn't belong there.")
+    if avoid:
+        lines.append(f"A previous attempt had these problems - avoid them: {avoid}")
+    return "\n".join(lines)
+
+
+def _draw(slug: str, shot_id: str, out: Path, avoid: str = "") -> None:
     """Draw one shot's first frame to `out` (safety-rewrites the prompt once if blocked)."""
     d = storage.load(slug)
     shot = storage.find_shot(d, shot_id)
     refs = _image_refs(d, slug, shot, out)
     try:
-        gemini.image(f"{d['script']['style_bible']}\n\n{shot['image_prompt_en']}", out, refs=refs)
+        gemini.image(_shot_prompt(d, shot, shot["image_prompt_en"], avoid), out, refs=refs)
     except GenerationBlocked as e:
         safer = llm.rewrite_prompt_safe(shot["image_prompt_en"], str(e))
-        gemini.image(f"{d['script']['style_bible']}\n\n{safer}", out, refs=refs)
+        gemini.image(_shot_prompt(d, shot, safer, avoid), out, refs=refs)
         _update_shot(slug, shot_id, image_prompt_en=safer)
         _log(slug, f"Shot {shot_id}: image prompt rewritten after a safety block")
 
@@ -156,10 +195,12 @@ def make_test_image(slug: str, feedback: str = "", prompt: Optional[str] = None)
     _progress(slug, 2, 3, f"Drawing test image #{n} (shot {t['shot_id']})…")
     try:
         _draw(slug, t["shot_id"], out)
+        qa = inspect_and_fix(slug, t["shot_id"], out)
     except Exception:
         storage.update(slug, lambda x: x["test"]["image"].update(status="failed"))
         raise
     storage.update(slug, lambda x: x["test"]["image"].update(file=storage.rel(out, slug), status="ready"))
+    _update_shot(slug, t["shot_id"], focus=qa.get("focus", []))
     _log(slug, f"Test image #{n} generated for shot {t['shot_id']}: images/{out.name}")
 
 
@@ -184,11 +225,31 @@ def approve_test_image(slug: str) -> List[str]:
     return [s["id"] for s in storage.all_shots(storage.load(slug)) if s["id"] != shot["id"]]
 
 
+def inspect_and_fix(slug: str, shot_id: str, out: Path) -> dict:
+    """The picture inspector looks at a fresh picture; a serious problem (same person twice, wrong head count,
+    a prop that doesn't belong, text…) is redrawn ONCE automatically. Returns the inspection (with focal points)."""
+    d = storage.load(slug)
+    shot = storage.find_shot(d, shot_id)
+    chars = {c["id"]: c["name"] for c in d["script"].get("characters", [])}
+    args = (shot["image_prompt_en"], shot.get("setting", ""), [chars.get(c, c) for c in _visible(d, shot)],
+            int(shot.get("extra_people") or 0))
+    qa = inspect.check(out, *args)
+    if not qa["ok"]:
+        _log(slug, f"Shot {shot_id}: inspector found {qa['fix'][:200]} - redrawing once")
+        first = qa["fix"]
+        _draw(slug, shot_id, out, avoid=first)
+        qa = inspect.check(out, *args)
+        qa["auto_fixed"] = first
+    return qa
+
+
 def _render_image(slug: str, shot_id: str) -> None:
     shot = storage.find_shot(storage.load(slug), shot_id)
     out = storage.image_file(slug, shot)
     _draw(slug, shot_id, out)
-    _update_shot(slug, shot_id, image=storage.rel(out, slug), image_status="done", error=None)
+    qa = inspect_and_fix(slug, shot_id, out)
+    _update_shot(slug, shot_id, image=storage.rel(out, slug), image_status="done", error=None,
+                 focus=qa.get("focus", []), qa={k: qa[k] for k in ("ok", "fix", "auto_fixed") if qa.get(k) is not None})
 
 
 def generate_images(slug: str, shot_ids: List[str]) -> None:

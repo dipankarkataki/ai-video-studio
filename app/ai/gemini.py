@@ -152,12 +152,19 @@ def image(prompt: str, out_path: Path, refs: Optional[List[Path]] = None, aspect
         ref_imgs = []
     else:
         contents = [f"{prompt}\n\n{NO_TEXT}"]
-        ref_imgs = [Image.open(p) for p in (refs or []) if p and Path(p).exists()]
+        # a ref is a path, or (label, path): "character:Reema" (a design sheet) or "style" (the approved look)
+        labelled = [(r if isinstance(r, tuple) else ("reference", r)) for r in (refs or [])]
+        ref_imgs = [(lab, Image.open(p)) for lab, p in labelled if p and Path(p).exists()]
     if ref_imgs:
-        contents[0] = ("Use the attached reference image(s) to keep every character's design, colours and "
-                       "proportions, and the overall art style, rendering and colour grading exactly the same. "
-                       "Do not copy the reference's composition - draw the scene described below.\n\n" + contents[0])
-        contents.extend(ref_imgs)
+        contents[0] = ("REFERENCE IMAGES are attached after this text. A CHARACTER SHEET shows ONE person from two "
+                       "angles side by side: keep that person's face, build, hair, wardrobe and colours exactly, and "
+                       "draw them only ONCE. The STYLE reference sets only the art style, rendering, colour grading "
+                       "and lighting quality: never copy its composition, people, objects, props or light sources. "
+                       "Draw exactly the scene described below.\n\n" + contents[0])
+        for lab, im in ref_imgs:
+            name = lab.split(":", 1)[1] if lab.startswith("character:") else ""
+            contents += [f"CHARACTER SHEET - {name} (one person, two angles)" if name else
+                         "STYLE reference (art style and colour grading only)" if lab == "style" else "Reference", im]
 
     def call():
         try:

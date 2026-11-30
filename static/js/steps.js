@@ -237,6 +237,8 @@ function renderShot(sh, mode) {
         <div class="row"><b>Shot ${esc(sh.id)}</b>${isTest ? `<span class="badge done">approved test</span>` : ""}<span class="meta">${sh.duration}s</span>
           <span class="grow"></span>image ${st(sh.image_status)} ${mode !== "images" ? `clip ${st(sh.clip_status)}` : ""}</div>
         ${sh.error ? `<div class="err">${esc(sh.error)}</div>` : ""}
+        ${sh.qa?.auto_fixed ? `<div class="meta" title="${esc(sh.qa.auto_fixed)}">🛠 Auto-fixed by the inspector: ${esc(sh.qa.auto_fixed.slice(0, 90))}</div>` : ""}
+        ${sh.qa && sh.qa.ok === false ? `<div class="err">Inspector: ${esc((sh.qa.fix || "").slice(0, 140))} - check before approving</div>` : ""}
         <details><summary class="meta">Prompts & reject</summary>
           <label>Image prompt</label><textarea class="sh-img">${esc(sh.image_prompt_en)}</textarea>
           <label>Motion prompt</label><textarea class="sh-mot">${esc(sh.motion_prompt_en)}</textarea>

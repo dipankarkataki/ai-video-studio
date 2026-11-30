@@ -513,8 +513,12 @@ SHOTS_SCHEMA = {
                                 "motion_prompt_en": {"type": "string", "description": "What moves during the shot: action + camera move, and the end state. Short and concrete."},
                                 "narration_part": {"type": "string", "description": "The part of the scene's Hindi narration this shot covers (copied exactly)."},
                                 "continuity": {"type": "string", "description": "Continuity notes with the previous/next shot (same props, lighting, screen direction)."},
+                                "people_in_frame": {"type": "array", "items": {"type": "string"}, "description": "Ids of the named characters VISIBLE in this picture, each once. Empty if none is visible."},
+                                "extra_people": {"type": "integer", "description": "How many other, unnamed people are visible (0 if none)."},
+                                "setting": {"type": "string", "description": "Exact place, time and the light sources that really exist there (e.g. 'inside a moving 1960s car at night: dashboard glow, headlights, moonlight')."},
                             },
-                            "required": ["image_prompt_en", "motion_prompt_en", "narration_part", "continuity"],
+                            "required": ["image_prompt_en", "motion_prompt_en", "narration_part", "continuity",
+                                         "people_in_frame", "extra_people", "setting"],
                         },
                     },
                 },
@@ -525,18 +529,39 @@ SHOTS_SCHEMA = {
     "required": ["scenes"],
 }
 
-SHOTS_SYSTEM = """You are a storyboard artist for animated YouTube videos.
-Each scene's Hindi narration has a measured duration. You split each scene into EXACTLY the
-requested number of shots; each shot is one picture on screen for its share of the scene (animated with a
-subtle camera move, or an AI video clip of up to 8 seconds).
-Do not change the narration.
+SHOTS_SYSTEM = """You are a senior storyboard artist and film editor for a top YouTube channel, where holding
+the viewer's attention every second decides whether the video succeeds.
+Each scene's Hindi narration has a measured duration. You split each scene into EXACTLY the requested number of
+shots; each shot is one picture on screen while its part of the narration is spoken (the editor adds camera moves
+and punch-ins on it, or it becomes an AI video clip of up to 8 seconds). Do not change the narration.
 
-- Shots inside a scene follow the narration's progression in order; together they cover all of it.
-- image_prompt_en: a complete, self-contained description of the first frame (subject, setting, time,
-  mood, lighting, composition, camera framing). Re-describe characters every time using their exact
-  descriptions. Do NOT repeat the global style - it is added automatically.
-- motion_prompt_en: simple, physically plausible motion achievable in a few seconds, plus a camera
-  move (slow push-in, pan left, static, etc.) and the state it ends in. Characters must NOT talk or lip-sync.
+PICTURE = WORDS. narration_part is exactly the words spoken while this picture is on screen (copied exactly, in
+order; together the shots cover the whole narration). The picture must show what those words are about at that
+moment: the thing being described, the speaker when someone talks (or the listener reacting), the object named.
+
+PEOPLE - get this exactly right:
+- people_in_frame lists the named characters VISIBLE in the picture. Each person appears ONCE - never two copies
+  of the same person, never a mirror twin. extra_people counts any unnamed people (crowd, villagers).
+- image_prompt_en states the exact count, e.g. "Exactly two people: Reema (…) on the left and Bimal (…) on the right."
+  or "No people in the frame." Re-describe each visible character with their exact description every time.
+- Don't put a character in the frame unless the words need them; one or two people per picture reads best.
+
+LOGIC OF THE PLACE - setting names the exact place, time and the light sources that really exist there. Props,
+lights, wardrobe and actions must make sense for that place, the era and what is happening: inside a moving car at
+night the light comes from the dashboard, headlights and the moon - nobody holds a lantern or candle in a car; a
+modern office has no torches; indoors there is no fog. The genre's mood comes from lighting, colour, framing and
+expression - never from adding props that don't belong.
+
+EDITING FOR ATTENTION (still pictures must never feel static):
+- Every picture is visually different from the one before: change shot size (wide / medium / close-up / extreme
+  close-up of an object or eyes), angle (low, high, over-the-shoulder, POV) or subject. No two similar pictures in a row.
+- Strong, simple composition with one clear focal point (a face, a hand, an object) - it is what the editor
+  punches in on. Faces show clear emotion. Leave depth: foreground, subject, background.
+- The very first shot of the video is the hook: the most striking, intriguing picture of the story.
+- image_prompt_en: a complete, self-contained description (subject, action, setting, time, lighting from the
+  real light sources, composition, framing). Do NOT repeat the global style - it is added automatically.
+- motion_prompt_en: simple, physically plausible motion plus a camera move (slow push-in, pan left, static…) and
+  the end state. Characters must NOT talk or lip-sync.
 - Keep characters, wardrobe, props, location, colour and screen direction consistent across shots.
 - Never include text, letters, captions, subtitles, signs or logos."""
 
@@ -561,7 +586,8 @@ def plan_shots(script: dict, scene_specs: List[dict], genre: str = "", channel_b
         n = spec["n_shots"]
         if not shots:
             shots = [{"image_prompt_en": spec["visual_en"], "motion_prompt_en": "slow cinematic push-in",
-                      "narration_part": spec["narration_hi"], "continuity": ""}]
+                      "narration_part": spec["narration_hi"], "continuity": "",
+                      "people_in_frame": list(spec.get("characters") or [])[:2], "extra_people": 0, "setting": ""}]
         while len(shots) < n:  # pad by reusing the last shot idea with a different camera move
             last = dict(shots[-1])
             last["motion_prompt_en"] += ", camera slowly pans to reveal more of the scene"

@@ -82,6 +82,9 @@ def studio(tmp_path, monkeypatch):
     monkeypatch.setattr(gemini, "tts", fake_tts)
     monkeypatch.setattr(gemini, "image", fake_image)
     monkeypatch.setattr(gemini, "read_text_in_image", lambda p: "उल्लू")
+    from app.ai import inspect
+    monkeypatch.setattr(inspect, "check", lambda *a, **k: {"ok": True, "problems": [], "fix": "",
+                                                            "focus": [{"label": "face", "x": 0.4, "y": 0.2, "w": 0.2, "h": 0.3}]})
     monkeypatch.setattr(llm, "research", fake_research)
     monkeypatch.setattr(llm, "generate_script", fake_script)
     monkeypatch.setattr(llm, "plan_shots", fake_plan_shots)

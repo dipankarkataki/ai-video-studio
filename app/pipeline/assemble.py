@@ -15,6 +15,35 @@ from app.core.config import (MUSIC_DIR, STILLS_MODE)
 from app.pipeline.jobs import _log, _p, _progress
 
 
+def shot_spans(sc: dict) -> List[float]:
+    """How long each picture of a scene stays on screen, so it shows WHILE its own words are spoken.
+    Each shot's share follows the length of its narration_part; the cut points then snap to the nearest real pause
+    between recorded lines (when the scene has a line timeline). The scene's trailing pause goes to the last shot."""
+    shots = sc.get("shots") or []
+    n = len(shots)
+    total = float(sc.get("scene_duration") or 0)
+    if n <= 1:
+        return [total] * n
+    speech = float(sc.get("audio_duration") or total)
+    weights = [len((s.get("narration_part") or "").strip()) for s in shots]
+    if min(weights) == 0:
+        weights = [1] * n
+    cuts, acc = [], 0.0
+    ends = sorted(e["end"] for e in sc.get("timeline") or [] if e.get("kind") == "line")
+    for w in weights[:-1]:
+        acc += w
+        t = speech * acc / sum(weights)
+        near = min(ends, key=lambda e: abs(e - t)) if ends else None
+        cuts.append(near if near is not None and abs(near - t) <= 1.5 else t)
+    edges, out = [0.0], []
+    for c in cuts:                                   # keep cuts in order and every shot at least 1.2 s
+        edges.append(min(max(c, edges[-1] + 1.2), total - 1.2 * (n - len(edges))))
+    edges.append(total)
+    for a, b in zip(edges, edges[1:], strict=False):
+        out.append(round(max(0.5, b - a), 3))
+    return out
+
+
 def assemble(slug: str, preview: bool = False) -> None:
     """preview=True builds a free animatic from the still images (no Veo needed)."""
     d = storage.load(slug)
@@ -35,10 +64,12 @@ def assemble(slug: str, preview: bool = False) -> None:
         d = storage.load(slug)
         scenes = d["script"]["scenes"]
 
+    beat = 5.5 if g["kb"] <= 0.08 else 4.5   # slow, eerie genres hold each framing a little longer
     for i, sc in enumerate(scenes):
         _progress(slug, i, total, f"Assembling scene {i + 1}/{total}")
         parts = []
-        for sh in sc["shots"]:
+        spans = shot_spans(sc)
+        for k, sh in enumerate(sc["shots"]):
             norm = work / f"norm_{storage.shot_stem(sh)}.mp4"
             clip = pdir / sh["clip"].split("?")[0] if sh.get("clip") else None
             if not preview and not STILLS_MODE and clip and clip.exists() and sh.get("clip_status") == "done":
@@ -46,11 +77,13 @@ def assemble(slug: str, preview: bool = False) -> None:
             else:
                 if not preview and not STILLS_MODE:
                     fallbacks.append(sh["id"])
-                # stills: the shot is exactly as long as its share of the narration (no 4/6/8s clip rounding)
-                secs = sh["duration"] if not STILLS_MODE else sc["scene_duration"] / len(sc["shots"]) + 0.1
-                media.still_to_clip(storage.image_file(slug, sh), secs, norm,
-                                    motion=media.kb_motion(sh.get("motion_prompt_en", ""), order[sh["id"]]),
-                                    amount=g["kb"])
+                # stills: on screen exactly while its own words are spoken (picture = words)
+                motion = media.kb_motion(sh.get("motion_prompt_en", ""), order[sh["id"]])
+                if STILLS_MODE:
+                    parts += media.still_edit(storage.image_file(slug, sh), spans[k] + 0.04, norm, motion=motion,
+                                              amount=g["kb"], focus=sh.get("focus"), beat=beat)
+                    continue
+                media.still_to_clip(storage.image_file(slug, sh), sh["duration"], norm, motion=motion, amount=g["kb"])
             parts.append(norm)
         scene_out = work / f"scene_{sc['id']:03}.mp4"
         bed = _scene_bed(sc, work, f"{suffix_tag}{sc['id']:03}") if bed_volume > 0 else None

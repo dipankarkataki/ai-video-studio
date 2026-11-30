@@ -9,7 +9,7 @@ from app.ai import llm
 from app.media import sounds
 from app.studio import storage
 from app.core.config import STILLS_MODE
-from app.pipeline.images import generate_images, write_scene_plan
+from app.pipeline.images import framing_fields, generate_images, write_scene_plan
 from app.pipeline.jobs import _channel_brief, _log, _p, _set_job, delete_rejected, shots_for
 from app.pipeline.script import script_markdown
 from app.pipeline.voice import record_voice
@@ -79,7 +79,7 @@ def _replan_scene(slug: str, scene_id: int) -> None:
             "id": f"{scene_id}{chr(97 + j)}", "scene": scene_id, "part": j + 1,
             "image_prompt_en": sh["image_prompt_en"], "motion_prompt_en": sh["motion_prompt_en"],
             "narration_part": sh.get("narration_part", ""), "continuity": sh.get("continuity", ""),
-            "duration": clip_len, "image": None, "image_status": "pending", "clip": None, "clip_status": "pending",
+            **framing_fields(sh, x["script"]), "duration": clip_len, "image": None, "image_status": "pending", "clip": None, "clip_status": "pending",
             "error": None} for j, sh in enumerate(planned)]
         s["sound"] = snd or s.get("sound") or {"layers": [], "mood": ""}
     storage.update(slug, fn)

@@ -134,6 +134,7 @@ def extract_text(file: UploadFile = File(...)):
 
 class SettingsBody(BaseModel):
     monthly_budget_usd: Optional[float] = Field(None, ge=0, le=100000)
+    changes: Optional[dict] = None          # {SETTING_KEY: value | None (= back to default)}
 
 
 @router.get("/api/settings")
@@ -146,12 +147,34 @@ def get_settings():
             "video": {"mode": "stills" if config.STILLS_MODE else "ai", "resolution": f"{config.WIDTH}x{config.HEIGHT}",
                       "burn_subtitles": config.CAN_BURN_SUBTITLES, "max_parallel": config.GEMINI_MAX_PARALLEL,
                       "veo_price": config.VEO_PRICE_PER_SECOND},
-            "auto_review": config.AUTO_SCRIPT_REVIEW, "backup_dir": str(config.BACKUP_DIR)}
+            "auto_review": config.AUTO_SCRIPT_REVIEW, "backup_dir": str(config.BACKUP_DIR),
+            "groups": prefs.describe(), "history": prefs.history(), "database": _db_status(),
+            "can_burn_subtitles": config.CAN_BURN_SUBTITLES}
+
+
+def _db_status() -> dict:
+    from app import db
+    if not db.url():
+        return {"configured": False}
+    ok = db.enabled()
+    out = {"configured": True, "connected": ok, "where": "127.0.0.1:5434 (Docker: hindi-video-studio-db)"}
+    if ok:
+        try:
+            out["tables"] = {r["t"]: r["n"] for r in db.query(
+                """SELECT relname AS t, n_live_tup AS n FROM pg_stat_user_tables ORDER BY relname""")}
+        except Exception:  # noqa: BLE001
+            pass
+    return out
 
 
 @router.put("/api/settings")
 def put_settings(body: SettingsBody):
-    return prefs.save({"monthly_budget_usd": body.monthly_budget_usd})
+    try:
+        if body.changes is not None:
+            return prefs.save(body.changes)
+        return prefs.save({"monthly_budget_usd": body.monthly_budget_usd})
+    except (ValueError, TypeError) as e:
+        raise HTTPException(400, str(e))
 
 
 # ---------------------------------------------------------------- YouTube kit edits

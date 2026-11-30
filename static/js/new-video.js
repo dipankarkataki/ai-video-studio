@@ -51,8 +51,8 @@ function renderNewVideo(tplId, fromSlug) {
         <div class="row" style="margin-top:14px"><div class="grow"><label>Channel</label><select id="nChannel"></select></div></div>
         <div id="partsMode" class="parts-mode" hidden>
           <label>Longer than 15 minutes - how to publish the parts?</label>
-          <label class="check"><input type="radio" name="partsMode" value="episodes" checked> <span><b>Separate episodes</b> <span class="meta">(recommended) - each part is its own video of ≤ 15 min with the channel's intro and ending, a recap and a cliffhanger</span></span></label>
-          <label class="check"><input type="radio" name="partsMode" value="one"> <span><b>One long video</b> <span class="meta">- the parts are joined at the end</span></span></label></div>
+          <label class="check"><input type="radio" name="partsMode" value="episodes" ${SYS.prefs?.LONG_VIDEO_MODE === "one" ? "" : "checked"}> <span><b>Separate episodes</b> <span class="meta">(recommended) - each part is its own video of ≤ 15 min with the channel's intro and ending, a recap and a cliffhanger</span></span></label>
+          <label class="check"><input type="radio" name="partsMode" value="one" ${SYS.prefs?.LONG_VIDEO_MODE === "one" ? "checked" : ""}> <span><b>One long video</b> <span class="meta">- the parts are joined at the end</span></span></label></div>
         <div id="channelInfo" class="meta" style="margin-top:6px"></div>
       </div>
 

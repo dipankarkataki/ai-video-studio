@@ -4,6 +4,7 @@ import time
 from fastapi import HTTPException
 
 from app.core import config
+from app.studio import prefs
 from app.studio import dialogue
 from app.ai import gemini
 from app.studio import genres
@@ -36,6 +37,8 @@ def system():
         "veo_max_seconds": config.VEO_MAX_SECONDS,
         "veo_price_per_second": config.VEO_PRICE_PER_SECOND,
         "stills_mode": config.STILLS_MODE,
+        "prefs": {k: prefs.value(k) for k in ("IMAGE_MODE_DEFAULT", "DEFAULT_UPLOAD_PRIVACY", "LONG_VIDEO_MODE",
+                                              "USE_ATTENTION_MODEL")},
         "still_seconds": config.STILL_SECONDS,
         "genres": genres.public(),
         "dialogue": dialogue.public(),

@@ -179,3 +179,15 @@ class Studio:
 
 def project_dir(slug: str) -> Path:
     return storage.project_dir(slug)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_settings_and_db(tmp_path, monkeypatch):
+    """No test may touch the real studio database or the real settings file."""
+    from app import db
+    from app.studio import prefs
+    monkeypatch.setenv("DATABASE_URL", "")
+    db.reset()
+    monkeypatch.setattr(prefs, "FILE", tmp_path / "_settings.json")
+    yield
+    db.reset()

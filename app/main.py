@@ -50,10 +50,14 @@ def _start_db() -> None:
     """Migrate the studio database in the background (the studio runs without it)."""
     import threading
 
+    from app.studio import prefs
+    prefs.apply()                       # saved settings (file mirror) right away; the database copy follows
+
     def go():
         try:
             from app import db
             db.migrate()
+            prefs.startup()
         except Exception as e:  # noqa: BLE001
             logs.get("db").warning("database not ready: %s", str(e)[:200])
     threading.Thread(target=go, daemon=True, name="db-migrate").start()

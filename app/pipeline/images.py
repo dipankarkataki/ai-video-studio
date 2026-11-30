@@ -229,6 +229,9 @@ def inspect_and_fix(slug: str, shot_id: str, out: Path) -> dict:
     """The picture inspector looks at a fresh picture; a serious problem (same person twice, wrong head count,
     a prop that doesn't belong, text…) is redrawn ONCE automatically. Returns the inspection (with focal points)."""
     d = storage.load(slug)
+    from app.studio import prefs
+    if not prefs.for_video(d, "INSPECT_PICTURES"):
+        return {"ok": True, "focus": []}
     shot = storage.find_shot(d, shot_id)
     chars = {c["id"]: c["name"] for c in d["script"].get("characters", [])}
     args = (shot["image_prompt_en"], shot.get("setting", ""), [chars.get(c, c) for c in _visible(d, shot)],

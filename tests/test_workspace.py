@@ -125,3 +125,29 @@ def test_own_sounds_upload_choose_delete_restore(client, monkeypatch, tmp_path):
     tid = client.get("/api/library/trash").json()["items"][0]["id"]
     assert client.post(f"/api/library/trash/{tid}/restore").status_code == 200
     assert sounds.library()
+
+
+def test_settings_page_saves_validates_and_snapshots(studio):
+    from app.api import workspace
+    from app.api.schemas import NewProject
+    from app.studio import prefs, storage
+    from app.api import projects
+    groups = workspace.get_settings()["groups"]
+    assert {g["id"] for g in groups} >= {"video", "cost", "models", "engine", "growth", "storage"}
+    workspace.put_settings(workspace.SettingsBody(changes={"VIDEO_TARGET_MIN": 10, "AUTO_SCRIPT_REVIEW": False,
+                                                           "PRICE_IMAGE": [0.5, 50]}))
+    from app.core import config
+    from app.studio import series
+    assert prefs.value("VIDEO_TARGET_MIN") == 10 and series.PART_TARGET_MIN == 10.0       # applied live
+    assert config.PRICES["image"] == (0.5, 50.0)
+    slug = projects.create(NewProject(topic="snapshot", duration_min=0.5, research=False))["slug"]
+    studio.wait(slug)
+    assert storage.load(slug)["settings"]["studio"]["AUTO_SCRIPT_REVIEW"] is False          # the video keeps it
+    workspace.put_settings(workspace.SettingsBody(changes={"AUTO_SCRIPT_REVIEW": True}))
+    assert prefs.for_video(storage.load(slug), "AUTO_SCRIPT_REVIEW") is False                 # later change doesn't touch it
+    import pytest
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException):
+        workspace.put_settings(workspace.SettingsBody(changes={"VIDEO_TARGET_MIN": 99}))     # out of range
+    workspace.put_settings(workspace.SettingsBody(changes={"VIDEO_TARGET_MIN": None, "PRICE_IMAGE": None}))   # back to defaults
+    assert prefs.value("VIDEO_TARGET_MIN") == 15.0

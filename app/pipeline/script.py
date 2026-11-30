@@ -7,7 +7,6 @@ from app.studio import genres
 from app.ai import llm
 from app.studio import series
 from app.studio import storage
-from app.core.config import AUTO_SCRIPT_REVIEW
 from app.core.errors import QuotaExhausted
 from app.pipeline.jobs import _channel_brief, _log, _p, _progress, delete_rejected, ensure_brief
 
@@ -67,7 +66,8 @@ def write_script(slug: str, feedback: str = "") -> None:
         data.setdefault("log", []).append({"at": time.time(), "event": f"Script draft v{version} written"
                                            + (f" (feedback: {feedback[:150]})" if feedback else "")})
     storage.update(slug, fn)
-    if AUTO_SCRIPT_REVIEW:
+    from app.studio import prefs
+    if prefs.for_video(storage.load(slug), "AUTO_SCRIPT_REVIEW"):   # as when this video was created
         review_script(slug)
 
 

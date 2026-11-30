@@ -507,12 +507,15 @@ def insights() -> dict:
 # ------------------------------------------------------------------ autopilot (runs in the background)
 
 def autopilot_tick() -> Optional[str]:
-    """Daily sync and a weekly analysis for every channel profile linked to a connected YouTube channel."""
-    from app.studio import channels
+    """Sync, analysis and the demand map for every channel profile linked to a connected YouTube channel - on the
+    schedule set on the Settings page (Growth automation)."""
+    from app.studio import channels, prefs
+    if not prefs.value("AUTOPILOT"):
+        return None
     did = []
     from app.studio import trends
     accs = youtube.accounts()
-    if accs and time.time() - (trends.demand().get("at") or 0) > 7 * 86400:   # the demand map, weekly
+    if accs and time.time() - (trends.demand().get("at") or 0) > float(prefs.value("DEMAND_EVERY_DAYS")) * 86400:
         with youtube.use(accs[0]["id"]):
             trends.scan()
         did.append("demand map")
@@ -538,12 +541,13 @@ def _tick_one() -> Optional[str]:
         return None
     did = []
     d = youtube.data()
-    if time.time() - (d.get("synced_at") or 0) > 23 * 3600:
+    from app.studio import prefs
+    if time.time() - (d.get("synced_at") or 0) > float(prefs.value("SYNC_EVERY_HOURS")) * 3600:
         youtube.sync()
         did.append("synced")
     ins = insights()
     newest = max((v["published"] for v in youtube.data().get("videos", [])), default="")
-    stale = time.time() - (ins.get("at") or 0) > 7 * 86400
+    stale = time.time() - (ins.get("at") or 0) > float(prefs.value("ANALYSE_EVERY_DAYS")) * 86400
     if stale or (newest and newest > time.strftime("%Y-%m-%d", time.localtime(ins.get("at") or 0))):
         analyze()
         did.append("analyzed")

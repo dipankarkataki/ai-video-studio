@@ -151,6 +151,19 @@ re-analyses weekly by itself. Click-through (impressions/CTR) arrives about 2 da
 competitor channels (@handles) under Market watch. Link a studio video to its upload in the videos table if the
 title changed (results then map to its scenes).
 
+### ⚙ Settings - everything in one place
+
+The Settings page holds every configuration, in accordions: Appearance · Video defaults · Cost & budget · AI models
+& prices · Video engine · Growth automation · Storage & backups · Channels & YouTube (profiles and their YouTube
+channel, connected channels, competitors, key status) · Usage & spend · Database · System check · Change history.
+Each setting says when a change takes effect (**applies now**, **new videos**, or **after a restart**) and whether
+it is the default or your saved value (with "reset to default"). Saved values live in the studio database
+(`app_settings`, every change in `app_settings_history`) with a file copy (`workspace/settings.json`) and win over
+`.env`, so nothing resets on restart. **A video keeps the settings it was created with** (its snapshot: script
+check, picture inspector, subtitles), so changing a setting never changes a video already being made. API keys
+stay in `.env` and are only shown as connected / missing. Per-video settings (voice, music, intro…) stay on each
+video's page; channel profiles on the Channels page.
+
 ### 💰 Economy pictures (half price, same quality)
 
 When you approve the test picture you choose **✅ Draw now** or **💰 Economy**. Economy sends every picture through

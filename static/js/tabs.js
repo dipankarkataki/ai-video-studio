@@ -326,12 +326,12 @@ async function loadUploadCard() {
     const resumable = (u.uploads || {}).video?.session;
     body = `<div class="row"><span class="meta">To</span><b>📺 ${esc(dest.title)}</b></div>
       <div class="row up-privacy">${[["private", "Private"], ["unlisted", "Unlisted"], ["public", "Public"], ["schedule", "Schedule"]]
-        .map(([v, l]) => `<label class="check"><input type="radio" name="upPriv" value="${v}" ${v === "private" ? "checked" : ""}> ${l}</label>`).join("")}
+        .map(([v, l]) => `<label class="check"><input type="radio" name="upPriv" value="${v}" ${v === (SYS.prefs?.DEFAULT_UPLOAD_PRIVACY || "private") ? "checked" : ""}> ${l}</label>`).join("")}
         <input type="datetime-local" id="upWhen" hidden></div>
       <label class="check"><input type="checkbox" id="upKids" ${u.kids ? "checked" : ""}> Made for kids</label>
       <div class="meta">Title, description with chapters, tags, category, Hindi language and the thumbnail go with it.
         "Altered or synthetic content" is declared automatically (AI voice and pictures).</div>
-      <div class="meta" id="upAudit" hidden>⚠ Until your Google Cloud project passes YouTube's free API audit, YouTube keeps API uploads private -
+      <div class="meta" id="upAudit" ${(SYS.prefs?.DEFAULT_UPLOAD_PRIVACY || "private") === "private" ? "hidden" : ""}>⚠ Until your Google Cloud project passes YouTube's free API audit, YouTube keeps API uploads private -
         <a href="https://support.google.com/youtube/contact/yt_api_form" target="_blank" rel="noopener">request the audit</a>, or switch it to public in YouTube Studio once allowed.</div>
       <button class="primary" id="upGo" ${busy() ? "disabled" : ""} style="margin-top:8px">📤 ${resumable ? "Continue the upload" : "Upload to YouTube"}</button>`;
   }

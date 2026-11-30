@@ -281,49 +281,7 @@ function drawLibrary() {
 
 // ------------------------------------------------------------------ Settings
 
-async function renderSettingsPage(section) {
-  setTop([["Settings"]], "");
-  let s;
-  try { s = await api("GET", "/api/settings"); } catch (e) { return toast("⚠️ " + e.message); }
-  const theme = localStorage.getItem("theme") || "dark";
-  const secs = [["appearance", "Appearance"], ["usage", "Usage & budget"], ["keys", "Keys & integrations"], ["video", "Video & render"],
-    ["models", "Models"], ["system", "Storage, backups & system check"]];
-  const badge = (ok, yes = "Connected", no = "Not set") => ok ? `<span class="ok-badge">${yes}</span>` : `<span class="no-badge">${no}</span>`;
-  $("#main").innerHTML = `<div class="settings-grid">
-    <nav class="settings-nav">${secs.map(([k, l]) => `<a href="#settings/${k}" class="${(section || "appearance") === k ? "on" : ""}">${l}</a>`).join("")}</nav>
-    <div>
-      <section class="sec" id="sec-appearance"><h2>Appearance</h2><div class="sub">How BHIM Studio looks on this computer.</div>
-        <div class="themes">${[["light", "Light", "#fff", "#f3f3f5"], ["dark", "Dark", "#141416", "#1b1b1e"], ["system", "Match system", "linear-gradient(90deg,#fff 50%,#141416 50%)", "transparent"]]
-          .map(([k, l, a, b]) => `<button class="theme-card ${theme === k ? "on" : ""}" data-theme-pick="${k}"><div class="sw" style="background:${a}"><i style="background:${b}"></i><i style="background:${b}"></i></div><b>${l}</b></button>`).join("")}</div></section>
-      <section class="sec" id="sec-usage"><h2>Usage &amp; budget</h2><div class="sub">This month · resets on the 1st. Estimates from token counts - your Google bill is exact.</div>
-        <div class="card flush"><div class="srow"><div class="grow"><b>Monthly budget (US$)</b><span class="meta">A reminder when you pass it - work is never stopped or capped.</span></div>
-          <input id="budget" type="number" min="0" step="1" placeholder="no budget" value="${s.effective_budget ?? ""}" style="width:160px"><button class="small primary" id="saveBudget">Save</button></div></div>
-        <div id="spendPage" style="margin-top:16px"></div></section>
-      <section class="sec" id="sec-keys"><h2>Keys &amp; integrations</h2><div class="sub">Keys live only in <code>.env</code> (readable only by you) and are never shown here or sent anywhere except their own service.</div>
-        <div class="card flush">
-          <div class="srow"><div class="grow"><b>Google Gemini</b><span class="meta">Writing, research, images, narration, reading files</span></div>${badge(s.keys.gemini, "Connected", "Missing")}</div>
-          <div class="srow"><div class="grow"><b>Freesound</b><span class="meta">Optional, free: a large library of CC0 sound effects</span></div>${badge(s.keys.freesound, "Connected", "Not set")}</div></div>
-        <div class="meta" style="margin-top:8px">To add or replace a key: edit <code>.env</code> (see <code>.env.example</code>), then restart with <code>./run.sh</code>.</div></section>
-      <section class="sec" id="sec-video"><h2>Video &amp; render</h2><div class="card flush">
-          <div class="srow"><div class="grow"><b>Scene visuals</b><span class="meta">VIDEO_MODE in .env</span></div><span>${s.video.mode === "stills" ? "Stills with zoom/pan (free)" : `AI video clips (≈ $${s.video.veo_price}/s)`}</span></div>
-          <div class="srow"><div class="grow"><b>Resolution</b></div><span>1080p (${esc(s.video.resolution)})</span></div>
-          <div class="srow"><div class="grow"><b>Subtitles</b><span class="meta">Burning in Hindi subtitles needs FFmpeg with libass</span></div><span>${s.video.burn_subtitles ? "Burned in + .srt" : ".srt only"}</span></div>
-          <div class="srow"><div class="grow"><b>AI calls at the same time</b><span class="meta">GEMINI_MAX_PARALLEL - more is faster but trips rate limits sooner</span></div><span>${s.video.max_parallel}</span></div>
-          <div class="srow"><div class="grow"><b>AI check of each script draft</b><span class="meta">AUTO_SCRIPT_REVIEW</span></div><span>${s.auto_review ? "On" : "Off"}</span></div></div></section>
-      <section class="sec" id="sec-models"><h2>Models</h2><div class="card flush">${Object.entries(s.models).map(([k, v]) => `<div class="srow"><div class="grow"><b>${esc(k[0].toUpperCase() + k.slice(1))}</b></div><code>${esc(v)}</code></div>`).join("")}</div>
-        <div class="meta" style="margin-top:8px">Change them in <code>.env</code>; check them with <code>.venv/bin/python -m app.ai.check_models</code>.</div></section>
-      <section class="sec" id="sec-system"><div id="healthPage"></div></section>
-    </div></div>`;
-  $$("[data-theme-pick]").forEach((b) => (b.onclick = () => { applyTheme(b.dataset.themePick); renderSettingsPage("appearance"); }));
-  $("#saveBudget").onclick = async () => {
-    const v = $("#budget").value.trim();
-    try { await api("PUT", "/api/settings", { monthly_budget_usd: v === "" ? 0 : +v }); toast("Saved"); loadOverview(); renderSpendPage(); }
-    catch (e) { toast("⚠️ " + e.message); }
-  };
-  renderSpendPage();
-  renderHealthPage();
-  if (section) setTimeout(() => $(`#sec-${section}`)?.scrollIntoView({ behavior: "smooth" }), 60);
-}
+// (the Settings page lives in settings.js)
 
 // ------------------------------------------------------------------ Agents & tools
 

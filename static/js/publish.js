@@ -33,8 +33,8 @@ function pubRow(x, mode) {
     else if (!x.destination) right = `<a href="#channels" class="meta">Choose its YouTube channel →</a>`;
     else if (!x.can_upload) right = `<a href="#grow" class="meta">Reconnect ${esc(x.destination)} to upload →</a>`;
     else right = `<div class="pub-up" data-slug="${esc(x.slug)}">
-        <select class="small pub-priv"><option value="private">Private</option><option value="unlisted">Unlisted</option>
-          <option value="public">Public</option><option value="schedule">Schedule…</option></select>
+        <select class="small pub-priv">${[["private", "Private"], ["unlisted", "Unlisted"], ["public", "Public"], ["schedule", "Schedule…"]]
+          .map(([v, l]) => `<option value="${v}" ${v === (SYS.prefs?.DEFAULT_UPLOAD_PRIVACY || "private") ? "selected" : ""}>${l}</option>`).join("")}</select>
         <input type="datetime-local" class="small pub-when" hidden>
         <label class="check small"><input type="checkbox" class="pub-kids" ${x.kids ? "checked" : ""}> kids</label>
         <button class="small primary pub-go">${st.state === "paused" ? "Continue upload" : "📤 Upload"}</button></div>`;

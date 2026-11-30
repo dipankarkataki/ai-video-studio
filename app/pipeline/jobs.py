@@ -139,8 +139,9 @@ def _channel_brief(d: dict) -> str:
 
 
 def _attention_line(d: dict) -> str:
+    from app.studio import prefs
     g = (d.get("settings") or {}).get("genre")
-    if not g:
+    if not g or not prefs.value("USE_ATTENTION_MODEL"):
         return ""
     try:
         from app.studio import attention

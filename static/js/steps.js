@@ -217,8 +217,8 @@ function renderTestImage() {
     <div class="meta">Plan: ${shots.length} shots in total · see <code>production/scene-plan.md</code></div>
     ${footer(`<span class="grow meta">Approving uses this image as the style reference and draws the other <b>${shots.length - 1}</b> images
         (≈ ${money((shots.length - 1) * IMAGE_USD)} now, or ≈ ${money((shots.length - 1) * IMAGE_USD / 2)} in economy - same pictures, ready within minutes to hours).</span>
-      <button id="approveTestEco" ${!t.file || busy() ? "disabled" : ""} title="Gemini Batch mode: identical pictures at half price; usually minutes to a few hours, at most 24 h">💰 Approve → economy (half price)</button>
-      <button class="primary" id="approveTestImage" ${!t.file || busy() ? "disabled" : ""}>✅ Approve → draw now</button>`)}`;
+      <button class="${SYS.prefs?.IMAGE_MODE_DEFAULT === "now" ? "" : "primary"}" id="approveTestEco" ${!t.file || busy() ? "disabled" : ""} title="Gemini Batch mode: identical pictures at half price; usually minutes to a few hours, at most 24 h">💰 Approve → economy (half price)</button>
+      <button class="${SYS.prefs?.IMAGE_MODE_DEFAULT === "now" ? "primary" : ""}" id="approveTestImage" ${!t.file || busy() ? "disabled" : ""}>✅ Approve → draw now</button>`)}`;
 }
 
 // ---------------- 5/7/8. shot grid

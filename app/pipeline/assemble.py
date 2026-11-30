@@ -18,6 +18,9 @@ from app.pipeline.jobs import _log, _p, _progress
 def _beat(d: dict, g: dict) -> float:
     if d["settings"].get("beat_s"):
         return float(d["settings"]["beat_s"])
+    from app.studio import prefs
+    if not prefs.value("USE_ATTENTION_MODEL"):
+        return 5.5 if g["kb"] <= 0.08 else 4.5
     try:
         from app.studio import attention
         return float(attention.cached(d["settings"].get("genre", ""), d["settings"].get("channel_id") or "")["beat_s"])

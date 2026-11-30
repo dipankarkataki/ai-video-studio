@@ -2,6 +2,7 @@
 
 ## 2.4.0 — 30 Nov 2026 · A studio that plans, inspects, edits and learns
 
+- **Settings page**: every configuration in one place (accordions), editable in the app, stored in the database with history and a file copy, applied live where possible; videos keep the settings they were created with.
 - **Economy pictures**: Gemini Batch mode, same pictures at half price (resumable, Stop cancels, fallback). Cost estimates count cached tokens.
 - **Attention timing** learned per genre/channel from retention + market, applied to scripts and edits.
 - **Studio database** (Postgres in Docker, migrations, warehouse: YouTube history, retention, scenes, demand snapshots, costs, attention model).

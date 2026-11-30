@@ -14,7 +14,7 @@ from app.studio import series
 from app.studio import storage
 from app.ai import voices
 from fastapi import APIRouter
-from app.studio import advisor, episodes, trash
+from app.studio import advisor, episodes, prefs, trash
 from app.api.deps import _load, _require_idle, _require_stage
 from app.api.schemas import NewProject, PlanRequest, Settings
 
@@ -87,7 +87,8 @@ def create(body: NewProject):
     if body.duration_min > config.VIDEO_TARGET_MIN:  # over 15 min: made in parts of ≤ 15 min
         base = {"topic": body.topic.strip(), "settings": {
             "language_style": body.language_style, "audience": body.audience, "notes": body.notes, "voice": body.voice,
-            "pronunciations": {}, "burn_subtitles": True, "music_volume": 0.18, "title_card": True,
+            "pronunciations": {}, "burn_subtitles": bool(prefs.value("BURN_SUBTITLES")), "music_volume": 0.18, "title_card": True,
+            "studio": prefs.snapshot(),
             "intro_mode": "channel" if ch and ch.get("intro") else "default",
             "outro_mode": "channel" if ch and ch.get("outro") else "default",
             "genre": body.genre, "ambience_volume": g["bed"], "channel_id": ch["id"] if ch else None,
@@ -103,7 +104,8 @@ def create(body: NewProject):
         "stage": "research",
         "settings": {"duration_min": body.duration_min, "language_style": body.language_style,
                      "audience": body.audience, "notes": body.notes, "voice": body.voice,
-                     "pronunciations": {}, "burn_subtitles": True, "music_volume": 0.18,
+                     "pronunciations": {}, "burn_subtitles": bool(prefs.value("BURN_SUBTITLES")), "music_volume": 0.18,
+                     "studio": prefs.snapshot(),
                      "intro_mode": "channel" if ch and ch.get("intro") else "default",
                      "outro_mode": "channel" if ch and ch.get("outro") else "default",
                      "genre": body.genre, "ambience_volume": g["bed"], "channel_id": ch["id"] if ch else None,
@@ -143,6 +145,8 @@ def create(body: NewProject):
 
 def _learned_picture_s(genre: str, ch: Optional[dict]) -> float:
     """How long each picture stays on screen: the attention model for this genre and channel (else the default)."""
+    if not prefs.value("USE_ATTENTION_MODEL"):
+        return float(prefs.value("STILL_SECONDS"))
     try:
         from app.studio import attention
         return float(attention.cached(genre, (ch or {}).get("id") or "")["picture_s"])

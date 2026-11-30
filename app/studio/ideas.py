@@ -53,6 +53,8 @@ forests; rarely told episodes and side characters of the Puranas, epics and regi
 accounts, colonial-era records, memoirs; strange but documented phenomena. Every story must be specific: a named
 place, time and people. Skip the famous ones that have hundreds of videos (for example Bhangarh, Kuldhara, Dumas
 beach, Shaniwarwada, the most-told Ramayana/Mahabharata episodes) unless you have a genuinely new angle.
+Use the YouTube demand map when given: prefer genres and formats that are rising or open, avoid what is
+overdone, and give saturated genres a fresh angle.
 For each story, note what happened, where and when, and which sources you found."""
 
 CAND_SCHEMA = {"type": "object", "properties": {"ideas": {"type": "array", "items": {"type": "object", "properties": {
@@ -106,6 +108,7 @@ def discover(say=None) -> dict:
         "channel_genres": [genres.get(g)["label"] for g in gids],
         "what_works_on_this_channel": [w.get("insight") for w in ins.get("working", [])][:5],
         "lessons": [x["lesson"] for x in playbook.active(cid, 10)],
+        "demand_map": growth._demand_text(),
         "already_made_or_planned": made[:40] + yt_titles[:40]}, ensure_ascii=False)
     say("Searching the web for little-known stories that fit your channel…")
     resp = llm._generate(f"{context}\n\nToday is {time.strftime('%d %B %Y')}. Find 10-12 candidate stories.",

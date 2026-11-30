@@ -1,0 +1,220 @@
+// Openable insights: every point on the Grow page opens to show its reasoning, the data behind it and its sources.
+// Accordions keep the page short; a closed one shows how many items wait inside.
+
+function openDetail(title, html) {
+  let m = $("#detailModal");
+  if (!m) {
+    m = document.createElement("div");
+    m.id = "detailModal";
+    m.className = "dmodal";
+    m.innerHTML = `<div class="dmodal-shade"></div><div class="dmodal-box" role="dialog" aria-modal="true">
+      <div class="row dmodal-head"><b id="dmTitle" class="grow"></b><button class="small ghost" id="dmClose" aria-label="Close">✕</button></div>
+      <div id="dmBody"></div></div>`;
+    document.body.appendChild(m);
+    const close = () => { m.hidden = true; };
+    $(".dmodal-shade", m).onclick = close;
+    $("#dmClose", m).onclick = close;
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+  }
+  $("#dmTitle").innerHTML = title;
+  $("#dmBody").innerHTML = html;
+  m.hidden = false;
+  return $("#dmBody");
+}
+
+function evHtml(ev) {
+  // the evidence block: reasoning, the numbers (with their source) and how sure we are
+  if (!ev) return `<div class="meta">No evidence recorded (made by an older analysis - run it again for full evidence).</div>`;
+  if (typeof ev === "string") return `<div class="ev"><div>${esc(ev)}</div></div>`;
+  const conf = { high: "ok", medium: "wait", low: "bad" }[ev.confidence] || "";
+  return `<div class="ev"><div class="row"><b>Why</b><span class="pill ${conf}">${esc(ev.confidence || "?")} confidence</span></div>
+    <div style="margin:6px 0 10px">${esc(ev.reasoning || "")}</div>
+    ${(ev.data || []).length ? `<table class="tbl ev-tbl"><thead><tr><th>Data</th><th>Value</th><th>Source</th></tr></thead><tbody>
+      ${ev.data.map((d) => `<tr><td>${esc(d.metric)}</td><td><b>${esc(d.value)}</b></td><td class="meta">${/^https?:/.test(d.source) ? `<a href="${esc(d.source)}" target="_blank" rel="noopener">${esc(cut(d.source, 50))}</a>` : esc(d.source)}</td></tr>`).join("")}
+    </tbody></table>` : `<div class="meta">No numbers attached.</div>`}</div>`;
+}
+
+function acc(key, title, count, body, extra = "") {
+  const open = localStorage.getItem("acc-" + key);
+  const isOpen = open === null ? true : open === "1";
+  return `<details class="card acc" data-acc="${key}" ${isOpen ? "open" : ""}><summary><span class="acc-title">${title}</span>
+      ${count != null ? `<span class="acc-count ${count ? "" : "zero"}" title="${count} waiting">${count}</span>` : ""}<span class="grow"></span>${extra}<span class="acc-caret">▾</span></summary>
+    <div class="acc-body">${body}</div></details>`;
+}
+
+function bindAccordions() {
+  $$("details.acc").forEach((d) => d.addEventListener("toggle", () => localStorage.setItem("acc-" + d.dataset.acc, d.open ? "1" : "0")));
+}
+
+// ---------------------------------------------------------------- the three blocks
+
+function growHealth2(ins) {
+  const h = ins.health;
+  if (!h) return acc("health", "🩺 Channel health", null, `<div class="meta">No analysis yet. ${GROW.youtube.connected ? "Click Sync now." : "Connect YouTube, or find stories without it."}</div>`);
+  const cls = h.score >= 70 ? "ok" : h.score >= 45 ? "wait" : "bad";
+  const row = (x, kind, i) => `<button class="tip ${kind === "w" ? "ok" : "warn"} tip-btn" data-ins="${kind}${i}"><span class="tip-icon">${kind === "w" ? "✓" : "✕"}</span>
+    <span class="grow">${esc(cut(x.insight, 140))}</span><span class="open-hint">why ›</span></button>`;
+  return acc("health", `🩺 Channel health <span class="pill ${cls}">${h.score}/100</span>`, null,
+    `<div title="${esc(h.summary)}">${esc(cut(h.summary, 260))}</div>
+     ${(ins.working || []).slice(0, 3).map((x, i) => row(x, "w", i)).join("")}
+     ${(ins.not_working || []).slice(0, 3).map((x, i) => row(x, "n", i)).join("")}
+     <div class="meta" style="margin-top:6px">Analysed ${ins.at ? new Date(ins.at * 1000).toLocaleDateString() : ""} · ${ins.videos_analyzed || 0} videos</div>`,
+    `<span class="meta">${{ up: "↗ growing", down: "↘ slowing", flat: "→ steady", new: "new" }[h.trend] || ""}</span>`);
+}
+
+function growNext2(ins) {
+  const stories = (GROW.stories || {}).ideas || [];
+  const busyJob = GROW.job.state === "running";
+  const body = stories.length
+    ? stories.map((s) => `<a class="story-row" href="#story/${esc(s.id)}"><div class="grow"><b class="hi">${esc(s.title_hi)}</b>
+        <div class="meta">${storyBadge(s.crowding?.level)} · ${esc(genreInfo(s.genre).label)}${s.region ? " · 📍 " + esc(s.region) : ""}</div>
+        <div class="meta">${esc(cut(s.logline, 140))}</div></div><span class="story-go">Read the brief ›</span></a>`).join("")
+    : `<div class="meta">No researched stories yet.</div>`;
+  return acc("next", "🎯 Make next", stories.length, body + `<div class="row" style="margin-top:8px">
+    <button class="small ${stories.length ? "" : "primary"}" id="growStories" ${busyJob ? "disabled" : ""}>🔎 ${stories.length ? "Find more" : "Find"} unique stories</button>
+    <span class="meta">${GROW.stories?.at ? "found " + new Date(GROW.stories.at * 1000).toLocaleDateString() : "web research + YouTube check"}</span></div>`);
+}
+
+function growFix2(ins) {
+  const fx = GROW.fixes || [];
+  const body = fx.length ? fx.map((f) => `<button class="tip ${f.priority === "now" ? "warn" : "info"} tip-btn" data-fix="${esc(f.id)}">
+      <span class="tip-icon">${f.priority === "now" ? "❗" : "💡"}</span><span class="grow"><b>${esc(f.title)}</b>
+      <span class="meta" style="display:block">${esc(cut(f.detail, 110))}</span></span><span class="open-hint">open ›</span></button>`).join("")
+    : `<div class="meta">Nothing to fix right now 🎉</div>`;
+  const exp = (ins.experiments || [])[0];
+  return acc("fix", "🛠 Fix next", fx.length, body + (exp ? `<button class="tip info tip-btn" data-exp="0"><span class="tip-icon">🧪</span>
+      <span class="grow"><b>Try next:</b> ${esc(cut(exp.idea, 110))}</span><span class="open-hint">why ›</span></button>` : ""));
+}
+
+function fixDetail(f) {
+  const b = openDetail(esc(f.title), `<div class="row" style="margin-bottom:8px"><span class="pill ${f.priority === "now" ? "bad" : "wait"}">${esc(f.priority)}</span>
+      ${f.area ? `<span class="tag">${esc(f.area)}</span>` : ""}</div>
+    <div>${esc(f.detail || "")}</div>
+    ${(f.steps || []).length ? `<h4>What to do</h4><ol>${f.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>` : ""}
+    ${f.expected_impact ? `<h4>Expected impact</h4><div>${esc(f.expected_impact)}</div>` : ""}
+    ${f.how_to_verify ? `<h4>How we'll know it worked</h4><div>${esc(f.how_to_verify)}</div>` : ""}
+    <h4>Evidence</h4>${evHtml(f.evidence)}
+    <div class="row" style="margin-top:14px"><button class="primary" id="fxDone">✓ Mark as fixed</button><button class="ghost" id="fxDrop">Dismiss</button></div>`);
+  const set = async (status) => {
+    try { await api("POST", `/api/fixes/${f.id}`, { status }); $("#detailModal").hidden = true; toast(status === "fixed" ? "Marked fixed" : "Dismissed"); growLoad(); }
+    catch (e) { toast("⚠️ " + e.message); }
+  };
+  $("#fxDone", b).onclick = () => set("fixed");
+  $("#fxDrop", b).onclick = () => set("dismissed");
+}
+
+// ---------------------------------------------------------------- what India watches (YouTube demand map)
+
+const DSTAT = { rising: ["ok", "↗ rising"], open: ["ok", "○ open"], steady: ["", "→ steady"], saturated: ["bad", "■ saturated"], declining: ["wait", "↘ declining"] };
+
+function growDemand2() {
+  const d = GROW.demand || {};
+  const an = d.analysis || {};
+  const busyJob = GROW.job.state === "running";
+  const btn = `<button class="small" id="demandScan" ${busyJob || !GROW.youtube.connected ? "disabled" : ""}>↻ ${d.at ? "Refresh" : "Read YouTube now"}</button>`;
+  if (!d.at) {
+    return acc("demand", "📊 What India watches", null, `<div class="meta">The demand map reads YouTube's own data: videos of the last 30 days per genre ranked by views,
+      vs the month before, plus India's most-popular chart and emerging formats (AI dramas, micro-dramas…).
+      ${GROW.youtube.connected ? "" : "Connect YouTube first."}</div><div style="margin-top:8px">${btn}</div>`);
+  }
+  const byG = Object.fromEntries((an.genres || []).map((g) => [g.genre, g]));
+  const rows = Object.entries(d.genres || {}).map(([gid, s]) => {
+    const a = byG[gid] || {};
+    const [cls, lab] = DSTAT[a.status] || ["", a.status || "-"];
+    return `<tr class="click" data-dg="${esc(gid)}"><td>${esc(genreInfo(gid).label)}</td><td><span class="pill ${cls}">${esc(lab)}</span></td>
+      <td>${fmtN(s.median_per_day)}</td><td>${s.momentum != null ? (s.momentum >= 1 ? "+" : "") + Math.round((s.momentum - 1) * 100) + "%" : "-"}</td>
+      <td>${s.big_videos_30d}</td><td>${Math.round((s.shorts_share || 0) * 100)}%</td><td class="open-hint">why ›</td></tr>`;
+  }).join("");
+  const em = (an.emerging || []).map((e, i) => `<button class="tip info tip-btn" data-em="${i}"><span class="tip-icon">✨</span>
+      <span class="grow"><b>${esc(e.format)}</b> <span class="meta">${esc(cut(e.why_it_works, 110))}</span></span><span class="open-hint">open ›</span></button>`).join("");
+  return acc("demand", "📊 What India watches", null, `<div class="meta">${esc(cut(an.summary || "", 300))}</div>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Genre</th><th>Demand</th><th>Median views/day</th><th>vs last month</th><th>100K+ videos</th><th>Shorts</th><th></th></tr></thead>
+      <tbody>${rows}</tbody></table></div>
+    ${em ? `<h4>Emerging formats</h4>${em}` : ""}
+    <div class="row" style="margin-top:8px">${btn}<span class="meta">YouTube data from ${new Date(d.at * 1000).toLocaleDateString()} · last 30 days, India, Hindi</span></div>`);
+}
+
+function demandDetail(gid) {
+  const d = GROW.demand, s = d.genres[gid], a = (d.analysis?.genres || []).find((g) => g.genre === gid) || {};
+  openDetail(`${esc(genreInfo(gid).label)} - ${esc(a.status || "")}`, `
+    <div class="kpis">${[["median views/day", fmtN(s.median_per_day)], ["median views", fmtN(s.median_views)], ["100K+ videos (30 days)", s.big_videos_30d],
+      ["vs last month", s.momentum != null ? Math.round((s.momentum - 1) * 100) + "%" : "-"], ["Shorts share", Math.round((s.shorts_share || 0) * 100) + "%"],
+      ["typical long video", s.median_long_minutes ? s.median_long_minutes + " min" : "-"]].map(([l, n]) => `<div class="kpi"><div class="n">${n}</div><div class="l">${l}</div></div>`).join("")}</div>
+    ${(a.overdone || []).length ? `<h4>Overdone - viewers have seen these too often</h4><ul>${a.overdone.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+    ${(a.fresh_angles || []).length ? `<h4>Fresh angles that would stand out</h4><ul>${a.fresh_angles.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+    <h4>Evidence</h4>${evHtml(a.evidence)}
+    <h4>Top videos of the last 30 days ("${esc(s.query)}")</h4>
+    ${(s.top || []).map((v) => `<a class="sim" href="https://youtu.be/${esc(v.id)}" target="_blank" rel="noopener"><div><div>${esc(v.title)}</div>
+      <div class="meta">${esc(v.channel)} · ${fmtN(v.views)} views · ${fmtN(v.per_day)}/day · ${v.short ? "Short" : v.minutes + " min"} · ${esc(v.published)}</div></div></a>`).join("")}`);
+}
+
+function emergingDetail(i) {
+  const e = GROW.demand.analysis.emerging[i];
+  const key = Object.keys(GROW.demand.formats || {}).find((k) => (GROW.demand.formats[k].query || "").toLowerCase().includes(e.format.toLowerCase().split(" ")[0]));
+  const s = key ? GROW.demand.formats[key] : null;
+  openDetail(`✨ ${esc(e.format)}`, `<div>${esc(e.what_it_is)}</div><h4>Why it works</h4><div>${esc(e.why_it_works)}</div>
+    <h4>How we could do it</h4><div>${esc(e.how_we_could_do_it)}</div><h4>Evidence</h4>${evHtml(e.evidence)}
+    ${s ? `<h4>On YouTube now ("${esc(s.query)}")</h4>${(s.top || []).slice(0, 6).map((v) => `<a class="sim" href="https://youtu.be/${esc(v.id)}" target="_blank" rel="noopener"><div><div>${esc(v.title)}</div>
+      <div class="meta">${esc(v.channel)} · ${fmtN(v.views)} views · ${fmtN(v.per_day)}/day</div></div></a>`).join("")}` : ""}`);
+}
+
+// ---------------------------------------------------------------- how BHIM gets smarter
+
+let SMART = null;
+
+function growSmarter() {
+  const s = SMART?.last, f = SMART?.facts;
+  const busyJob = GROW.job.state === "running";
+  if (!f) return acc("smart", "🧠 How BHIM gets smarter", null, `<div class="meta" id="smartLoading">Loading…</div>`);
+  const d = f.data, l = f.learned, sy = f.system, c = f.cost;
+  const chip = (label, val, warn) => `<span class="fact-chip ${warn ? "warn" : ""}"><b>${val ?? "-"}</b> ${label}</span>`;
+  const recs = (s?.recommendations || []).map((r, i) => `<button class="tip ${r.priority === "now" ? "warn" : "info"} tip-btn" data-rec="${i}">
+      <span class="tip-icon">${{ data: "📈", learning: "🧠", quality: "🎯", cost: "💰", system: "🖥", workflow: "🔁" }[r.kind] || "💡"}</span>
+      <span class="grow"><b>${esc(r.title)}</b><span class="meta" style="display:block">${esc(cut(r.expected_impact, 110))}</span></span><span class="open-hint">why ›</span></button>`).join("");
+  return acc("smart", "🧠 How BHIM gets smarter", (s?.recommendations || []).filter((r) => r.priority === "now").length || null, `
+    ${s?.stage ? `<div class="row"><span class="pill">Level ${s.stage.level}/5</span><b>${esc(s.stage.name)}</b></div>
+      <div class="meta" style="margin:4px 0 8px">${esc(s.stage.summary)} <b>Next level:</b> ${esc(s.stage.next_level_needs)}</div>` : ""}
+    <div class="facts">${chip("videos on YouTube", d.videos_on_youtube)}${chip("with retention curves", d.with_retention_curve, d.with_retention_curve < 5)}
+      ${chip("with click-through", d.with_click_through, !d.with_click_through)}${chip("linked to studio videos", d.linked_to_studio_videos, !d.linked_to_studio_videos)}
+      ${chip("predictions checked", d.predictions_checked, !d.predictions_checked)}${chip("playbook lessons", l.playbook_lessons)}
+      ${chip("finished videos", l.finished_videos)}${chip("$ this month", c.month_usd != null ? Math.round(c.month_usd) : null)}
+      ${chip("GB free disk", sy.disk_free_gb, sy.disk_free_gb < 30)}${chip("GB RAM", sy.ram_gb)}${chip("subtitle burning", sy.can_burn_subtitles ? "✓" : "✕", !sy.can_burn_subtitles)}</div>
+    ${recs || `<div class="meta" style="margin-top:8px">Run the check to get recommendations based on these facts.</div>`}
+    <div class="row" style="margin-top:8px"><button class="small" id="smartRun" ${busyJob ? "disabled" : ""}>🧠 ${s?.at ? "Check again" : "Run the check"}</button>
+      <span class="meta">${s?.at ? "checked " + new Date(s.at * 1000).toLocaleDateString() : "measured facts → recommendations with reasons"}</span></div>`);
+}
+
+function recDetail(i) {
+  const r = SMART.last.recommendations[i];
+  openDetail(esc(r.title), `<div class="row"><span class="pill ${r.priority === "now" ? "bad" : "wait"}">${esc(r.priority)}</span><span class="tag">${esc(r.kind)}</span></div>
+    <h4>Steps</h4><ol>${r.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>
+    <h4>What it needs</h4><div>${r.needs.map((n) => `<span class="tag">${esc(n)}</span>`).join(" ")}</div>
+    <h4>Expected impact</h4><div>${esc(r.expected_impact)}</div><h4>Evidence</h4>${evHtml(r.evidence)}`);
+}
+
+async function loadSmarter() {
+  try { SMART = await api("GET", "/api/selfcheck"); } catch { SMART = null; return; }
+  const box = $('details[data-acc="smart"]');
+  if (box) { const tmp = document.createElement("div"); tmp.innerHTML = growSmarter(); box.replaceWith(tmp.firstElementChild); bindInsight(); }
+}
+
+function bindInsight() {
+  const ins = GROW.insights || {};
+  $$("[data-ins]").forEach((b) => (b.onclick = () => {
+    const k = b.dataset.ins, list = k[0] === "w" ? ins.working : ins.not_working, x = list[+k.slice(1)];
+    openDetail(`${k[0] === "w" ? "✓ Working" : "✕ Not working"}`, `<div style="font-size:15px">${esc(x.insight)}</div><h4>Evidence</h4>${evHtml(x.evidence)}`);
+  }));
+  $$("[data-fix]").forEach((b) => (b.onclick = () => fixDetail(GROW.fixes.find((f) => f.id === b.dataset.fix))));
+  $$("[data-exp]").forEach((b) => (b.onclick = () => {
+    const x = ins.experiments[+b.dataset.exp];
+    openDetail("🧪 Experiment", `<div>${esc(x.idea)}</div><h4>How to measure</h4><div>${esc(x.measure)}</div><h4>Evidence</h4>${evHtml(x.evidence)}`);
+  }));
+  $$("[data-dg]").forEach((r) => (r.onclick = () => demandDetail(r.dataset.dg)));
+  $$("[data-em]").forEach((b) => (b.onclick = () => emergingDetail(+b.dataset.em)));
+  $$("[data-rec]").forEach((b) => (b.onclick = () => recDetail(+b.dataset.rec)));
+  const job = async (url) => { try { await api("POST", url); growLoad(); } catch (e) { toast("⚠️ " + e.message); } };
+  const on = (sel, fn) => { const el = $(sel); if (el) el.onclick = fn; };
+  on("#demandScan", () => job("/api/demand/scan"));
+  on("#smartRun", () => job("/api/selfcheck/run"));
+  bindAccordions();
+}

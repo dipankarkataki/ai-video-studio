@@ -130,3 +130,24 @@ def test_profile_switcher_keeps_channels_apart(studio, yt, monkeypatch):
     assert grow.get_active()["name"] == "Gyan Hi Moksh"
     grow.set_active(grow.ActiveBody(channel_id=None))
     assert grow.get_active()["channel_id"] is None
+
+
+def test_fix_next_keeps_status_and_evidence(studio, yt):
+    ev = {"reasoning": "CTR 2.1% vs 4% median", "data": [{"metric": "CTR", "value": "2.1%", "source": "reach report"}], "confidence": "medium"}
+    growth.merge_fixes([{"title": "Shorter titles", "detail": "d", "priority": "now", "steps": ["a"], "evidence": ev},
+                        {"title": "Add end screens", "detail": "d", "priority": "later", "steps": []}])
+    fx = growth.fixes()
+    assert [f["title"] for f in fx] == ["Shorter titles", "Add end screens"] and fx[0]["evidence"]["data"][0]["value"] == "2.1%"
+    grow.fix_status(fx[0]["id"], grow.FixStatus(status="fixed"))
+    growth.merge_fixes([{"title": "Shorter titles", "detail": "again", "priority": "now"}])   # a fixed one doesn't come back
+    assert [f["title"] for f in growth.fixes() if f["status"] == "open"] == ["Add end screens"]
+    assert grow.overview()["fixes"][0]["title"] == "Add end screens"
+
+
+def test_demand_map_numbers():
+    from app.studio import trends
+    now = [{"views": v, "per_day": v // 10, "short": i % 2 == 0, "minutes": 8} for i, v in enumerate([500_000, 200_000, 150_000, 120_000, 9_000])]
+    prev = [{"views": 1, "per_day": 5_000, "short": False, "minutes": 8}]
+    s = trends._stats(now, prev)
+    assert s["big_videos_30d"] == 4 and s["saturation"] == "competitive" and s["median_per_day"] == 15_000
+    assert s["momentum"] == 3.0 and s["shorts_share"] == 0.6

@@ -45,6 +45,14 @@ def _sync_and_analyze(say):
     growth.analyze()
 
 
+def _demand_summary() -> dict:
+    from app.studio import trends
+    d = trends.demand()
+    return {"at": d.get("at"), "analysis": d.get("analysis"),
+            "genres": {g: {k: v for k, v in s.items()} for g, s in (d.get("genres") or {}).items()},
+            "formats": d.get("formats") or {}}
+
+
 @router.get("/api/active-channel")
 def get_active():
     cid = growth.active()
@@ -72,6 +80,8 @@ def overview():
 
 
 def _overview(cid):
+    if not growth.fixes() and growth.insights().get("fixes"):   # fixes from before they were kept: import once
+        growth.merge_fixes(growth.insights()["fixes"])
     st = youtube.status()
     linked = growth.yt_for(cid)
     prof = channels.get(cid) if cid else None
@@ -84,6 +94,8 @@ def _overview(cid):
             "channels": [{"id": c["id"], "name": c["name"]} for c in channels.list_all()],
             "playbook": playbook.load(cid)["lessons"], "studio_rules": playbook.load(None)["lessons"],
             "stories": story_ideas.load(cid),
+            "fixes": [f for f in growth.fixes() if f["status"] == "open"],
+            "demand": _demand_summary(),
             "competitors": youtube.competitors(), "market": youtube.data().get("market", [])[:12] if st["connected"] else []}
 
 
@@ -355,3 +367,42 @@ def story_dismiss(iid: str):
     data["ideas"] = [x for x in data["ideas"] if x["id"] != iid]
     growth._write(ideas._name(cid), data)
     return {"ok": True}
+
+
+
+# ------------------------------------------------------------------ Fix next + the demand map
+
+class FixStatus(BaseModel):
+    status: str      # fixed | dismissed | open
+
+
+@router.post("/api/fixes/{fid}")
+def fix_status(fid: str, body: FixStatus):
+    if body.status not in ("fixed", "dismissed", "open"):
+        raise HTTPException(400, "Unknown status")
+    with growth.scope(growth.studio_channel()):
+        try:
+            return growth.set_fix(fid, body.status)
+        except KeyError:
+            raise HTTPException(404, "Fix not found")
+
+
+@router.post("/api/demand/scan")
+def demand_scan():
+    from app.studio import trends
+    return _run("Reading YouTube: what Hindi viewers watch right now…", lambda say: trends.scan(say))
+
+
+# ------------------------------------------------------------------ how BHIM gets smarter (self-check)
+
+@router.get("/api/selfcheck")
+def selfcheck_get():
+    from app.studio import selfcheck
+    with growth.scope(growth.studio_channel()):
+        return {"facts": selfcheck.facts(), "last": selfcheck.last()}
+
+
+@router.post("/api/selfcheck/run")
+def selfcheck_run():
+    from app.studio import selfcheck
+    return _run("BHIM is checking how to get smarter…", lambda say: selfcheck.coach())

@@ -297,20 +297,32 @@ average % watched (pacing, structure), where viewers leave (mapped to scenes whe
 per view, what search terms bring viewers, which topics/genres/lengths outperform the channel's own average, what
 viewers ask for in the comments, and competitor outliers (videos far above their channel's median = proven demand -
 adapt the idea with your own angle, never copy).
-Be specific and evidence-based: cite the videos and numbers. Prefer patterns seen in several videos; mark single
-observations as low confidence. Lessons must be concrete instructions the script writer, storyboard artist, title
+Be specific and evidence-based: EVERY insight, fix, idea and experiment carries evidence - the reasoning plus the
+exact numbers it rests on, each with its source (a video title, the channel report, the demand map, a trend). Use
+ONLY numbers present in the data; never invent or round up numbers. Prefer patterns seen in several videos; with
+few videos say so and mark low confidence. Use the YouTube demand map to see which genres are rising, saturated or
+open, what is overdone, and which new genres/formats are worth exploring after a genre saturates. Lessons must be concrete instructions the script writer, storyboard artist, title
 writer or editor can follow in the next video. Suggest next videos that combine what works with real demand
 (search terms, trends) - specific topics, not themes. Honest, never flattering. If there is little data, say so and
 suggest experiments that will teach the most."""
+
+EVIDENCE = {"type": "object", "description": "Why - the data and the reasoning. Never invent numbers.", "properties": {
+    "reasoning": {"type": "string"},
+    "data": {"type": "array", "items": {"type": "object", "properties": {
+        "metric": {"type": "string"}, "value": {"type": "string"},
+        "source": {"type": "string", "description": "Which video / report / dataset the number comes from"}},
+        "required": ["metric", "value", "source"]}},
+    "confidence": {"type": "string", "enum": ["high", "medium", "low"]}},
+    "required": ["reasoning", "data", "confidence"]}
 
 ANALYST_SCHEMA = {"type": "object", "properties": {
     "health": {"type": "object", "properties": {
         "score": {"type": "integer", "description": "0-100"}, "trend": {"type": "string", "enum": ["up", "flat", "down", "new"]},
         "summary": {"type": "string"}}, "required": ["score", "trend", "summary"]},
     "working": {"type": "array", "items": {"type": "object", "properties": {
-        "insight": {"type": "string"}, "evidence": {"type": "string"}}, "required": ["insight", "evidence"]}},
+        "insight": {"type": "string"}, "evidence": EVIDENCE}, "required": ["insight", "evidence"]}},
     "not_working": {"type": "array", "items": {"type": "object", "properties": {
-        "insight": {"type": "string"}, "evidence": {"type": "string"}}, "required": ["insight", "evidence"]}},
+        "insight": {"type": "string"}, "evidence": EVIDENCE}, "required": ["insight", "evidence"]}},
     "lessons": {"type": "array", "items": {"type": "object", "properties": {
         "area": {"type": "string", "enum": list(playbook.AREAS)}, "lesson": {"type": "string"},
         "evidence": {"type": "string"}, "confidence": {"type": "number"}},
@@ -319,13 +331,19 @@ ANALYST_SCHEMA = {"type": "object", "properties": {
         "topic_hi": {"type": "string"}, "title_hi": {"type": "string"}, "genre": {"type": "string"},
         "minutes": {"type": "number"}, "hook": {"type": "string"}, "why": {"type": "string"},
         "signal": {"type": "string", "description": "The data behind it: search term, trend, best video…"},
-        "potential": {"type": "string", "enum": ["high", "medium", "experiment"]}},
-        "required": ["topic_hi", "title_hi", "genre", "minutes", "hook", "why", "signal", "potential"]}},
+        "potential": {"type": "string", "enum": ["high", "medium", "experiment"]}, "evidence": EVIDENCE},
+        "required": ["topic_hi", "title_hi", "genre", "minutes", "hook", "why", "signal", "potential", "evidence"]}},
     "fixes": {"type": "array", "items": {"type": "object", "properties": {
         "title": {"type": "string"}, "detail": {"type": "string"},
-        "priority": {"type": "string", "enum": ["now", "soon", "later"]}}, "required": ["title", "detail", "priority"]}},
+        "area": {"type": "string", "enum": ["packaging", "hook", "pacing", "topic", "channel", "production", "cost", "publishing"]},
+        "priority": {"type": "string", "enum": ["now", "soon", "later"]},
+        "steps": {"type": "array", "items": {"type": "string"}, "description": "Concrete steps, in order"},
+        "expected_impact": {"type": "string"}, "how_to_verify": {"type": "string", "description": "Which number should move, by when"},
+        "evidence": EVIDENCE},
+        "required": ["title", "detail", "area", "priority", "steps", "expected_impact", "how_to_verify", "evidence"]}},
     "experiments": {"type": "array", "items": {"type": "object", "properties": {
-        "idea": {"type": "string"}, "measure": {"type": "string"}}, "required": ["idea", "measure"]}},
+        "idea": {"type": "string"}, "measure": {"type": "string"}, "evidence": EVIDENCE},
+        "required": ["idea", "measure", "evidence"]}},
 }, "required": ["health", "working", "not_working", "lessons", "next_videos", "fixes", "experiments"]}
 
 
@@ -376,6 +394,8 @@ def analyze(trend_genres: Optional[List[str]] = None) -> dict:
     user = (channels.brief(channels.get(cid)) + "\n\n" if cid else "") + json.dumps({
         "youtube": _dataset(rows) if rows else "not connected yet - use trends, the playbook and general best practice",
         "current_playbook": [f"[{x['area']}] {x['lesson']}" for x in playbook.active(cid, 30)],
+        "youtube_demand_map": _demand_text(),
+        "open_fixes_already_listed": [f["title"] for f in fixes() if f["status"] == "open"],
         "studio_report_card": report_card(), "trends_now": trends,
         "genres_available": [g["id"] for g in genres.public()]}, ensure_ascii=False)[:120000]
     res = llm._json(ANALYST_SYSTEM, user, ANALYST_SCHEMA, effort="high", max_tokens=24000)
@@ -389,6 +409,7 @@ def analyze(trend_genres: Optional[List[str]] = None) -> dict:
         n["genre"] = genres.normalize(n.get("genre") or "") or genres.DEFAULT_GENRE
     res.update(at=time.time(), videos_analyzed=len(rows), connected=bool(rows), trends=trends, studio_channel=cid)
     _write(_ins_name(), res)
+    merge_fixes(res.get("fixes", []))
     log.info("growth analysis: %d videos, %d lessons, %d ideas", len(rows), len(res.get("lessons", [])),
              len(res.get("next_videos", [])))
     return res
@@ -430,6 +451,49 @@ def postmortem(slug: str, row: dict) -> dict:
     return pm
 
 
+def _demand_text() -> str:
+    from app.studio import trends
+    return trends.for_prompt()
+
+
+# ------------------------------------------------------------------ Fix next: kept per channel until fixed
+
+def _fix_name() -> str:
+    cid = studio_channel()
+    return f"fixes-{cid}.json" if cid else "fixes.json"
+
+
+def fixes() -> List[dict]:
+    return (_read(_fix_name(), {}) or {}).get("fixes", [])
+
+
+def merge_fixes(new: List[dict]) -> List[dict]:
+    """New fixes from an analysis join the list; the same fix (same title) keeps its id and status, so a fixed or
+    dismissed one never comes back unless the analyst raises it again with new evidence."""
+    import hashlib
+    cur = {f["id"]: f for f in fixes()}
+    for f in new:
+        fid = hashlib.sha256(_norm(f.get("title", ""))[:80].encode()).hexdigest()[:10]
+        old = cur.get(fid)
+        if old and old["status"] in ("fixed", "dismissed"):
+            continue
+        cur[fid] = {**(old or {}), **f, "id": fid, "status": "open", "at": (old or {}).get("at") or time.time(),
+                    "updated": time.time()}
+    items = sorted(cur.values(), key=lambda f: ({"now": 0, "soon": 1, "later": 2}.get(f.get("priority"), 3), -f.get("updated", 0)))
+    _write(_fix_name(), {"fixes": items[:40]})
+    return items
+
+
+def set_fix(fid: str, status: str) -> dict:
+    items = fixes()
+    f = next((x for x in items if x["id"] == fid), None)
+    if not f:
+        raise KeyError(fid)
+    f["status"], f["closed_at"] = status, time.time() if status != "open" else None
+    _write(_fix_name(), {"fixes": items})
+    return f
+
+
 def insights() -> dict:
     return _read(_ins_name(), {}) or {}
 
@@ -440,6 +504,12 @@ def autopilot_tick() -> Optional[str]:
     """Daily sync and a weekly analysis for every channel profile linked to a connected YouTube channel."""
     from app.studio import channels
     did = []
+    from app.studio import trends
+    accs = youtube.accounts()
+    if accs and time.time() - (trends.demand().get("at") or 0) > 7 * 86400:   # the demand map, weekly
+        with youtube.use(accs[0]["id"]):
+            trends.scan()
+        did.append("demand map")
     profiles = [c["id"] for c in channels.list_all() if yt_for(c["id"])] or [None]
     for cid in profiles:
         with scope(cid):

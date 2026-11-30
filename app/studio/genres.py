@@ -108,6 +108,24 @@ GENRES: Dict[str, dict] = {
         "camera": "Rising, building moves: slow push-ins that speed up toward the climax, uplifting reveals.",
         "sound": "warm pads building in intensity, heartbeat for tension, wind on mountain tops.",
     },
+    "drama": {
+        # the format behind today's hit "AI dramas" / micro-dramas, in Hindi: emotion, twists and cliffhangers.
+        # YouTube-safe: romance and tension are implied, never explicit; no sexual content.
+        "label": "💔 Drama / Romance", "fiction": True, "voice": "Kore",
+        "wpm": 140, "tempo": 1.0, "pause": 0.6, "kb": 0.12, "fade": 0.35, "bed": 0.16,
+        "script": "Gripping Hindi drama in the style of hit micro-dramas: love, family secrets, betrayal, revenge, "
+                  "hidden identities and dramatic reversals (the humiliated one rises; the truth comes out at the "
+                  "wedding). Dialogue-led: the characters speak in short, sharp, emotional lines; the narrator only "
+                  "bridges. A twist or confrontation in every scene, and end on a cliffhanger. Strong, clear "
+                  "emotions (anger, longing, shock, triumph). Romance and attraction are implied with looks and "
+                  "words - never explicit, nothing sexual, YouTube-safe for a general audience.",
+        "visual": "Photoreal cinematic drama: beautiful, expressive young Indian characters, glamorous modern homes, "
+                  "weddings, offices and city nights, rich warm colour grading, shallow depth of field, perfect "
+                  "consistent faces and wardrobe.",
+        "camera": "Close-ups on faces and eyes, over-the-shoulder confrontations, slow push-ins on reactions, "
+                  "dramatic reveals.",
+        "sound": "emotional strings, piano, tense pulses before reveals, soft rain or city night ambience.",
+    },
 }
 
 DEFAULT_GENRE = "devotional"

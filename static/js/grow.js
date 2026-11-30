@@ -39,10 +39,14 @@ function growRender() {
     ${g.profile?.needs_link ? `<div class="banner">🔗 <span class="grow"><b>${esc(g.profile.name)}</b> isn't linked to a YouTube channel yet -
       choose it on the <a href="#channels">Channels page</a> (YouTube channel), then Sync now.</span></div>` : ""}
     ${yt.connected ? growKpis(g) : growConnect(g)}
-    <div class="grow-3">${growHealth(ins)}${growNext(ins)}${growFix(ins)}</div>
+    <div class="grow-3">${growHealth2(ins)}${growNext2(ins)}${growFix2(ins)}</div>
+    ${growDemand2()}
     ${yt.connected ? growVideos(g) : ""}
+    ${growSmarter()}
     <div class="two-col"><div>${growPlaybook(g)}${yt.connected ? growMarket(g) : ""}</div><div class="side-col">${growReport(g)}${growTrends(ins)}</div></div>`;
   growBind();
+  bindInsight();
+  loadSmarter();
 }
 
 function growConnect(g) {

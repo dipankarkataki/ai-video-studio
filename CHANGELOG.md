@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.4.0 — 30 Nov 2026 · A studio that plans, inspects, edits and learns
+
+- **Strategist** plans every video before production (viewer intent, promise, angle, genre, length, voice, hooks,
+  retention structure, titles, thumbnail, next-video teaser); "🧠 Let BHIM plan it" on New video.
+- **Attention-first scripts** and an **impact prediction** for every draft (scores, 30 s retention, average % watched,
+  drop risks with one-click fixes), calibrated against real YouTube results.
+- **Grow page**: connect YouTube (read-only, local OAuth), KPIs, channel health, what to make next (one click to
+  New video), what to fix, videos with retention curves and the scene where viewers left, playbook, report card,
+  trends, market watch (competitor outliers), viewer comments.
+- **Agents**: Analyst, Trend scout, Post-mortem, Launch check (thumbnail + titles), Shorts editor; autopilot syncs
+  daily and analyses weekly; picture-inspector problems become studio-wide rules.
+- **Shorts** cut from finished videos (9:16, focal-point framing, captions) at almost no cost.
+
 ## 2.3.0 — 28 Nov 2026 · Stop, BHIM everywhere, mixed genres
 
 - **Pictures like a professional editor would make them:** the shot planner lists exactly who is visible in each picture (each person once) and the real setting with its light sources; only those characters' sheets are sent, labelled (a sheet = one person, two angles; the style reference = look only, never its props). Fixes the same person appearing twice and props that don't belong (a lantern inside a car).

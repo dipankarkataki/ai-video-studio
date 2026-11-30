@@ -19,6 +19,7 @@ async function growLoad() {
 }
 
 const fmtN = (n) => n == null ? "-" : n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "K" : String(Math.round(n));
+const cut = (t, n) => (t || "").length > n ? t.slice(0, n - 1).trimEnd() + "…" : (t || "");
 const pct = (x) => x == null ? "-" : `${Math.round(x)}%`;
 
 function spark(points, w = 120, h = 28) {
@@ -82,9 +83,9 @@ function growHealth(ins) {
   if (!h) return `<div class="card"><h3>🩺 Channel health</h3><div class="meta">No analysis yet. ${GROW.youtube.connected ? "Click Sync now." : "Connect YouTube, or get ideas without it."}</div></div>`;
   const cls = h.score >= 70 ? "ok" : h.score >= 45 ? "wait" : "bad";
   return `<div class="card"><h3>🩺 Channel health <span class="pill ${cls}">${h.score}/100</span> <span class="meta">${{ up: "↗ growing", down: "↘ slowing", flat: "→ steady", new: "new channel" }[h.trend] || ""}</span></h3>
-    <div>${esc(h.summary)}</div>
-    ${(ins.working || []).slice(0, 3).map((x) => `<div class="tip ok"><span class="tip-icon">✓</span><div class="grow">${esc(x.insight)}<div class="meta">${esc(x.evidence)}</div></div></div>`).join("")}
-    ${(ins.not_working || []).slice(0, 3).map((x) => `<div class="tip warn"><span class="tip-icon">✕</span><div class="grow">${esc(x.insight)}<div class="meta">${esc(x.evidence)}</div></div></div>`).join("")}
+    <div title="${esc(h.summary)}">${esc(cut(h.summary, 260))}</div>
+    ${(ins.working || []).slice(0, 2).map((x) => `<div class="tip ok" title="${esc(x.evidence)}"><span class="tip-icon">✓</span><div class="grow">${esc(cut(x.insight, 140))}</div></div>`).join("")}
+    ${(ins.not_working || []).slice(0, 2).map((x) => `<div class="tip warn" title="${esc(x.evidence)}"><span class="tip-icon">✕</span><div class="grow">${esc(cut(x.insight, 140))}</div></div>`).join("")}
     <div class="meta" style="margin-top:6px">Analysed ${ins.at ? new Date(ins.at * 1000).toLocaleDateString() : ""} · ${ins.videos_analyzed || 0} videos</div></div>`;
 }
 
@@ -93,7 +94,7 @@ function growNext(ins) {
   return `<div class="card"><h3>🎯 Make next</h3>
     ${ideas.length ? ideas.slice(0, 6).map((n, i) => `<div class="idea-row"><div class="grow"><b class="hi">${esc(n.title_hi)}</b>
         <div class="meta">${esc(genreInfo(n.genre).label)} · ${n.minutes} min · <span class="pill ${n.potential === "high" ? "ok" : n.potential === "medium" ? "" : "wait"}">${esc(n.potential)}</span></div>
-        <div class="meta">${esc(n.why)}${n.signal ? ` <i>(${esc(n.signal)})</i>` : ""}</div></div>
+        <div class="meta" title="${esc(n.why + (n.signal ? " - " + n.signal : ""))}">${esc(cut(n.why, 130))}</div></div>
         <button class="small primary" data-make="${i}">Make →</button></div>`).join("")
       : `<div class="meta">Ideas appear after the first analysis.</div>`}
     <button class="small" id="growRefresh" ${GROW.job.state === "running" ? "disabled" : ""} style="margin-top:8px">✨ New ideas</button></div>`;
@@ -103,8 +104,8 @@ function growFix(ins) {
   const fx = ins.fixes || [];
   return `<div class="card"><h3>🛠 Fix next</h3>
     ${fx.length ? fx.slice(0, 6).map((f) => `<div class="tip ${f.priority === "now" ? "warn" : "info"}"><span class="tip-icon">${f.priority === "now" ? "❗" : "💡"}</span>
-      <div class="grow"><b>${esc(f.title)}</b><div class="meta">${esc(f.detail)}</div></div></div>`).join("") : `<div class="meta">Nothing yet.</div>`}
-    ${(ins.experiments || []).length ? `<div class="meta" style="margin-top:8px"><b>Try next:</b> ${ins.experiments.slice(0, 2).map((x) => esc(x.idea)).join(" · ")}</div>` : ""}</div>`;
+      <div class="grow" title="${esc(f.detail)}"><b>${esc(f.title)}</b><div class="meta">${esc(cut(f.detail, 130))}</div></div></div>`).join("") : `<div class="meta">Nothing yet.</div>`}
+    ${(ins.experiments || []).length ? `<div class="meta" style="margin-top:8px" title="${esc(ins.experiments.map((x) => x.idea + " → " + x.measure).join("\n"))}"><b>Try next:</b> ${esc(cut(ins.experiments[0].idea, 120))}</div>` : ""}</div>`;
 }
 
 function growVideos(g) {

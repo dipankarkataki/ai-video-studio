@@ -731,7 +731,7 @@ REVIEW_SCHEMA = {
             "severity": {"type": "string", "enum": ["info", "warn", "important"]},
             "category": {"type": "string", "enum": ["facts", "safety", "youtube_policy", "hook", "pacing", "language",
                                                     "continuity", "pronunciation", "dialogue"]},
-            "problem": {"type": "string", "description": "What is wrong, in plain English, quoting the Hindi words."},
+            "problem": {"type": "string", "description": "What is wrong, in plain English, quoting the Hindi words in Hinglish (Roman letters)."},
             "suggestion": {"type": "string", "description": "A concrete fix the creator can apply."}},
             "required": ["scene_id", "severity", "category", "problem", "suggestion"]}},
         "impact": {"type": "object", "description": "Predicted impact on YouTube viewers.", "properties": {
@@ -785,7 +785,7 @@ def review_script(script: dict, genre: str, settings: dict, research: Optional[d
 # ================================================================ ideas for a new video
 
 IDEAS_SCHEMA = {"type": "object", "properties": {"ideas": {"type": "array", "items": {"type": "object", "properties": {
-    "topic_hi": {"type": "string", "description": "The idea as a short Hindi topic line (what the creator types)."},
+    "topic_hi": {"type": "string", "description": "The idea as a short topic line in English, with Hindi names in Roman letters."},
     "why": {"type": "string", "description": "One short English sentence: why it works for this audience."}},
     "required": ["topic_hi", "why"]}}}, "required": ["ideas"]}
 

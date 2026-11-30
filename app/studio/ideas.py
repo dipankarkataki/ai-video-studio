@@ -55,10 +55,11 @@ place, time and people. Skip the famous ones that have hundreds of videos (for e
 beach, Shaniwarwada, the most-told Ramayana/Mahabharata episodes) unless you have a genuinely new angle.
 Use the YouTube demand map when given: prefer genres and formats that are rising or open, avoid what is
 overdone, and give saturated genres a fresh angle.
-For each story, note what happened, where and when, and which sources you found."""
+For each story, note what happened, where and when, and which sources you found. Write your notes in English."""
 
 CAND_SCHEMA = {"type": "object", "properties": {"ideas": {"type": "array", "items": {"type": "object", "properties": {
-    "title_hi": {"type": "string", "description": "A gripping Hindi working title"},
+    "title_hi": {"type": "string", "description": "A gripping Hindi working title (Devanagari, for the video)"},
+    "title_hinglish": {"type": "string", "description": "The same title in Hinglish (Roman letters), for the creator"},
     "topic_en": {"type": "string", "description": "Short English description of the story (for searching)"},
     "search_hi": {"type": "string", "description": "3-6 Hindi/Hinglish words people would type on YouTube for it"},
     "logline": {"type": "string", "description": "One-sentence story hook (English)"},
@@ -67,7 +68,7 @@ CAND_SCHEMA = {"type": "object", "properties": {"ideas": {"type": "array", "item
     "region": {"type": "string"},
     "why_unique": {"type": "string"},
     "sources": {"type": "array", "items": {"type": "string"}, "description": "URLs found"}},
-    "required": ["title_hi", "topic_en", "search_hi", "logline", "genre", "kind", "region", "why_unique", "sources"]}}},
+    "required": ["title_hi", "title_hinglish", "topic_en", "search_hi", "logline", "genre", "kind", "region", "why_unique", "sources"]}}},
     "required": ["ideas"]}
 
 
@@ -145,8 +146,8 @@ def discover(say=None) -> dict:
 
 DIVE_SCHEMA = {"type": "object", "properties": {
     "story": {"type": "object", "properties": {
-        "summary_hi": {"type": "string", "description": "The story told in Hindi, 150-250 words"},
-        "summary_en": {"type": "string", "description": "The same in English, 120-200 words"},
+        "summary_en": {"type": "string", "description": "The story told in English, 150-250 words"},
+        "summary_hi": {"type": "string", "description": "The same story in Hindi (Devanagari) - used for the video"},
         "timeline": {"type": "array", "items": {"type": "string"}},
         "characters": {"type": "array", "items": {"type": "object", "properties": {
             "name": {"type": "string"}, "role": {"type": "string"}}, "required": ["name", "role"]}},
@@ -159,13 +160,15 @@ DIVE_SCHEMA = {"type": "object", "properties": {
         "required": ["summary_hi", "summary_en", "timeline", "characters", "setting", "facts", "legend_vs_fact"]},
     "video": {"type": "object", "properties": {
         "titles_hi": {"type": "array", "items": {"type": "string"}},
+        "titles_hinglish": {"type": "array", "items": {"type": "string"}, "description": "The same titles in Roman letters"},
         "hook_hi": {"type": "string", "description": "The first line as spoken (Hindi)"},
+        "hook_hinglish": {"type": "string", "description": "The same line in Roman letters"},
         "minutes": {"type": "number", "description": "≤ 15; more only if it truly needs episodes"},
         "episodes": {"type": "integer", "description": "1, or the number of ≤15-min episodes the story needs"},
         "structure": {"type": "array", "items": {"type": "string"}},
         "key_scenes": {"type": "array", "items": {"type": "string"}},
         "look": {"type": "string"}, "narration": {"type": "string"}, "thumbnail": {"type": "string"}},
-        "required": ["titles_hi", "hook_hi", "minutes", "episodes", "structure", "key_scenes", "look", "narration", "thumbnail"]},
+        "required": ["titles_hi", "titles_hinglish", "hook_hi", "hook_hinglish", "minutes", "episodes", "structure", "key_scenes", "look", "narration", "thumbnail"]},
     "impact": {"type": "object", "properties": {
         "audience": {"type": "string"}, "why_click": {"type": "string"}, "why_stay": {"type": "string"},
         "potential": {"type": "string", "enum": ["high", "medium", "low"]},
@@ -180,7 +183,9 @@ before the team commits to it: what really happened (or what the legend says), w
 which parts are verified, only reported, legend or disputed - with the sources. Then plan the video for maximum
 attention (hook in the first line, re-hooks, payoff, one video of at most 15 minutes, or ≤15-min episodes only if
 the story truly needs them), predict its impact honestly, and explain how it will differ from the similar videos
-already on YouTube. Never present legend as fact. No real living private persons in a harmful way."""
+already on YouTube. Never present legend as fact. No real living private persons in a harmful way.
+LANGUAGE: the timeline, facts, setting, people, plan, impact, risks and angle are written in clear English; Hindi
+names and quoted lines in Hinglish (Roman letters). Only summary_hi, titles_hi and hook_hi are Devanagari."""
 
 
 def deep_dive(iid: str, cid: Optional[str], say=None) -> dict:

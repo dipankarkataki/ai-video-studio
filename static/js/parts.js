@@ -13,7 +13,7 @@ function renderParts() {
       ? `<a href="#p/${p.slug}"><button class="small ${c?.attention ? "primary" : ""}">${c?.attention ? esc(c.attention.action.label || "Open") : p.status === "done" ? "Open" : "Continue"} part ${p.k} →</button></a>`
       : startable ? `<button class="small primary" data-action='${esc(JSON.stringify(info.action))}'>▶ Start part ${p.k}</button>`
       : `<button class="small" disabled title="Approve part ${p.k - 1}'s script first">▶ Start part ${p.k}</button>`;
-    return `<div class="card"><div class="row"><b style="font-size:16px">भाग ${p.k}</b>
+    return `<div class="card"><div class="row"><b style="font-size:16px">Part ${p.k}</b>
         <span class="pill ${ip.cls === "ok" ? "ok" : ip.cls === "run" ? "run" : ip.cls === "wait" ? "wait" : ""}">${esc(ip.label)}</span>
         <span class="grow"></span>${btn}</div>
       ${c?.attention ? `<div class="meta" style="margin-top:6px">⚑ ${esc(c.attention.text)}</div>` : ""}

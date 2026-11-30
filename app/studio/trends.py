@@ -176,7 +176,8 @@ def analyse(d: dict) -> dict:
         "have seen them too often) and fresh angles that would stand out while still meeting the demand. Then the "
         "emerging formats (e.g. AI dramas, micro-dramas): what they are, why they work, and how a still-picture "
         "narrated Hindi studio could do it well. Never invent numbers; if the data is thin, say so and set low "
-        "confidence. Nothing sexual or explicit is ever suggested, even where such content trends.",
+        "confidence. Nothing sexual or explicit is ever suggested, even where such content trends. Write everything "
+        "in clear English; quote Hindi video titles in Hinglish (Roman letters).",
         json.dumps(slim, ensure_ascii=False)[:100000], ANALYSIS_SCHEMA, effort="medium", max_tokens=20000)
 
 

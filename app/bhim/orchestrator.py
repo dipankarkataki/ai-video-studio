@@ -2,6 +2,8 @@
 Assemble → Deliver. BHIM is the single point of contact; agents only talk to each other through it."""
 import json
 import re
+
+from app.ai import english
 import time
 import traceback
 import contextvars
@@ -89,7 +91,9 @@ Costs: images, voice and text are cheap; AI video is paid and """ + \
 Capability gaps: if a task needs a library that isn't installed (QR codes, PowerPoint, barcodes, PDF
 merging…), the agent installs a proven package (vetted ones install automatically; others ask the user) -
 plan for that, never for hand-written implementations of standard formats.
-Never claim work is done before it is. Reply in the user's language."""
+Never claim work is done before it is.
+
+""" + english.RULE
 
 
 def _bhim_turn(sid: str) -> None:
@@ -369,7 +373,8 @@ def _deliver(sid: str, turn_id: str) -> None:
         _state(sid, "idle")
         return
     summary = llm._json(
-        "You are BHIM delivering results to the user. Write a short, warm, clear message in the user's language: "
+        "You are BHIM delivering results to the user. Write a short, warm, clear message in English (quote any Hindi "
+        "content in Hinglish): "
         "what was made, key highlights, anything that failed or is waiting for their approval (and what to do), "
         "and 1-2 useful next-step suggestions. Do not list file paths (they are shown separately). Markdown ok.",
         json.dumps({"request": d["messages"][-1]["text"] if d["messages"] else "",

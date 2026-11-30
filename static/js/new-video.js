@@ -283,8 +283,8 @@ function renderNewVideo(tplId, fromSlug) {
           <button class="small ghost" id="planClear">✕</button></div>
         <div><b>Promise:</b> ${esc(p.promise)}</div>
         <div class="meta">${esc(genreInfo(p.genre_id).label)} - ${esc(p.genre_why)} · ${p.minutes} min - ${esc(p.minutes_why)}</div>
-        <div style="margin-top:6px"><b>Hook:</b> <span class="hi">${esc(hook.first_line_hi || hook.idea || "")}</span></div>
-        <div style="margin-top:6px"><b>Title ideas:</b> ${(p.titles || []).slice(0, 3).map((t) => `<span class="tag hi">${esc(t.title_hi)}</span>`).join(" ")}</div></div>`;
+        <div style="margin-top:6px"><b>Hook:</b> <span>${esc(hook.first_line_hinglish || hook.first_line_hi || hook.idea || "")}</span></div>
+        <div style="margin-top:6px"><b>Title ideas:</b> ${(p.titles || []).slice(0, 3).map((t) => `<span class="tag">${esc(t.title_hinglish || t.title_hi)}</span>`).join(" ")}</div></div>`;
       $("#planClear").onclick = () => { st.brief = null; $("#planBox").innerHTML = ""; };
       update();
     } catch (e) { toast("⚠️ " + e.message); }

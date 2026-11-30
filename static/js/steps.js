@@ -53,7 +53,7 @@ function renderScript() {
     </div>`).join("");
   const scenes = sc.scenes.map((s, i) => `
     <div class="card scene-edit" data-i="${i}">
-      <div class="scene-head"><span class="scene-num">दृश्य ${i + 1}</span>
+      <div class="scene-head"><span class="scene-num">Scene ${i + 1}</span>
         <span class="meta">${s.narration_hi.split(/\s+/).filter(Boolean).length} words · ~${Math.round(s.est_seconds || 0)}s · characters: ${esc((s.characters || []).join(", ") || "-")}</span>
         <button class="small danger s-del">Remove</button></div>
       <label>Narration, dialogue & sound effects <span class="meta">(in order - the narrator hands over to characters and takes back)</span></label>
@@ -159,7 +159,7 @@ function renderVoice() {
     <div class="meta">Narration length: <b>${(total / 60).toFixed(1)} min</b> (target ${data.settings.duration_min} min). The measured length of each scene sets how many video clips it needs.</div>
     ${sc.scenes.map((s, i) => `
       <div class="card">
-        <div class="scene-head"><span class="scene-num">दृश्य ${i + 1}</span>
+        <div class="scene-head"><span class="scene-num">Scene ${i + 1}</span>
           <span class="meta">${s.audio_duration ? `${s.audio_duration.toFixed(1)}s · 🎙️ ${esc(voiceName(s.voice || data.settings.voice))}` : "recording…"}</span>
           <button class="small rerec" data-scene="${s.id}" ${busy() ? "disabled" : ""}>🎙️ Re-record</button>${sceneButtons(s)}</div>
         ${sceneEditor(s)}
@@ -258,7 +258,7 @@ function renderShot(sh, mode) {
 function shotGrid(mode) {
   return data.script.scenes.map((s, i) => `
     <div class="card">
-      <div class="scene-head"><span class="scene-num">दृश्य ${i + 1}</span><span class="meta">voice ${s.audio_duration?.toFixed(1)}s · ${(s.shots || []).length} shot(s)</span>
+      <div class="scene-head"><span class="scene-num">Scene ${i + 1}</span><span class="meta">voice ${s.audio_duration?.toFixed(1)}s · ${(s.shots || []).length} shot(s)</span>
         <button class="small rerec" data-scene="${s.id}" ${busy() ? "disabled" : ""}>🎙️ Re-record voice</button>${sceneButtons(s)}</div>
       ${sceneEditor(s)}
       ${soundEditor(s)}

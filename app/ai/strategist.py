@@ -8,6 +8,7 @@ Everything later (research, script, pictures, title, thumbnail) follows this pla
 import json
 from typing import Optional
 
+from app.ai import english
 from app.studio import genres
 
 HOOK_TYPES = ["question", "shocking_fact", "mystery", "cold_open", "stakes", "contradiction", "promise"]
@@ -26,8 +27,9 @@ SCHEMA = {"type": "object", "properties": {
     "hooks": {"type": "array", "items": {"type": "object", "properties": {
         "type": {"type": "string", "enum": HOOK_TYPES},
         "idea": {"type": "string", "description": "What the first 5-10 seconds say/show (English)."},
-        "first_line_hi": {"type": "string", "description": "The opening line in Hindi, as spoken."}},
-        "required": ["type", "idea", "first_line_hi"]}},
+        "first_line_hi": {"type": "string", "description": "The opening line in Hindi, as spoken."},
+        "first_line_hinglish": {"type": "string", "description": "The same line in Hinglish (Roman letters)."}},
+        "required": ["type", "idea", "first_line_hi", "first_line_hinglish"]}},
     "best_hook": {"type": "integer", "description": "Index of the strongest hook."},
     "structure": {"type": "array", "items": {"type": "object", "properties": {
         "at_percent": {"type": "integer"},
@@ -37,7 +39,8 @@ SCHEMA = {"type": "object", "properties": {
     "open_loops": {"type": "array", "items": {"type": "string"},
                    "description": "Questions planted early and answered late, to keep people watching."},
     "titles": {"type": "array", "items": {"type": "object", "properties": {
-        "title_hi": {"type": "string"}, "why": {"type": "string"}}, "required": ["title_hi", "why"]}},
+        "title_hi": {"type": "string"}, "title_hinglish": {"type": "string", "description": "Same title in Roman letters"},
+        "why": {"type": "string"}}, "required": ["title_hi", "title_hinglish", "why"]}},
     "thumbnail": {"type": "string", "description": "Thumbnail concept: one subject, one emotion, one contrast (English)."},
     "narration": {"type": "string", "description": "Narrator persona, pace and energy that suit this video."},
     "narrator_gender": {"type": "string", "enum": ["male", "female", "any"],
@@ -63,7 +66,9 @@ Think like the best YouTube strategists:
 - Stories: characters the viewer cares about, stakes, tension that rises, a satisfying or chilling payoff.
   Facts: surprising and verifiable, explained simply, each point building to the next.
 - Respect the creator's choices (genre, length, notes) unless they are clearly wrong for the goal - then say why.
-Use the channel's brief and the lessons learned from its past videos when given."""
+Use the channel's brief and the lessons learned from its past videos when given.
+
+""" + english.RULE
 
 
 def plan(topic: str, duration_min: Optional[float] = None, genre: str = "", notes: str = "", channel_brief: str = "",

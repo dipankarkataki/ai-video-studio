@@ -66,7 +66,7 @@ function growNext2(ins) {
   const stories = (GROW.stories || {}).ideas || [];
   const busyJob = GROW.job.state === "running";
   const body = stories.length
-    ? stories.map((s) => `<a class="story-row" href="#story/${esc(s.id)}"><div class="grow"><b class="hi">${esc(s.title_hi)}</b>
+    ? stories.map((s) => `<a class="story-row" href="#story/${esc(s.id)}"><div class="grow"><b>${esc(s.title_hinglish || s.title_hi)}</b>
         <div class="meta">${storyBadge(s.crowding?.level)} · ${esc(genreInfo(s.genre).label)}${s.region ? " · 📍 " + esc(s.region) : ""}</div>
         <div class="meta">${esc(cut(s.logline, 140))}</div></div><span class="story-go">Read the brief ›</span></a>`).join("")
     : `<div class="meta">No researched stories yet.</div>`;

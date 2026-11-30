@@ -160,7 +160,7 @@ function tabScript() {
   return `<div class="card row"><div class="grow"><b>Approved script</b> <span class="meta">· draft v${d.script_version || 1} · ${d.script.scenes.length} scenes</span>
       <div class="meta">To change a scene now, use the Scenes tab - only that scene's voice${SYS.stills_mode ? " and images" : ""} are redone.</div></div>
       <a href="#p/${d.slug}/scenes"><button>Edit scenes →</button></a></div>
-    ${d.script.scenes.map((s, i) => `<div class="card"><div class="row" style="margin-bottom:8px"><b>दृश्य ${i + 1}</b><span class="meta">${s.scene_duration ? fmtDur(s.scene_duration) : ""}</span></div>
+    ${d.script.scenes.map((s, i) => `<div class="card"><div class="row" style="margin-bottom:8px"><b>Scene ${i + 1}</b><span class="meta">${s.scene_duration ? fmtDur(s.scene_duration) : ""}</span></div>
       ${beatsView(s)}</div>`).join("")}
     ${r.sources?.length ? `<details class="card"><summary><b>Research</b> <span class="meta">· ${r.facts.length} facts · ${r.sources.length} sources</span></summary>
       ${r.sources.map((x) => `<div class="fact"><b>${esc(x.id)}</b> <a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a> <span class="meta">${esc(x.publisher)}</span></div>`).join("")}</details>` : ""}`;
@@ -222,7 +222,7 @@ function tabVoice() {
   const scenes = d.script?.scenes || [];
   if (!scenes.some((s) => s.audio)) return `${castCard()}${waiting("The voice-over is recorded after you approve the script.")}`;
   return `${voiceSettings(true)}${castCard()}
-    <h2>Scenes</h2>${scenes.map((s, i) => `<div class="card row"><b style="width:70px">दृश्य ${i + 1}</b>
+    <h2>Scenes</h2>${scenes.map((s, i) => `<div class="card row"><b style="width:70px">Scene ${i + 1}</b>
       ${s.audio ? `<audio controls preload="none" src="${file(s.audio)}?v=${s.audio_v || 0}" style="flex:1"></audio>` : `<span class="meta grow">not recorded</span>`}
       <span class="meta">${s.audio_duration ? s.audio_duration.toFixed(1) + "s" : ""}</span>
       ${d.stage !== "done" ? `<button class="small rerec" data-scene="${s.id}" ${busy() ? "disabled" : ""}>🎙 Re-record</button>` : ""}</div>`).join("")}`;

@@ -15,7 +15,7 @@ function renderAssistant(force = false) {
   const ups = Object.fromEntries((data.uploads || []).map((u) => [u.id, u]));
   const thumbs = (ids) => (ids || []).map((id) => ups[id]).filter(Boolean).map((u) => u.mime.startsWith("image/")
     ? `<img src="${file(u.path)}" title="${esc(u.name)}">` : `<span class="chip">📎 ${esc(u.name)}</span>`).join("");
-  box.innerHTML = (log.length ? "" : `<div class="msg-a">नमस्ते! I'm BHIM, working on this video. Tell me what to change, or say "stop" to stop what's running:
+  box.innerHTML = (log.length ? "" : `<div class="msg-a">Hi! I'm BHIM, working on this video. Tell me what to change, or say "stop" to stop what's running:
 voice, pronunciations, length, audience, requirements, script scenes, visual style, characters or any shot.
 Attach an image (style or character reference, or a replacement image), audio (background music) or a PDF/text file (reference material).
 

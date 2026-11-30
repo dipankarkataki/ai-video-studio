@@ -273,7 +273,8 @@ def learn_from_inspector(problems: List[dict]) -> None:
 
 TREND_SYSTEM = """You are a YouTube trend scout for Hindi channels in India. Search the web for what Hindi audiences
 are watching and searching right now in the given genres, and for events in the next 30 days (festivals, anniversaries,
-releases, seasons) that make a topic timely. Report concrete, current topics with the evidence you found."""
+releases, seasons) that make a topic timely. Report concrete, current topics with the evidence you found, in English
+(Hindi names in Roman letters)."""
 
 TREND_SCHEMA = {"type": "object", "properties": {"trends": {"type": "array", "items": {"type": "object", "properties": {
     "topic": {"type": "string"}, "why_now": {"type": "string"}, "evidence": {"type": "string"},
@@ -303,6 +304,8 @@ average % watched (pacing, structure), where viewers leave (mapped to scenes whe
 per view, what search terms bring viewers, which topics/genres/lengths outperform the channel's own average, what
 viewers ask for in the comments, and competitor outliers (videos far above their channel's median = proven demand -
 adapt the idea with your own angle, never copy).
+LANGUAGE: every insight, lesson, fix, reasoning and summary in clear English; quote Hindi video titles in Hinglish
+(Roman letters); only title_hi / topic_hi are Devanagari.
 Be specific and evidence-based: EVERY insight, fix, idea and experiment carries evidence - the reasoning plus the
 exact numbers it rests on, each with its source (a video title, the channel report, the demand map, a trend). Use
 ONLY numbers present in the data; never invent or round up numbers. Prefer patterns seen in several videos; with
@@ -334,11 +337,12 @@ ANALYST_SCHEMA = {"type": "object", "properties": {
         "evidence": {"type": "string"}, "confidence": {"type": "number"}},
         "required": ["area", "lesson", "evidence", "confidence"]}},
     "next_videos": {"type": "array", "items": {"type": "object", "properties": {
-        "topic_hi": {"type": "string"}, "title_hi": {"type": "string"}, "genre": {"type": "string"},
+        "topic_hi": {"type": "string"}, "title_hi": {"type": "string"},
+        "title_hinglish": {"type": "string", "description": "The title in Roman letters"}, "genre": {"type": "string"},
         "minutes": {"type": "number"}, "hook": {"type": "string"}, "why": {"type": "string"},
         "signal": {"type": "string", "description": "The data behind it: search term, trend, best video…"},
         "potential": {"type": "string", "enum": ["high", "medium", "experiment"]}, "evidence": EVIDENCE},
-        "required": ["topic_hi", "title_hi", "genre", "minutes", "hook", "why", "signal", "potential", "evidence"]}},
+        "required": ["topic_hi", "title_hi", "title_hinglish", "genre", "minutes", "hook", "why", "signal", "potential", "evidence"]}},
     "fixes": {"type": "array", "items": {"type": "object", "properties": {
         "title": {"type": "string"}, "detail": {"type": "string"},
         "area": {"type": "string", "enum": ["packaging", "hook", "pacing", "topic", "channel", "production", "cost", "publishing"]},
@@ -437,7 +441,8 @@ def postmortem(slug: str, row: dict) -> dict:
     ret = row.get("retention") or {}
     res = llm._json(
         "You are a YouTube retention analyst. Compare the prediction with the real result of this video, explain the "
-        "biggest drop using the scene text, and write 1-3 concrete lessons for the next videos. Plain English.",
+        "biggest drop using the scene text, and write 1-3 concrete lessons for the next videos. Plain English; quote "
+        "Hindi lines in Hinglish (Roman letters).",
         json.dumps({"title": row["title"], "predicted": imp or None, "real": {
             "avg_pct_watched": row.get("avg_pct"), "views": row.get("views"), "ctr": row.get("ctr"),
             "at_30s": ret.get("at_30s"), "at_half": ret.get("at_half"), "at_end": ret.get("at_end"),

@@ -72,16 +72,16 @@ function drawProjects() {
     return `<div class="group-h">Long video <b>${esc(projectTitle(m))}</b> · ${m.parts.length} parts, joined into one video
         <a href="#p/${m.slug}" class="meta">open</a><span class="series-actions">${actBtn(mergeOrStart, "small primary")}</span></div>
       <div class="pgrid">${m.stage === "done" ? projectCard(m, "✓ Complete video") : ""}
-        ${parts.map((x) => x.card ? projectCard(x.card, `भाग ${x.k}`)
+        ${parts.map((x) => x.card ? projectCard(x.card, `Part ${x.k}`)
           : `<div class="pcard" style="cursor:default"><div class="thumb add">Part ${x.k} - not started</div>
-              <div class="body"><div class="title">भाग ${x.k}</div><div class="meta">Starts after part ${x.k - 1}'s script is approved</div>
+              <div class="body"><div class="title">Part ${x.k}</div><div class="meta">Starts after part ${x.k - 1}'s script is approved</div>
               <div class="foot">${mergeOrStart?.url?.endsWith(`/parts/${x.k}/start`) ? actBtn(mergeOrStart, "small primary") : `<span class="meta">waiting</span>`}</div></div></div>`).join("")}</div>`;
   }).join("");
   $("#main").innerHTML = `
     <div class="ph"><div><h1>Projects</h1><div class="sub">Every video, from idea to upload kit.</div></div></div>
     ${att.length ? `<div class="card flush attn"><div class="card-head">Needs attention <span class="tag">${att.length}</span></div>
       ${att.map((a) => `<div class="row-item"><span class="lead k-${esc(a.kind)}"></span>
-        <a href="#p/${esc(a.slug)}" class="t" style="text-decoration:none">${esc(a.title)}${a.part_of ? ` - भाग ${a.part_of.k}` : ""}</a>
+        <a href="#p/${esc(a.slug)}" class="t" style="text-decoration:none">${esc(a.title)}${a.part_of ? ` - Part ${a.part_of.k}` : ""}</a>
         <span class="x grow">${esc(a.text)}</span>${a.action.open ? `<a href="#p/${esc(a.action.open)}"><button class="small">${esc(a.action.label)}</button></a>` : actBtn(a.action)}</div>`).join("")}</div>` : ""}
     <div class="toolbar">
       <div class="seg" id="pTabs">${[["all", `All ${count(() => true)}`], ["progress", `In progress ${count((p) => p.stage !== "done")}`],
@@ -99,7 +99,7 @@ function drawProjects() {
       const name = g.find((x) => x.episode)?.episode.series_title || projectTitle(g[0]);
       return `<div class="group-h">Episodes <b>${esc(name)}</b> · ${g.length} so far
           <span class="series-actions"><a href="#new/next/${esc(last.slug)}"><button class="small primary">＋ Next episode</button></a></span></div>
-        <div class="pgrid">${g.map((p) => projectCard(p, `भाग ${p.episode?.n || 1}`)).join("")}</div>`;
+        <div class="pgrid">${g.map((p) => projectCard(p, `Episode ${p.episode?.n || 1}`)).join("")}</div>`;
     }).join("")}
     ${singles.length ? `<div class="group-h">${series || Object.keys(epGroups).length ? "Other projects" : "Videos"}</div>${singles.map((p) => {
       const [cls, st] = stateOf(p);

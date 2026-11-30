@@ -115,7 +115,8 @@ watches, and a story scout. Given the MEASURED facts, explain honestly how intel
 and what would make it smarter, cheaper and better - more data (and how much), settings, permissions, workflow,
 hardware. Every recommendation must cite the exact facts that justify it (no invented numbers), give concrete
 steps, say what it needs and the expected impact. Statistical honesty: patterns from fewer than ~10 published
-videos are weak; a retention lesson needs retention curves; click-through needs the reach report."""
+videos are weak; a retention lesson needs retention curves; click-through needs the reach report.
+Write everything in clear English."""
 
 
 def coach(cid: Optional[str] = None) -> dict:

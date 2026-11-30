@@ -50,9 +50,9 @@ function dockRender() {
   DOCK.sig = sig;
   const box = $("#dockLog");
   const msgs = s?.messages || [];
-  let html = msgs.length ? "" : `<div class="msg-a">नमस्ते! I'm <b>BHIM</b>, available on every page. I can:
+  let html = msgs.length ? "" : `<div class="msg-a">Hi! I'm <b>BHIM</b>, available on every page. I can:
 <ul><li><b>start</b> a new video ("make a 5 min horror story about…")</li>
-<li><b>stop</b> anything running ("stop" / "रोको" - instant, nothing more is spent)</li>
+<li><b>stop</b> anything running ("stop" / "roko" - instant, nothing more is spent)</li>
 <li><b>resume</b>, start the next part, merge parts</li>
 <li><b>change</b> any video: voice, script, style, images, music, intro…</li>
 <li>make images, voice-overs, documents, research - anything else</li></ul>

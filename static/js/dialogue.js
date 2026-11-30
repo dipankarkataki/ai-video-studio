@@ -5,7 +5,7 @@ const NARR = "narrator";
 const chars = () => data?.script?.characters || [];
 const beatsOf = (s) => (s.beats && s.beats.length ? s.beats
   : [{ kind: "line", speaker: NARR, text_hi: s.narration_hi || "", emotion: "" }]);
-const speakerName = (id) => (id === NARR ? "कथावाचक" : (chars().find((c) => c.id === id) || {}).name || id);
+const speakerName = (id) => (id === NARR ? "Narrator" : (chars().find((c) => c.id === id) || {}).name || id);
 
 function beatRow(b) {
   const isFx = b.kind === "sfx";

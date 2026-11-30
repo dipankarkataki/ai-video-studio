@@ -20,7 +20,7 @@ async function renderStoryPage(id) {
     d = { ...d, state: "researching", message: "Starting the research…" };
   }
   const idea = d.idea || {};
-  const head = `<div class="ph"><div><h1 class="hi">${esc(idea.title_hi || "")}</h1>
+  const head = `<div class="ph"><div><h1>${esc(idea.title_hinglish || idea.title_hi || "")}</h1>
       <div class="sub">${esc(idea.logline || "")}</div>
       <div class="chips" style="margin-top:8px">${storyBadge(idea.crowding?.level)}<span class="tag">${esc(genreInfo(idea.genre).label)}</span>
         <span class="tag">${esc((idea.kind || "").replaceAll("_", " "))}</span>${idea.region ? `<span class="tag">📍 ${esc(idea.region)}</span>` : ""}</div></div></div>`;
@@ -42,8 +42,8 @@ async function renderStoryPage(id) {
   const total = v.minutes * (v.episodes || 1);
   $("#main").innerHTML = head + `
     <div class="two-col"><div>
-      <div class="card"><h3>📖 The story</h3><div class="hi story-text">${esc(st.summary_hi)}</div>
-        <details style="margin-top:8px"><summary class="meta">In English</summary><div>${esc(st.summary_en)}</div></details>
+      <div class="card"><h3>📖 The story</h3><div class="story-text">${esc(st.summary_en)}</div>
+        ${st.summary_hi ? `<details style="margin-top:8px"><summary class="meta">In Hindi (as it will be told)</summary><div class="hi">${esc(st.summary_hi)}</div></details>` : ""}
         <div class="meta" style="margin-top:10px"><b>Setting:</b> ${esc(st.setting)}</div>
         ${st.characters.length ? `<div class="meta"><b>People:</b> ${st.characters.map((c) => `${esc(c.name)} (${esc(c.role)})`).join(" · ")}</div>` : ""}</div>
       <div class="card"><h3>🕰 Timeline</h3><ol class="tl">${st.timeline.map((t) => `<li>${esc(t)}</li>`).join("")}</ol></div>
@@ -53,8 +53,8 @@ async function renderStoryPage(id) {
         <div class="meta" style="margin-top:8px"><b>Legend vs fact:</b> ${esc(st.legend_vs_fact)}</div>
         ${(d.sources || []).length ? `<details style="margin-top:8px"><summary class="meta">${d.sources.length} sources read</summary>${d.sources.map((s) => `<div><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title || s.url)}</a></div>`).join("")}</details>` : ""}</div>
       <div class="card"><h3>🎬 What will be made</h3><dl class="kv">
-        <dt>Titles</dt><dd>${v.titles_hi.map((t) => `<div class="hi">${esc(t)}</div>`).join("")}</dd>
-        <dt>First line</dt><dd class="hi">${esc(v.hook_hi)}</dd>
+        <dt>Titles</dt><dd>${(v.titles_hinglish?.length ? v.titles_hinglish : v.titles_hi).map((t) => `<div>${esc(t)}</div>`).join("")}</dd>
+        <dt>First line</dt><dd>${esc(v.hook_hinglish || v.hook_hi)}</dd>
         <dt>Length</dt><dd>${v.episodes > 1 ? `${v.episodes} episodes × ~${v.minutes} min` : `~${v.minutes} min`}</dd>
         <dt>Structure</dt><dd>${v.structure.map((s) => `<div>• ${esc(s)}</div>`).join("")}</dd>
         <dt>Key scenes</dt><dd>${v.key_scenes.map((s) => `<div>• ${esc(s)}</div>`).join("")}</dd>

@@ -206,7 +206,9 @@ def run(agent: str, task: dict, ctx: Ctx, dep_results: List[dict]) -> dict:
     seen_notes = len(d.get("notes", []))
     system = (spec["role"] + "\n\nNEVER re-implement standard file formats or algorithms by hand (QR/barcodes, PPTX/DOCX/XLSX internals, PDF parsing, image/audio codecs, compression, encryption, charts…). If a library you need is missing, get it with install_package (or request_tool) - proven packages, not home-made code.\n\nRules: work only on your task; never invent results; never claim a file or "
               "action exists unless a tool returned it; if something can't be done, finish with status failed "
-              "and explain. Language of deliverables: match the user's request.")
+              "and explain. Language of deliverables (documents, voice-overs, scripts): match the user's request. "
+              "Your own messages, summaries and explanations to the user are always in English (Hinglish only to quote "
+              "Hindi content).")
     for rnd in range(spec["rounds"]):
         if ctx.cancelled():
             raise Cancelled()

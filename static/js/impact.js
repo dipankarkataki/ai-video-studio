@@ -10,9 +10,9 @@ function planCard() {
     <dl class="kv" style="margin-top:10px">
       <dt>Viewer wants</dt><dd>${esc(b.viewer_intent || "")}</dd>
       <dt>Angle</dt><dd>${esc(b.angle || "")}</dd>
-      <dt>Hook</dt><dd><b>${esc((hook.type || "").replaceAll("_", " "))}</b> - ${esc(hook.idea || "")}<div class="hi">${esc(hook.first_line_hi || "")}</div></dd>
+      <dt>Hook</dt><dd><b>${esc((hook.type || "").replaceAll("_", " "))}</b> - ${esc(hook.idea || "")}<div class="meta">${esc(hook.first_line_hinglish || hook.first_line_hi || "")}</div></dd>
       <dt>Structure</dt><dd>${(b.structure || []).map((s) => `<div><span class="meta">${s.at_percent}%</span> ${esc(s.beat)}</div>`).join("")}</dd>
-      <dt>Titles</dt><dd>${(b.titles || []).slice(0, 3).map((t) => `<div class="hi">${esc(t.title_hi)}</div>`).join("")}</dd>
+      <dt>Titles</dt><dd>${(b.titles || []).slice(0, 3).map((t) => `<div>${esc(t.title_hinglish || t.title_hi)}</div>`).join("")}</dd>
       <dt>Thumbnail</dt><dd>${esc(b.thumbnail || "")}</dd>
       <dt>Next video</dt><dd>${esc(b.next_video || "")}</dd></dl></details>`;
 }

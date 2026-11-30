@@ -18,7 +18,7 @@ async function pubLoad() {
 }
 
 function pubName(x) {
-  return x.part ? `<span class="tag">भाग ${x.part.k}/${x.part.n}</span> ` : "";
+  return x.part ? `<span class="tag">Part ${x.part.k}/${x.part.n}</span> ` : "";
 }
 
 function pubRow(x, mode) {

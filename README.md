@@ -151,6 +151,35 @@ re-analyses weekly by itself. Click-through (impressions/CTR) arrives about 2 da
 competitor channels (@handles) under Market watch. Link a studio video to its upload in the videos table if the
 title changed (results then map to its scenes).
 
+### 💰 Economy pictures (half price, same quality)
+
+When you approve the test picture you choose **✅ Draw now** or **💰 Economy**. Economy sends every picture through
+Gemini's **Batch mode**: the same model, prompts and references - identical quality - at **50% of the price**,
+returned within minutes to a few hours (at most 24 h; a one-picture test came back in 2.5 minutes). The studio waits
+by itself (leave it running); Stop cancels the batch; a restart continues waiting for the same batch instead of
+paying twice; a picture the batch couldn't make is drawn the normal way; every picture still goes through the
+inspector. The button shows the cost of both options. Pictures are ~75% of the spend, so this is the biggest saving.
+Cost estimates also count Gemini's automatic discount on repeated prompt text (cached tokens at a quarter price).
+
+### ⏱ Attention timing (learned)
+
+How long a video, a scene and a picture should be, per genre and channel - from your retention data (length bucket
+with the longest average view while ≥ 30% watched; the scene length and picture pacing that lose the fewest
+viewers per minute) blended with the market (median length of the top videos of the genre in the last 30 days).
+Your data takes over gradually (weight n / (n + 5) videos, n / (n + 20) scenes). New videos use it automatically:
+scene length in the script, picture time and framing cuts in the edit; New video shows the recommended length with
+its reasons. Grow → ⏱ Attention timing shows every number and why. It updates after every sync.
+
+### 🗄 The studio database (Postgres in Docker)
+
+`docker compose up -d` starts the studio's own Postgres (port 5434, this computer only; the password is generated
+into `.env` as `STUDIO_DB_PASSWORD` / `DATABASE_URL`). It keeps the history the JSON files don't: YouTube videos and
+their daily stats, retention curves, every scene's timing and pacing, per-scene retention, demand-map snapshots,
+the AI cost ledger and each version of the attention model - so the studio can learn over weeks and months.
+Migrations run at start-up; the studio keeps working if the database is stopped. To browse it in **Drizzle Studio**
+(your Drizzle gateway on port 4983): add a PostgreSQL connection to
+`postgresql://studio:<STUDIO_DB_PASSWORD>@host.docker.internal:5434/studio` (from inside Docker) or `127.0.0.1:5434`.
+
 ### 🧾 Everything is openable, with its evidence
 
 Every insight, fix, idea, experiment, demand-map row and recommendation on the Grow page opens to show **why**: the

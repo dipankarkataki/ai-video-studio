@@ -46,6 +46,19 @@ def recover_interrupted_jobs() -> None:
 
 
 @asynccontextmanager
+def _start_db() -> None:
+    """Migrate the studio database in the background (the studio runs without it)."""
+    import threading
+
+    def go():
+        try:
+            from app import db
+            db.migrate()
+        except Exception as e:  # noqa: BLE001
+            logs.get("db").warning("database not ready: %s", str(e)[:200])
+    threading.Thread(target=go, daemon=True, name="db-migrate").start()
+
+
 def _start_autopilot() -> None:
     """Growth autopilot: while YouTube is connected, sync daily and re-analyse weekly (or after a new upload)."""
     import threading
@@ -77,6 +90,7 @@ async def lifespan(_app: FastAPI):
     trash.purge_expired()
     backup.start_daily()
     _start_autopilot()
+    _start_db()
     logs.get("app").info("AI Video Studio started")
     yield
     instance.release()

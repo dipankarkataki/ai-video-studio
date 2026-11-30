@@ -637,3 +637,5 @@ tr.click { cursor: pointer; }
 .fact-chip b { color: var(--ink); }
 .fact-chip.warn { border-color: var(--warn); }
 @media (max-width: 700px) { .dmodal-box { width: 100vw; max-height: 92vh; border-radius: 16px 16px 0 0; align-self: end; } }
+
+.att-hint { margin-top: 6px; font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }

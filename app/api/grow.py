@@ -41,6 +41,8 @@ def _run(name: str, fn) -> dict:
 
 def _sync_and_analyze(say):
     youtube.sync(say)
+    say("Saving the history and updating the attention model…")
+    _learn()
     say("BHIM is studying your channel: what works, what to make next…")
     growth.analyze()
 
@@ -51,6 +53,32 @@ def _demand_summary() -> dict:
     return {"at": d.get("at"), "analysis": d.get("analysis"),
             "genres": {g: {k: v for k, v in s.items()} for g, s in (d.get("genres") or {}).items()},
             "formats": d.get("formats") or {}}
+
+
+def _learn() -> None:
+    """Warehouse + attention model for the profile in scope (never fails a sync)."""
+    from app.studio import attention, warehouse
+    try:
+        warehouse.sync_all()
+        attention.model(save=True)
+    except Exception as e:  # noqa: BLE001
+        log.warning("learning step skipped: %s", e)
+
+
+@router.get("/api/attention")
+def attention_get(genre: str = "", channel_id: str = ""):
+    from app.studio import attention
+    if genre:
+        return attention.cached(genre, channel_id)
+    with growth.scope(growth.studio_channel()):
+        prof = growth.studio_channel() or ""
+        c = growth._read(f"attention-{prof or 'all'}.json", {}) or {}
+        return c if c.get("genres") else {"at": None, "genres": attention.model()}
+
+
+@router.post("/api/attention/recompute")
+def attention_recompute():
+    return _run("Updating the attention model from your data…", lambda say: _learn())
 
 
 @router.get("/api/active-channel")

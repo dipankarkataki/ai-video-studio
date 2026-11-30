@@ -1,0 +1,24 @@
+# The studio's own database (analytics history, attention model, costs) - separate from any other project.
+# Start: docker compose up -d   ·   Browse: add postgres://studio@127.0.0.1:5434/studio in Drizzle Studio
+# The password comes from STUDIO_DB_PASSWORD in .env (never committed).
+services:
+  studio-db:
+    image: postgres:17-alpine
+    container_name: hindi-video-studio-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: studio
+      POSTGRES_DB: studio
+      POSTGRES_PASSWORD: ${STUDIO_DB_PASSWORD:?set STUDIO_DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5434:5432"     # this computer only
+    volumes:
+      - studio-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U studio -d studio"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  studio-db:

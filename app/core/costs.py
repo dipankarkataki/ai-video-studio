@@ -21,6 +21,7 @@ step: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("step", def
 
 DIR = config.ROOT / "workspace" / "costs"
 _lock = threading.Lock()
+CACHED_INPUT_RATE = 0.25        # cached input tokens cost a quarter (Gemini implicit/explicit caching)
 
 
 def kind_of(model: str) -> str:
@@ -68,6 +69,14 @@ def record_response(model: str, resp) -> None:
         return
     tin = (u.prompt_token_count or 0) + (getattr(u, "tool_use_prompt_token_count", 0) or 0)
     tout = (u.candidates_token_count or 0) + (getattr(u, "thoughts_token_count", 0) or 0)
+    cached = int(getattr(u, "cached_content_token_count", 0) or 0)
+    if cached:   # Gemini bills repeated prompt text (implicit caching) at a quarter of the input price
+        kind = kind_of(model)
+        fast = kind == "text" and model == config.GEMINI_FAST_MODEL != config.GEMINI_TEXT_MODEL
+        p_in, p_out = config.PRICES.get("text_fast" if fast else kind, config.PRICES["text"])
+        usd = (tin - cached) / 1e6 * p_in + cached / 1e6 * p_in * CACHED_INPUT_RATE + tout / 1e6 * p_out
+        record(model, tin, tout, usd=usd, note=f"{cached} cached input tokens")
+        return
     record(model, tin, tout)
 
 

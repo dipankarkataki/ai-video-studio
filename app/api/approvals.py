@@ -1,5 +1,8 @@
 """The approval steps: research → script → voice → test image → images → test video → clips → final."""
 import time
+from typing import Optional
+
+from pydantic import BaseModel
 
 from fastapi import HTTPException
 
@@ -176,16 +179,22 @@ def reject_test_image(slug: str, body: Rejection):
     return {"ok": True}
 
 
+class DrawMode(BaseModel):
+    economy: bool = False     # Gemini Batch mode: same pictures at half price, ready within minutes to hours
+
+
 @router.post("/api/projects/{slug}/test-image/approve")
-def approve_test_image(slug: str):
+def approve_test_image(slug: str, body: Optional[DrawMode] = None):
     d = _load(slug)
     _require_idle(d)
     _require_stage(d, "test_image")
     if ((d.get("test") or {}).get("image") or {}).get("status") != "ready":
         raise HTTPException(409, "No test image to approve yet")
+    mode = "economy" if body and body.economy else "now"
+    storage.update(slug, lambda x: x["settings"].__setitem__("image_mode", mode))
     rest = pipeline.approve_test_image(slug)
     pipeline.submit(slug, "images", lambda: pipeline.generate_images(slug, rest))
-    return {"count": len(rest)}
+    return {"count": len(rest), "mode": mode}
 
 
 @router.patch("/api/projects/{slug}/shots/{shot_id}")

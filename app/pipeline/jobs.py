@@ -133,8 +133,20 @@ def _channel_brief(d: dict) -> str:
     from app.ai import strategist
     from app.studio import playbook
     cid = (d.get("settings") or {}).get("channel_id")
-    parts = [channels.brief(channels.get(cid)), playbook.for_prompt(cid), strategist.for_prompt(d.get("brief"))]
+    parts = [channels.brief(channels.get(cid)), playbook.for_prompt(cid), strategist.for_prompt(d.get("brief")),
+             _attention_line(d)]
     return "\n\n".join(p for p in parts if p)
+
+
+def _attention_line(d: dict) -> str:
+    g = (d.get("settings") or {}).get("genre")
+    if not g:
+        return ""
+    try:
+        from app.studio import attention
+        return attention.for_prompt(g, (d.get("settings") or {}).get("channel_id") or "")
+    except Exception:  # noqa: BLE001 - timing advice never blocks a video
+        return ""
 
 
 def ensure_brief(slug: str) -> None:
@@ -151,7 +163,8 @@ def ensure_brief(slug: str) -> None:
     own = _p(slug) / "script" / "source-script.md"
     try:
         b = strategist.plan(d["topic"], d["settings"].get("duration_min"), d["settings"].get("genre", ""),
-                            d["settings"].get("notes", ""), channels.brief(channels.get(d["settings"].get("channel_id"))),
+                            d["settings"].get("notes", ""),
+                            channels.brief(channels.get(d["settings"].get("channel_id"))) + "\n\n" + _attention_line(d),
                             own.read_text(encoding="utf-8") if own.exists() else "")
     except cancel.Stopped:
         raise

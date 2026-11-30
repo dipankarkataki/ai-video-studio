@@ -86,7 +86,8 @@ function bind() {
     if (kind === "test-video" && !confirm(`Delete this test video and make a new one (~${money(data.cost?.test_usd || 0)})?`)) return;
     act(() => api("POST", `${P}/${kind}/reject`, body), "Rejected & deleted. Regenerating…");
   });
-  on("#approveTestImage", () => act(() => api("POST", `${P}/test-image/approve`), "Drawing the remaining images…"));
+  on("#approveTestImage", () => act(() => api("POST", `${P}/test-image/approve`, { economy: false }), "Drawing the remaining images…"));
+  on("#approveTestEco", () => act(() => api("POST", `${P}/test-image/approve`, { economy: true }), "Sending the pictures to Google's batch (half price)…"));
   on("#approveTestVideo", () => {
     const c = data.cost || {};
     if (!confirm(`Generate the remaining Veo clips (≈ ${money(Math.max(0, c.usd - c.test_usd))})?`)) return;

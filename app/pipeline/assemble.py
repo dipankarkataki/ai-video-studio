@@ -15,6 +15,16 @@ from app.core.config import (MUSIC_DIR, STILLS_MODE)
 from app.pipeline.jobs import _log, _p, _progress
 
 
+def _beat(d: dict, g: dict) -> float:
+    if d["settings"].get("beat_s"):
+        return float(d["settings"]["beat_s"])
+    try:
+        from app.studio import attention
+        return float(attention.cached(d["settings"].get("genre", ""), d["settings"].get("channel_id") or "")["beat_s"])
+    except Exception:  # noqa: BLE001
+        return 5.5 if g["kb"] <= 0.08 else 4.5
+
+
 def shot_spans(sc: dict) -> List[float]:
     """How long each picture of a scene stays on screen, so it shows WHILE its own words are spoken.
     Each shot's share follows the length of its narration_part; the cut points then snap to the nearest real pause
@@ -64,7 +74,7 @@ def assemble(slug: str, preview: bool = False) -> None:
         d = storage.load(slug)
         scenes = d["script"]["scenes"]
 
-    beat = 5.5 if g["kb"] <= 0.08 else 4.5   # slow, eerie genres hold each framing a little longer
+    beat = _beat(d, g)                        # how often the editor cuts to a new framing (attention model)
     for i, sc in enumerate(scenes):
         _progress(slug, i, total, f"Assembling scene {i + 1}/{total}")
         parts = []

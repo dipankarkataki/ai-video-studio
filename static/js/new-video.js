@@ -67,7 +67,7 @@ function renderNewVideo(tplId, fromSlug) {
           <div class="frow"><label for="nVoice">Narrator</label><div class="row" style="flex-wrap:nowrap"><select id="nVoice" class="grow"></select>
             <button class="small" id="previewVoice">▶ Hear</button></div></div>
           <div class="frow"><label>Length</label><div class="row"><div class="chipset" id="lenChips">${LENGTHS.map((m) => `<button data-len="${m}">${m} min</button>`).join("")}
-            <input id="nDur" type="number" min="0.5" max="120" step="0.5" placeholder="custom" title="minutes"></div><span class="meta" id="nWords"></span></div></div>
+            <input id="nDur" type="number" min="0.5" max="120" step="0.5" placeholder="custom" title="minutes"></div><span class="meta" id="nWords"></span><div id="attHint" class="att-hint"></div></div></div>
           <div class="frow"><label>Research</label><label class="check" style="margin:0"><input type="checkbox" id="nResearch"> Check facts on the web first
             <span class="meta">- on for factual genres, off for stories and your own script</span></label></div>
           <div class="frow"><label>Visuals</label><div>${SYS.stills_mode ? "Stills with smooth zoom/pan - <b>free</b>" : "AI video clips - <b>paid</b> (stills are offered at review)"}
@@ -200,7 +200,22 @@ function renderNewVideo(tplId, fromSlug) {
     update();
   };
   $("#epFrom").onchange = (e) => pickPrev(e.target.value);
+  // the attention model's recommended length for this genre and channel (with its reasons)
+  const showAttention = async () => {
+    const box = $("#attHint");
+    if (!box || st.own) { if (box) box.innerHTML = ""; return; }
+    try {
+      const m = await api("GET", `/api/attention?genre=${encodeURIComponent(genre().id)}&channel_id=${encodeURIComponent(chSel?.value || "")}`);
+      box.innerHTML = `⏱ Recommended for ${esc(genreInfo(m.genre).label.replace(/^\S+\s/, ""))}: <b>${m.total_min} min</b>
+        <span class="meta">(${esc(m.evidence.confidence)} confidence · scenes ~${m.scene_s}s · pictures ~${m.picture_s}s)</span>
+        <button class="small ghost" id="attUse">Use</button><button class="small ghost" id="attWhy">why?</button>`;
+      $("#attUse").onclick = () => { st.minutes = m.total_min; $("#nDur").value = LENGTHS.includes(m.total_min) ? "" : m.total_min; update(); };
+      $("#attWhy").onclick = () => openDetail(`⏱ ${esc(genreInfo(m.genre).label)}`, evHtml(m.evidence));
+      if ($("#nStill")) { const opt = [...$("#nStill").options].find((o) => +o.value === Math.round(m.picture_s)); if (!opt) $("#nStill").insertAdjacentHTML("afterbegin", `<option value="${Math.round(m.picture_s)}">One every ~${Math.round(m.picture_s)} s - learned</option>`); $("#nStill").value = Math.round(m.picture_s); update(); }
+    } catch { box.innerHTML = ""; }
+  };
   const genreChanged = () => {
+    setTimeout(showAttention, 0);
     const g = genre();
     $("#nVoice").innerHTML = voiceOptions(g.voice, g.main);
     $("#nResearch").checked = !g.fiction && !st.own;

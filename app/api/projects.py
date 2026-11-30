@@ -91,7 +91,7 @@ def create(body: NewProject):
             "intro_mode": "channel" if ch and ch.get("intro") else "default",
             "outro_mode": "channel" if ch and ch.get("outro") else "default",
             "genre": body.genre, "ambience_volume": g["bed"], "channel_id": ch["id"] if ch else None,
-            "still_seconds": body.still_seconds or config.STILL_SECONDS}}
+            "still_seconds": body.still_seconds or _learned_picture_s(body.genre, ch)}}
         if episode:
             base["episode"] = episode["record"]
         main_slug = series.create(base, body.duration_min, own or None, do_research, body.parts_mode)
@@ -107,7 +107,7 @@ def create(body: NewProject):
                      "intro_mode": "channel" if ch and ch.get("intro") else "default",
                      "outro_mode": "channel" if ch and ch.get("outro") else "default",
                      "genre": body.genre, "ambience_volume": g["bed"], "channel_id": ch["id"] if ch else None,
-                     "still_seconds": body.still_seconds or config.STILL_SECONDS},
+                     "still_seconds": body.still_seconds or _learned_picture_s(body.genre, ch)},
         "approvals": {},
         "job": {"state": "idle"},
         **({"episode": episode["record"]} if episode else {}),
@@ -139,6 +139,15 @@ def create(body: NewProject):
         storage.log(slug, "Research skipped: " + ("original fiction, nothing to fact-check" if g["fiction"] else "creator's choice"))
         pipeline.submit(slug, "script", lambda: pipeline.write_script(slug))
     return {"slug": slug}
+
+
+def _learned_picture_s(genre: str, ch: Optional[dict]) -> float:
+    """How long each picture stays on screen: the attention model for this genre and channel (else the default)."""
+    try:
+        from app.studio import attention
+        return float(attention.cached(genre, (ch or {}).get("id") or "")["picture_s"])
+    except Exception:  # noqa: BLE001
+        return config.STILL_SECONDS
 
 
 def _record_fixes(slug: str, fixes: list) -> None:

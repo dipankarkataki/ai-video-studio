@@ -2,6 +2,9 @@
 
 ## 2.4.0 — 30 Nov 2026 · A studio that plans, inspects, edits and learns
 
+- **Economy pictures**: Gemini Batch mode, same pictures at half price (resumable, Stop cancels, fallback). Cost estimates count cached tokens.
+- **Attention timing** learned per genre/channel from retention + market, applied to scripts and edits.
+- **Studio database** (Postgres in Docker, migrations, warehouse: YouTube history, retention, scenes, demand snapshots, costs, attention model).
 - **Evidence everywhere**: every Grow item opens to its reasoning, numbers with sources and confidence. **Fix next** accordion with an unfixed counter, Mark fixed / Dismiss. **Demand map** of what India watches per genre and emerging formats (supply vs demand, momentum). **Drama / Romance** genre. **How BHIM gets smarter**: measured facts + recommendations.
 - **Story scout**: unique, web-researched story ideas with a YouTube crowding check; click for the full brief (story, timeline, facts with sources, plan, impact, similar videos, our angle); approve to start the video.
 - **Length rules**: ≤ 15 min per video, never over 20; longer stories split into ≤ 15-min parts, published as self-contained episodes (own intro/ending, title, recap, teaser, kit) or joined.

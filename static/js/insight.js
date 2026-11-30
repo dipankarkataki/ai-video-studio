@@ -219,3 +219,40 @@ function bindInsight() {
   on("#smartRun", () => job("/api/selfcheck/run"));
   bindAccordions();
 }
+
+
+// ---------------------------------------------------------------- attention timing (learned per genre)
+
+let ATT = null;
+
+function growAttention() {
+  if (!ATT) return acc("att", "⏱ Attention timing", null, `<div class="meta">Loading…</div>`);
+  const rows = Object.values(ATT.genres || {}).map((m) => `<tr class="click" data-att="${esc(m.genre)}">
+      <td>${esc(genreInfo(m.genre).label)}</td><td><b>${m.total_min}</b> min</td><td>${m.scene_s} s</td><td>${m.picture_s} s</td><td>${m.beat_s} s</td>
+      <td><span class="pill ${{ high: "ok", medium: "wait", low: "" }[m.evidence.confidence]}">${esc(m.evidence.confidence)}</span> <span class="meta">${m.own_videos} videos · ${m.scenes_measured} scenes</span></td>
+      <td class="open-hint">why ›</td></tr>`).join("");
+  return acc("att", "⏱ Attention timing", null, `<div class="meta">How long a video, a scene and a picture should be for this channel - learned from your retention data and
+      what the top videos of each genre do now. New videos use it automatically (scene length for the script, picture time and framing cuts for the edit).</div>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Genre</th><th>Video</th><th>Scene</th><th>Picture</th><th>New framing every</th><th>Based on</th><th></th></tr></thead>
+      <tbody>${rows}</tbody></table></div>
+    <div class="row" style="margin-top:8px"><button class="small" id="attRun" ${GROW.job.state === "running" ? "disabled" : ""}>↻ Recompute</button>
+      <span class="meta">${ATT.at ? "updated " + new Date(ATT.at * 1000).toLocaleString() : "updates after every sync"}</span></div>`);
+}
+
+async function loadAttention() {
+  try { ATT = await api("GET", "/api/attention"); } catch { ATT = null; return; }
+  const box = $('details[data-acc="att"]');
+  if (box) { const tmp = document.createElement("div"); tmp.innerHTML = growAttention(); box.replaceWith(tmp.firstElementChild); bindAttention(); }
+}
+
+function bindAttention() {
+  $$("[data-att]").forEach((r) => (r.onclick = () => {
+    const m = ATT.genres[r.dataset.att];
+    openDetail(`⏱ ${esc(genreInfo(m.genre).label)}`, `<div class="kpis">${[["video", m.total_min + " min"], ["scene", m.scene_s + " s"],
+      ["picture on screen", m.picture_s + " s"], ["new framing every", m.beat_s + " s"]].map(([l, n]) => `<div class="kpi"><div class="n">${n}</div><div class="l">${l}</div></div>`).join("")}</div>
+      <h4>Evidence</h4>${evHtml(m.evidence)}`);
+  }));
+  const b = $("#attRun");
+  if (b) b.onclick = async () => { try { await api("POST", "/api/attention/recompute"); growLoad(); } catch (e) { toast("⚠️ " + e.message); } };
+  bindAccordions();
+}

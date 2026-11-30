@@ -255,10 +255,78 @@ def _render_image(slug: str, shot_id: str) -> None:
 
 
 def generate_images(slug: str, shot_ids: List[str]) -> None:
+    d = storage.load(slug)
+    if d["settings"].get("image_mode") == "economy" and len(shot_ids) >= 3:
+        return _generate_batch(slug, shot_ids)
     for sid in shot_ids:
         _update_shot(slug, sid, image_status="running")
     _parallel(slug, shot_ids, _render_image, IMAGE_CONCURRENCY, "Drawing images", "image_status")
     _log(slug, f"Images generated for {len(shot_ids)} shot(s)")
+
+
+def _drop_batch(x: dict) -> None:
+    x.pop("image_batch", None)      # (returns None: storage.update would take a returned value as the new record)
+
+
+def _generate_batch(slug: str, shot_ids: List[str]) -> None:
+    """Economy: every picture through Gemini's Batch mode at half price (same model, prompts and references).
+    The batch name is kept on the project, so Resume after a restart waits for the same batch instead of paying
+    twice; Stop cancels it. Pictures the batch couldn't make are drawn the normal way; all go through the inspector."""
+    import time as _t
+
+    from app.ai import batch_images
+    from app.core import cancel
+    d = storage.load(slug)
+    for sid in shot_ids:
+        _update_shot(slug, sid, image_status="running")
+    cur = d.get("image_batch") or {}
+    if cur.get("name") and set(shot_ids) <= set(cur.get("ids", [])):
+        name = cur["name"]
+        _log(slug, f"Economy batch: continuing to wait for {name}")
+    else:
+        items = []
+        for sid in shot_ids:
+            shot = storage.find_shot(d, sid)
+            out = storage.image_file(slug, shot)
+            items.append({"key": sid, "prompt": _shot_prompt(d, shot, shot["image_prompt_en"]),
+                          "refs": _image_refs(d, slug, shot, out), "aspect": "16:9"})
+        _progress(slug, 0, len(shot_ids), f"Sending {len(items)} pictures to Google's batch (half price)…")
+        name = batch_images.submit(items, f"{slug}-{int(_t.time())}")
+        storage.update(slug, lambda x: x.__setitem__("image_batch", {"name": name, "ids": shot_ids, "at": _t.time()}))
+        _log(slug, f"Economy batch started for {len(items)} pictures (half price): {name}")
+    started = (storage.load(slug).get("image_batch") or {}).get("at") or _t.time()
+    try:
+        while True:
+            st = batch_images.status(name)
+            if st["done"]:
+                break
+            waited = int((_t.time() - started) / 60)
+            _progress(slug, st["succeeded"], len(shot_ids), f"Economy batch at Google ({len(shot_ids)} pictures, half price): "
+                      f"waiting {waited} min - usually minutes to a few hours; you can leave the studio running")
+            cancel.sleep(30)
+    except cancel.Stopped:
+        batch_images.cancel(name)
+        storage.update(slug, _drop_batch)
+        raise
+    got = batch_images.results(name) if st["ok"] else {}
+    storage.update(slug, _drop_batch)
+    fallback = []
+    for i, sid in enumerate(shot_ids):
+        _progress(slug, i, len(shot_ids), f"Checking picture {i + 1}/{len(shot_ids)}…")
+        data = got.get(sid)
+        if not isinstance(data, (bytes, bytearray)):
+            fallback.append(sid)
+            continue
+        shot = storage.find_shot(storage.load(slug), sid)
+        out = storage.image_file(slug, shot)
+        batch_images.save_png(data, out)
+        qa = inspect_and_fix(slug, sid, out)
+        _update_shot(slug, sid, image=storage.rel(out, slug), image_status="done", error=None,
+                     focus=qa.get("focus", []), qa={k: qa[k] for k in ("ok", "fix", "auto_fixed") if qa.get(k) is not None})
+    if fallback:
+        _log(slug, f"Economy batch: {len(fallback)} picture(s) not returned ({st['state']}) - drawing them the normal way")
+        _parallel(slug, fallback, _render_image, IMAGE_CONCURRENCY, "Drawing the remaining images", "image_status")
+    _log(slug, f"Images generated for {len(shot_ids)} shot(s) - economy batch ({len(shot_ids) - len(fallback)} at half price)")
 
 
 def reject_image_now(slug: str, shot_id: str) -> None:

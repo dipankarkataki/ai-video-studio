@@ -92,6 +92,12 @@ def studio(tmp_path, monkeypatch):
     monkeypatch.setattr(gemini, "tts", fake_tts)
     monkeypatch.setattr(gemini, "image", fake_image)
     monkeypatch.setattr(gemini, "read_text_in_image", lambda p: "उल्लू")
+    from app import db                       # never touch the real database or workspace from tests
+    from app.studio import growth as _growth, youtube as _youtube
+    monkeypatch.setenv("DATABASE_URL", "")
+    db.reset()
+    monkeypatch.setattr(_growth, "DIR", tmp_path / "_growth_ws")
+    monkeypatch.setattr(_youtube, "DIR", tmp_path / "_youtube_ws")
     from app.ai import inspect, strategist
     from app.studio import playbook
     monkeypatch.setattr(playbook, "DIR", tmp_path / "_playbook")

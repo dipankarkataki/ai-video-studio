@@ -42,11 +42,13 @@ function growRender() {
     <div class="grow-3">${growHealth2(ins)}${growNext2(ins)}${growFix2(ins)}</div>
     ${growDemand2()}
     ${yt.connected ? growVideos(g) : ""}
+    ${growAttention()}
     ${growSmarter()}
     <div class="two-col"><div>${growPlaybook(g)}${yt.connected ? growMarket(g) : ""}</div><div class="side-col">${growReport(g)}${growTrends(ins)}</div></div>`;
   growBind();
   bindInsight();
   loadSmarter();
+  loadAttention();
 }
 
 function growConnect(g) {

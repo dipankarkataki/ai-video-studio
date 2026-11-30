@@ -176,16 +176,22 @@ def retention_story(video: dict, d: Optional[dict]) -> dict:
            "at_half": round(100 * (_watch_at(curve, 0.5) or 0)), "at_end": round(100 * (_watch_at(curve, 0.95) or 0)),
            "vs_similar": round(sum(p[2] for p in curve) / len(curve), 2)}
     if d:
-        drops = []
-        for sc in scene_timeline(d):
-            a, b = _watch_at(curve, sc["start"] / dur), _watch_at(curve, min(1.0, sc["end"] / dur))
-            if a is None or b is None or sc["end"] <= sc["start"]:
-                continue
-            per_min = (a - b) / ((sc["end"] - sc["start"]) / 60)
-            drops.append({"scene": sc["id"], "lost_pct": round(100 * (a - b), 1), "per_min": round(100 * per_min, 1),
-                          "start_s": round(sc["start"]), "text": sc["text"]})
-        out["worst_scenes"] = sorted(drops, key=lambda x: -x["per_min"])[:4]
+        out["worst_scenes"] = sorted(scene_drops(video, d), key=lambda x: -x["per_min"])[:4]
     return out
+
+
+def scene_drops(video: dict, d: dict) -> List[dict]:
+    """Every scene of a linked video: viewers at its start and end, and points lost per minute."""
+    curve, dur = video.get("retention") or [], max(1, video.get("duration") or 1)
+    drops = []
+    for sc in scene_timeline(d) if curve else []:
+        a, b = _watch_at(curve, sc["start"] / dur), _watch_at(curve, min(1.0, sc["end"] / dur))
+        if a is None or b is None or sc["end"] <= sc["start"]:
+            continue
+        per_min = (a - b) / ((sc["end"] - sc["start"]) / 60)
+        drops.append({"scene": sc["id"], "start_watch": a, "end_watch": b, "lost_pct": round(100 * (a - b), 1),
+                      "per_min": round(100 * per_min, 1), "start_s": round(sc["start"]), "text": sc["text"]})
+    return drops
 
 
 def video_rows() -> List[dict]:
@@ -516,6 +522,14 @@ def autopilot_tick() -> Optional[str]:
             r = _tick_one()
         if r:
             did.append(f"{(channels.get(cid) or {}).get('name', 'all')}: {r}")
+    try:                                   # keep the history and the attention model current
+        from app.studio import attention, warehouse
+        warehouse.sync_all()
+        for cid in profiles:
+            with scope(cid):
+                attention.model(save=True)
+    except Exception as e:  # noqa: BLE001
+        log.info("learning step skipped: %s", e)
     return "; ".join(did) or None
 
 

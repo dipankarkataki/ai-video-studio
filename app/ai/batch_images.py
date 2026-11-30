@@ -1,0 +1,129 @@
+"""Economy pictures: the same model, the same prompts and references, through Gemini's Batch mode at half price.
+
+Google processes batch jobs asynchronously - usually within minutes to a few hours, at most 24 hours - for 50% of
+the normal price. The pictures are identical in quality; only the waiting time differs.
+
+submit()  writes one JSONL request per shot (prompt + reference images, downscaled to keep the file small),
+          uploads it and starts the batch job; returns the job name (kept on the project so a restart resumes it).
+status()  the job's state and progress.
+results() {shot id: PNG bytes | error} once the job has finished; usage is recorded at the batch price.
+"""
+import base64
+import io
+import json
+import tempfile
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+from PIL import Image
+
+from app.ai import gemini
+from app.core import costs
+from app.core.config import GEMINI_IMAGE_MODEL
+
+DONE = {"JOB_STATE_SUCCEEDED", "JOB_STATE_FAILED", "JOB_STATE_CANCELLED", "JOB_STATE_EXPIRED"}
+BATCH_DISCOUNT = 0.5
+
+
+def _ref_part(path: Path) -> dict:
+    img = Image.open(path).convert("RGB")
+    img.thumbnail((1024, 1024))
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=88)
+    return {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(buf.getvalue()).decode()}}
+
+
+def _request(prompt: str, refs: List[Tuple[str, Path]], aspect: str) -> dict:
+    parts: list = []
+    text = f"{prompt}\n\n{gemini.NO_TEXT}"
+    real = [(lab, p) for lab, p in refs if p and Path(p).exists()]
+    if real:
+        text = ("REFERENCE IMAGES are attached after this text. A CHARACTER SHEET shows ONE person from two angles side "
+                "by side: keep that person's face, build, hair, wardrobe and colours exactly, and draw them only ONCE. "
+                "The STYLE reference sets only the art style, rendering, colour grading and lighting quality: never copy "
+                "its composition, people, objects, props or light sources. Draw exactly the scene described below.\n\n" + text)
+    parts.append({"text": text})
+    for lab, p in real:
+        name = lab.split(":", 1)[1] if lab.startswith("character:") else ""
+        parts.append({"text": f"CHARACTER SHEET - {name} (one person, two angles)" if name else
+                      "STYLE reference (art style and colour grading only)" if lab == "style" else "Reference"})
+        parts.append(_ref_part(Path(p)))
+    return {"contents": [{"role": "user", "parts": parts}],
+            "generation_config": {"response_modalities": ["TEXT", "IMAGE"], "image_config": {"aspect_ratio": aspect}}}
+
+
+def submit(items: List[dict], label: str) -> str:
+    """items: [{key, prompt, refs: [(label, path)], aspect}] → the batch job name."""
+    from google.genai import types
+    with tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False, encoding="utf-8") as f:
+        for it in items:
+            f.write(json.dumps({"key": it["key"], "request": _request(it["prompt"], it.get("refs") or [], it.get("aspect", "16:9"))}) + "\n")
+        path = f.name
+    try:
+        up = gemini._retry(lambda: gemini.client().files.upload(
+            file=path, config=types.UploadFileConfig(display_name=f"{label}.jsonl", mime_type="jsonl")))
+        job = gemini._retry(lambda: gemini.client().batches.create(
+            model=GEMINI_IMAGE_MODEL, src=up.name, config={"display_name": label[:120]}))
+    finally:
+        Path(path).unlink(missing_ok=True)
+    return job.name
+
+
+def status(name: str) -> dict:
+    job = gemini._retry(lambda: gemini.client().batches.get(name=name), stoppable=False)
+    st = getattr(job.state, "name", str(job.state))
+    cs = job.completion_stats
+    return {"state": st, "done": st in DONE, "ok": st == "JOB_STATE_SUCCEEDED",
+            "succeeded": int(getattr(cs, "successful_count", 0) or 0) if cs else 0,
+            "failed": int(getattr(cs, "failed_count", 0) or 0) if cs else 0,
+            "file": getattr(job.dest, "file_name", None) if job.dest else None,
+            "error": str(job.error)[:300] if job.error else ""}
+
+
+def results(name: str) -> Dict[str, object]:
+    """{key: PNG bytes, or an error string}. Records each picture's cost at the batch price."""
+    st = status(name)
+    if not st["ok"] or not st["file"]:
+        raise RuntimeError(f"The batch didn't finish ({st['state']}): {st['error']}")
+    raw = gemini._retry(lambda: gemini.client().files.download(file=st["file"]), stoppable=False)
+    out: Dict[str, object] = {}
+    for line in raw.decode("utf-8").splitlines():
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        key = row.get("key")
+        resp = row.get("response") or {}
+        if row.get("error") or not resp:
+            out[key] = f"error: {str(row.get('error'))[:200]}"
+            continue
+        u = resp.get("usageMetadata") or resp.get("usage_metadata") or {}
+        tin = int(u.get("promptTokenCount") or u.get("prompt_token_count") or 0)
+        tout = int(u.get("candidatesTokenCount") or u.get("candidates_token_count") or 0)
+        costs.record(GEMINI_IMAGE_MODEL, tin, tout, usd=costs.price("image", tin, tout) * BATCH_DISCOUNT, note="batch (half price)")
+        data = None
+        for cand in resp.get("candidates") or []:
+            for part in (cand.get("content") or {}).get("parts") or []:
+                inline = part.get("inlineData") or part.get("inline_data")
+                if inline and inline.get("data"):
+                    data = base64.b64decode(inline["data"])
+                    break
+            if data:
+                break
+        out[key] = data if data else f"error: no picture returned ({(resp.get('candidates') or [{}])[0].get('finishReason', 'blocked')})"
+    return out
+
+
+def save_png(data: bytes, out: Path, aspect: str = "16:9") -> None:
+    img = Image.open(io.BytesIO(data))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    if aspect == "16:9":
+        img = gemini._fit_16x9(img)
+    img.convert("RGB").save(out, "PNG")
+
+
+def cancel(name: Optional[str]) -> None:
+    if name:
+        try:
+            gemini.client().batches.cancel(name=name)
+        except Exception:  # noqa: BLE001
+            pass

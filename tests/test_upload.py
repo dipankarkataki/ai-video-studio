@@ -1,0 +1,114 @@
+"""Upload to YouTube: the right channel, resumable chunks, resume after an interruption, thumbnail, schedule, labels."""
+import json
+
+import pytest
+from fastapi import HTTPException
+
+from app.api import grow, projects
+from app.api.schemas import NewProject
+from app.studio import channels, storage, uploader, youtube
+
+
+class Resp:
+    def __init__(self, status, body=None, headers=None):
+        self.status_code, self._body, self.headers = status, body or {}, headers or {}
+        self.text = json.dumps(self._body)
+
+    def json(self):
+        return self._body
+
+
+class FakeYouTube:
+    """Accepts a resumable upload; can drop the connection once to test resuming."""
+    def __init__(self, fail_after_chunks=None, thumb_status=200):
+        self.meta, self.got, self.fail_after, self.chunks, self.thumb = None, b"", fail_after_chunks, 0, thumb_status
+
+    def post(self, url, params=None, json=None, data=None, headers=None, timeout=0):
+        if "thumbnails" in url:
+            return Resp(self.thumb)
+        self.meta = json
+        return Resp(200, headers={"Location": "https://upload.example/session1"})
+
+    def put(self, url, data=None, headers=None, timeout=0):
+        rng = headers["Content-Range"]
+        total = int(rng.split("/")[1])
+        if rng.startswith("bytes */"):                        # "how much do you have?"
+            return Resp(308, headers={"Range": f"bytes=0-{len(self.got) - 1}"} if self.got else {})
+        if self.fail_after is not None and self.chunks >= self.fail_after:
+            self.fail_after = None
+            raise uploader.requests.ConnectionError("network dropped")
+        start = int(rng.split(" ")[1].split("-")[0])
+        assert start == len(self.got)                         # chunks arrive in order, nothing re-sent
+        self.got += data
+        self.chunks += 1
+        if len(self.got) < total:
+            return Resp(308, headers={"Range": f"bytes=0-{len(self.got) - 1}"})
+        return Resp(200, {"id": "yt123", "status": {"privacyStatus": self.meta["status"]["privacyStatus"]}})
+
+
+@pytest.fixture
+def ready(studio, monkeypatch, tmp_path):
+    monkeypatch.setattr(youtube, "DIR", tmp_path / "_yt")
+    monkeypatch.setattr(channels, "DIR", tmp_path / "_channels")
+    channels.DIR.mkdir()
+    monkeypatch.setattr(uploader, "CHUNK", 64 * 1024)
+    monkeypatch.setattr(youtube, "_access", lambda cid=None: "tok")
+    monkeypatch.setattr(youtube, "accounts", lambda: [{"id": "UC1", "title": "Gyan Hi Moksh", "can_upload": True, "primary": True}])
+    slug = projects.create(NewProject(topic="उल्लू", duration_min=0.5, research=False))["slug"]
+    studio.to_review(slug)
+    studio.finish(slug)
+    monkeypatch.setattr(uploader.time, "sleep", lambda s: None)   # (time is the shared module: patch it last)
+    return slug
+
+
+def test_upload_scheduled_with_labels_and_thumbnail(ready, monkeypatch):
+    yt = FakeYouTube(thumb_status=403)
+    monkeypatch.setattr(uploader.requests, "post", yt.post)
+    monkeypatch.setattr(uploader.requests, "put", yt.put)
+    out = uploader.upload(ready, "public", publish_at="2099-01-05T18:30:00+05:30")
+    d = storage.load(ready)
+    video = storage.project_dir(ready) / d["final"]["video"].split("?")[0]
+    assert yt.got == video.read_bytes()                                   # every byte, in order
+    st = yt.meta["status"]
+    assert st["privacyStatus"] == "private" and st["publishAt"] == "2099-01-05T13:00:00.000Z"   # scheduled
+    assert st["containsSyntheticMedia"] is True and yt.meta["snippet"]["defaultAudioLanguage"] == "hi"
+    assert out["video_id"] == "yt123" and "verify your channel" in out["thumbnail"]
+    assert d["uploads"]["video"]["url"] == "https://youtu.be/yt123" and d["youtube_id"] == "yt123"   # analytics link
+
+
+def test_upload_resumes_after_a_dropped_connection(ready, monkeypatch):
+    yt = FakeYouTube(fail_after_chunks=2)
+    monkeypatch.setattr(uploader.requests, "post", yt.post)
+    monkeypatch.setattr(uploader.requests, "put", yt.put)
+    real_put = yt.put
+    drops = {"n": 0}
+
+    def flaky(url, data=None, headers=None, timeout=0):       # the network stays down for this whole attempt
+        if yt.fail_after is None and drops["n"] < 5 and not headers["Content-Range"].startswith("bytes */"):
+            drops["n"] += 1
+            raise uploader.requests.ConnectionError("down")
+        return real_put(url, data=data, headers=headers, timeout=timeout)
+    monkeypatch.setattr(uploader.requests, "put", flaky)
+    with pytest.raises(RuntimeError, match="continue where it stopped"):
+        uploader.upload(ready, "private")
+    sent = len(yt.got)
+    assert 0 < sent and storage.load(ready)["uploads"]["video"]["session"]
+    monkeypatch.setattr(uploader.requests, "put", real_put)
+    out = uploader.upload(ready, "private")                          # click Upload again → continues
+    assert out["video_id"] == "yt123" and yt.chunks > 2
+    d = storage.load(ready)
+    assert yt.got == (storage.project_dir(ready) / d["final"]["video"].split("?")[0]).read_bytes()
+
+
+def test_upload_needs_a_destination_and_approval(ready, monkeypatch):
+    monkeypatch.setattr(youtube, "accounts", lambda: [{"id": "UC1", "title": "A", "can_upload": True, "primary": True},
+                                                      {"id": "UC2", "title": "B", "can_upload": True, "primary": False}])
+    with pytest.raises(HTTPException, match="Choose which YouTube channel"):
+        grow.upload(ready, grow.UploadBody())
+    ch = channels.save({"name": "Gyan"})
+    channels.set_youtube(ch["id"], "UC2")
+    projects.update_settings(ready, projects.Settings(channel_id=ch["id"]))
+    assert uploader.destination(storage.load(ready))["title"] == "B"
+    assert channels.save({"name": "Gyan 2"}, ch["id"])["youtube_channel_id"] == "UC2"   # editing keeps the link
+    with pytest.raises(RuntimeError, match="in the past"):
+        uploader.upload(ready, "private", publish_at="2001-01-01T10:00:00+00:00")

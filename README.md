@@ -151,6 +151,27 @@ re-analyses weekly by itself. Click-through (impressions/CTR) arrives about 2 da
 competitor channels (@handles) under Market watch. Link a studio video to its upload in the videos table if the
 title changed (results then map to its scenes).
 
+### 📤 Uploading to YouTube
+
+Publish tab → **📤 YouTube**: choose Private, Unlisted, Public or **Schedule** (a date and time; it goes public then),
+and Made for kids (pre-ticked for the Kids genre). One click (with a confirmation) uploads the final video with its
+title, description and chapters, tags, category, Hindi language and the thumbnail; "altered or synthetic content"
+is declared automatically. Each Short has its own 📤 Upload (as private). The upload is resumable: if the connection
+drops, click again and it continues where it stopped; ■ Stop works between chunks. Afterwards the video is linked to
+its project, so the Grow analytics map its retention back to the scenes.
+
+- **Which channel:** connect every YouTube channel you run on the Grow page (＋ Connect another channel - pick the
+  account or brand channel in Google's window). On the Channels page each channel profile chooses its **YouTube
+  channel**; videos of that profile upload there. With only one channel connected it is used automatically.
+- **Permissions:** read analytics + upload videos and thumbnails. The studio can't delete or edit your other videos.
+  Uploads only ever happen on your click - never by BHIM or an agent.
+- **YouTube's audit:** uploads made through a personal Google Cloud project that hasn't passed YouTube's free API
+  compliance audit are kept **private** by YouTube. Request the audit with the
+  [YouTube API Services form](https://support.google.com/youtube/contact/yt_api_form); until then switch videos to
+  public in YouTube Studio when YouTube allows it.
+- **Custom thumbnails** need a verified channel (youtube.com/verify). Pinned comments and caption files need a wider
+  permission, so they stay on the Publish tab to copy.
+
 ## Your own script: content vs instructions
 
 Before your script is voiced, BHIM sorts every line into what the audience should hear and what is an instruction for the studio: visual notes, sound or music cues, "whisper this", "(pause)", scene headings, or notes for the whole video. Instructions are used (for visuals, sound effects, delivery and scene breaks; whole-video notes go to the video's instructions) and are never spoken. Your words are never rewritten. The Script step shows **🧠 BHIM found N instructions**, so you can check them; if one should be spoken, add it to that scene's narration.

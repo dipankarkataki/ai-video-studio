@@ -65,6 +65,7 @@ function renderChannelForm(c) {
       <div class="card flush"><div class="card-head">Brand assets</div>
         ${isNew ? `<div class="meta" style="padding:14px 16px">Save the channel first, then add its logo, intro and ending.</div>`
           : media("logo", "Logo", "image/png,image/jpeg,image/webp") + media("intro", "Intro", "video/*") + media("outro", "Ending", "video/*")}</div>
+      ${isNew ? "" : `<div class="card"><h3>YouTube channel</h3><div id="chYt" class="meta">Loading…</div></div>`}
       <div class="card"><h3>Voice</h3><div class="row" style="flex-wrap:nowrap"><select data-f="voice" id="chVoice" class="grow">
         <option value="">Use the genre's best voice</option>${voiceOptions(c.voice || "", genre)}</select><button class="small" id="chHear">▶</button></div>
         <audio id="chAudio" hidden></audio>
@@ -76,6 +77,20 @@ function renderChannelForm(c) {
         <label>Length (min)</label><input data-f="duration_min" type="number" min="0.5" max="30" step="0.5" value="${c.duration_min || 3}"></div>
     </div></div>`;
   const collect = () => Object.fromEntries($$("#chForm [data-f]").map((el) => [el.dataset.f, el.value]));
+  if (!isNew) api("GET", "/api/grow").then((g) => {
+    const box = $("#chYt");
+    if (!box) return;
+    const accs = g.youtube.accounts || [];
+    box.innerHTML = accs.length ? `<select id="chYtSel"><option value="">${accs.length === 1 ? `Automatic (${esc(accs[0].title)})` : "- choose -"}</option>
+        ${accs.map((a) => `<option value="${esc(a.id)}" ${a.id === c.youtube_channel_id ? "selected" : ""}>${esc(a.title)}${a.can_upload ? "" : " (reconnect to upload)"}</option>`).join("")}</select>
+      <div class="meta" style="margin-top:6px">Videos of this channel upload here.</div>`
+      : `Connect YouTube on the <a href="#grow">Grow page</a> to upload directly.`;
+    const s = $("#chYtSel");
+    if (s) s.onchange = async () => {
+      try { await api("POST", `/api/channels/${c.id}/youtube`, { youtube_channel_id: s.value || null }); toast("YouTube channel linked"); await loadChannels(); }
+      catch (e) { toast("⚠️ " + e.message); }
+    };
+  }).catch(() => {});
   $$("#chForm [data-f=genre]").forEach((s) => (s.onchange = () => { $("#chVoice").innerHTML = `<option value="">Use the genre's best voice</option>` + voiceOptions($("#chVoice").value, s.value); }));
   const use = $("#chUse");
   if (use) use.onclick = () => { localStorage.setItem("lastChannel", c.id); location.hash = "#new"; };

@@ -71,8 +71,12 @@ function growKpis(g) {
   return `<div class="card"><div class="row"><b>📺 ${esc(ch.title || "")}</b>
       <select id="growStudioCh" class="small" title="Which studio channel profile this is - its lessons go there">
         <option value="">Lessons: whole studio</option>${g.channels.map((c) => `<option value="${esc(c.id)}" ${c.id === g.studio_channel ? "selected" : ""}>Profile: ${esc(c.name)}</option>`).join("")}</select>
-      <span class="grow"></span><button class="small" id="growSync" ${g.job.state === "running" ? "disabled" : ""}>↻ Sync now</button>
-      <button class="small ghost" id="ytDisconnect">Disconnect</button></div>
+      <span class="grow"></span><button class="small" id="growSync" ${g.job.state === "running" ? "disabled" : ""}>↻ Sync now</button></div>
+    <div class="yt-accounts">${(g.youtube.accounts || []).map((a) => `<span class="yt-acc"><img src="${esc(a.thumb || "")}" alt="">${esc(a.title)}
+        ${a.primary ? `<span class="pill">analytics</span>` : `<button class="small ghost" data-ytprimary="${esc(a.id)}" title="Read this channel's analytics">use for analytics</button>`}
+        ${a.can_upload ? `<span class="pill ok">can upload</span>` : `<a href="/api/youtube/connect"><button class="small">Reconnect to upload</button></a>`}
+        <button class="small ghost" data-ytdisc="${esc(a.id)}" title="Disconnect">✕</button></span>`).join("")}
+      <a href="/api/youtube/connect"><button class="small">＋ Connect another channel</button></a></div>
     <div class="kpis">${tile(fmtN(ch.subscribers), "subscribers")}${tile(fmtN(sum("views")), "views · 28 days", spark(days.map((d) => +d.views)))}
       ${tile(fmtN(sum("estimatedMinutesWatched") / 60), "watch hours · 28 days")}${tile(`+${fmtN(sum("subscribersGained"))}`, "new subscribers · 28 days")}
       ${tile(pct(avg), "watched on average · last 10")}</div></div>`;
@@ -179,7 +183,12 @@ function growBind() {
   on("#growSync", () => job("/api/grow/sync"));
   on("#growRefresh", () => job("/api/grow/analyze"));
   on("#growIdeas", () => job("/api/grow/analyze"));
-  on("#ytDisconnect", async () => { if (confirm("Disconnect YouTube? The data already pulled stays.")) { await api("POST", "/api/youtube/disconnect"); growLoad(); } });
+  $$("[data-ytdisc]").forEach((b) => (b.onclick = async () => {
+    if (confirm("Disconnect this YouTube channel? The data already pulled stays.")) { await api("POST", "/api/youtube/disconnect", { channel_id: b.dataset.ytdisc }); growLoad(); }
+  }));
+  $$("[data-ytprimary]").forEach((b) => (b.onclick = async () => {
+    await api("POST", "/api/youtube/primary", { channel_id: b.dataset.ytprimary }); toast("Analytics now read this channel - Sync now to refresh"); growLoad();
+  }));
   on("#ytClientRedo", () => { $("#ytClientBox").hidden = false; });
   on("#ytClientSave", async () => {
     let raw;

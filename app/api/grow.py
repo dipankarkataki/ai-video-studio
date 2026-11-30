@@ -99,10 +99,84 @@ def callback(code: str = "", state: str = "", error: str = ""):
     return RedirectResponse("/#grow")
 
 
+class AccountPick(BaseModel):
+    channel_id: Optional[str] = None
+
+
 @router.post("/api/youtube/disconnect")
-def disconnect():
-    youtube.disconnect()
+def disconnect(body: Optional[AccountPick] = None):
+    youtube.disconnect((body or AccountPick()).channel_id)
     return {"ok": True}
+
+
+@router.post("/api/youtube/primary")
+def primary(body: AccountPick):
+    try:
+        youtube.set_primary(body.channel_id or "")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
+class ProfileLink(BaseModel):
+    youtube_channel_id: Optional[str] = None
+
+
+@router.post("/api/channels/{cid}/youtube")
+def link_profile(cid: str, body: ProfileLink):
+    """A studio channel profile → the YouTube channel its videos upload to."""
+    if body.youtube_channel_id and body.youtube_channel_id not in {a["id"] for a in youtube.accounts()}:
+        raise HTTPException(400, "That YouTube channel isn't connected")
+    try:
+        return channels.set_youtube(cid, body.youtube_channel_id)
+    except FileNotFoundError:
+        raise HTTPException(404, "Channel not found")
+
+
+# ------------------------------------------------------------------ uploading
+
+class UploadBody(BaseModel):
+    privacy: str = "private"                     # private | unlisted | public
+    publish_at: Optional[str] = None             # ISO date-time → scheduled (uploaded private, goes public then)
+    made_for_kids: Optional[bool] = None
+    short: Optional[int] = None                  # upload Short number N instead of the video
+
+
+@router.get("/api/projects/{slug}/upload")
+def upload_target(slug: str):
+    from app.studio import uploader
+    if not storage.project_dir(slug).exists():
+        raise HTTPException(404, "Project not found")
+    d = storage.load(slug)
+    return {"destination": uploader.destination(d), "accounts": youtube.accounts(), "uploads": d.get("uploads") or {},
+            "kids": uploader.genres.has(d["settings"].get("genre", ""), "kids")}
+
+
+@router.post("/api/projects/{slug}/upload")
+def upload(slug: str, body: UploadBody):
+    """Upload to the project's YouTube channel. Only ever on the creator's click (never by an agent)."""
+    from app import pipeline
+    from app.api.deps import _load, _require_idle
+    from app.pipeline.jobs import _progress
+    from app.studio import uploader
+    d = _load(slug)
+    _require_idle(d)
+    if d.get("stage") != "done":
+        raise HTTPException(409, "Approve the final video first")
+    if body.privacy not in ("private", "unlisted", "public"):
+        raise HTTPException(400, "Privacy must be private, unlisted or public")
+    if body.short and not 0 < body.short <= len((d.get("final") or {}).get("shorts") or []):
+        raise HTTPException(400, "No such Short")
+    dest = uploader.destination(d)
+    if not dest:
+        raise HTTPException(409, "Choose which YouTube channel this video goes to (Channels page → YouTube channel), "
+                                 "or connect exactly one channel on the Grow page")
+    if not dest["can_upload"]:
+        raise HTTPException(409, f"Reconnect '{dest['title']}' on the Grow page to allow uploading")
+    pipeline.submit(slug, "upload", lambda: uploader.upload(
+        slug, body.privacy, body.publish_at, body.made_for_kids, body.short,
+        progress=lambda done, total, msg: _progress(slug, done, max(1, total), msg)))
+    return {"ok": True, "destination": dest["title"]}
 
 
 # ------------------------------------------------------------------ jobs and links

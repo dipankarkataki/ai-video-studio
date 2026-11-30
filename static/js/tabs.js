@@ -276,6 +276,7 @@ function tabPublish() {
         ${f.thumbnail_title ? `<div class="row" style="margin-top:12px"><input id="thumbText" class="hi grow" value="${esc(f.thumbnail_title_text || "")}" />
           <button id="redoThumb" ${busy() ? "disabled" : ""}>Redraw title</button></div>` : ""}` : `<div class="meta">No thumbnail.</div>`}
       <div style="margin-top:14px">${socialThumbs(f)}</div></div>
+      ${d.kind === "series" && !d.final ? "" : `<div id="uploadCard"></div>`}
       ${d.kind === "series" ? "" : shortsCard(f)}
     </div>
     <div class="side-col">
@@ -293,12 +294,71 @@ function shortsCard(f) {
   const s = f.shorts || [];
   return `<div class="card"><div class="row"><h3 style="margin:0">📱 Shorts</h3><span class="meta grow">Vertical 9:16 moments cut from this video - no new pictures or voice, almost free. Shorts bring new viewers to the channel.</span>
       <button class="small ${s.length ? "" : "primary"}" id="makeShorts" ${busy() ? "disabled" : ""}>${s.length ? "↻ Make again" : "✂️ Make Shorts"}</button></div>
-    ${s.length ? `<div class="shorts">${s.map((x) => `<div class="short"><video controls preload="metadata" src="${file(x.file)}"></video>
+    ${s.length ? `<div class="shorts">${s.map((x, i) => `<div class="short"><video controls preload="metadata" src="${file(x.file)}"></video>
       <b class="hi">${esc(x.title_hi)}</b><div class="meta">${x.seconds}s · scenes ${x.scenes.join(", ")}${x.captions ? " · captions" : ""}</div>
-      <div class="meta">${esc(x.why)}</div><a href="${file(x.file)}" download><button class="small">⬇️ Download</button></a></div>`).join("")}</div>` : ""}</div>`;
+      <div class="meta">${esc(x.why)}</div><div class="row"><a href="${file(x.file)}" download><button class="small">⬇️ Download</button></a>
+      ${(data.uploads || {})[`short-${i + 1}`]?.video_id ? `<a href="${esc(data.uploads[`short-${i + 1}`].url)}" target="_blank" rel="noopener" class="small">▶ on YouTube</a>`
+        : data.stage === "done" ? `<button class="small" data-upshort="${i + 1}" ${busy() ? "disabled" : ""}>📤 Upload</button>` : ""}</div></div>`).join("")}</div>` : ""}</div>`;
+}
+
+async function loadUploadCard() {
+  const box = $("#uploadCard");
+  if (!box || data.stage !== "done") { if (box) box.innerHTML = ""; return; }
+  let u;
+  try { u = await api("GET", `/api/projects/${current}/upload`); } catch { return; }
+  const done = (u.uploads || {}).video;
+  const dest = u.destination;
+  const accounts = u.accounts || [];
+  let body;
+  if (done?.video_id) {
+    body = `<div class="row"><span class="pill ok">✓ Uploaded</span><a href="${esc(done.url)}" target="_blank" rel="noopener">${esc(done.url)}</a></div>
+      <div class="meta">${esc(done.channel_title)} · ${esc(done.privacy)}${done.publish_at ? ` · goes public ${new Date(done.publish_at).toLocaleString()}` : ""}
+        ${done.thumbnail ? ` · thumbnail ${esc(done.thumbnail)}` : ""}</div>
+      <div class="meta">Pinned comment and captions are on this page to copy (YouTube needs a wider permission to post them).</div>`;
+  } else if (!accounts.length) {
+    body = `<div class="meta">Connect your YouTube channel on the <a href="#grow">Grow page</a> first.</div>`;
+  } else if (!dest) {
+    body = `<div class="meta">Several YouTube channels are connected - choose which one this channel profile uploads to on the
+      <a href="#channels">Channels page</a> (YouTube channel).${data.settings.channel_id ? "" : " This video has no channel profile yet: set one in Details."}</div>`;
+  } else if (!dest.can_upload) {
+    body = `<div class="meta">Reconnect <b>${esc(dest.title)}</b> on the <a href="#grow">Grow page</a> to allow uploading.</div>`;
+  } else {
+    const resumable = (u.uploads || {}).video?.session;
+    body = `<div class="row"><span class="meta">To</span><b>📺 ${esc(dest.title)}</b></div>
+      <div class="row up-privacy">${[["private", "Private"], ["unlisted", "Unlisted"], ["public", "Public"], ["schedule", "Schedule"]]
+        .map(([v, l]) => `<label class="check"><input type="radio" name="upPriv" value="${v}" ${v === "private" ? "checked" : ""}> ${l}</label>`).join("")}
+        <input type="datetime-local" id="upWhen" hidden></div>
+      <label class="check"><input type="checkbox" id="upKids" ${u.kids ? "checked" : ""}> Made for kids</label>
+      <div class="meta">Title, description with chapters, tags, category, Hindi language and the thumbnail go with it.
+        "Altered or synthetic content" is declared automatically (AI voice and pictures).</div>
+      <div class="meta" id="upAudit" hidden>⚠ Until your Google Cloud project passes YouTube's free API audit, YouTube keeps API uploads private -
+        <a href="https://support.google.com/youtube/contact/yt_api_form" target="_blank" rel="noopener">request the audit</a>, or switch it to public in YouTube Studio once allowed.</div>
+      <button class="primary" id="upGo" ${busy() ? "disabled" : ""} style="margin-top:8px">📤 ${resumable ? "Continue the upload" : "Upload to YouTube"}</button>`;
+  }
+  box.innerHTML = `<div class="card upload"><h3 style="margin-top:0">📤 YouTube</h3>${body}</div>`;
+  $$("[name=upPriv]").forEach((r) => (r.onchange = () => {
+    const v = $("[name=upPriv]:checked").value;
+    $("#upWhen").hidden = v !== "schedule";
+    $("#upAudit").hidden = v === "private";
+  }));
+  const go = $("#upGo");
+  if (go) go.onclick = () => {
+    const v = $("[name=upPriv]:checked").value;
+    const when = $("#upWhen").value;
+    if (v === "schedule" && !when) return toast("Pick the date and time it goes public");
+    const label = v === "schedule" ? `scheduled for ${new Date(when).toLocaleString()}` : v;
+    if (!confirm(`Upload "${data.final.youtube.title}" to ${dest.title} (${label})?`)) return;
+    act(() => api("POST", `/api/projects/${current}/upload`, { privacy: v === "schedule" ? "private" : v,
+      publish_at: v === "schedule" ? new Date(when).toISOString() : null, made_for_kids: $("#upKids").checked }), "Uploading to YouTube…");
+  };
 }
 
 function bindPublish() {
+  loadUploadCard();
+  $$("[data-upshort]").forEach((b) => (b.onclick = () => {
+    if (!confirm("Upload this Short to YouTube (private - publish it from YouTube Studio)?")) return;
+    act(() => api("POST", `/api/projects/${current}/upload`, { privacy: "private", short: +b.dataset.upshort }), "Uploading the Short…");
+  }));
   const ms = $("#makeShorts");
   if (ms) ms.onclick = () => act(() => api("POST", `/api/projects/${current}/shorts`), "Cutting Shorts from the video…");
   const ub = $("#useBestTitle");

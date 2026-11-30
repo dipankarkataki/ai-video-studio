@@ -80,6 +80,17 @@ def _clean(data: dict) -> dict:
     return out
 
 
+def set_youtube(cid: str, youtube_channel_id: Optional[str]) -> dict:
+    """Which connected YouTube channel this profile's videos upload to."""
+    c = get(cid)
+    if not c:
+        raise FileNotFoundError(cid)
+    data = json.loads((_dir(cid) / "channel.json").read_text(encoding="utf-8"))
+    data["youtube_channel_id"] = youtube_channel_id or None
+    (_dir(cid) / "channel.json").write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return get(cid)
+
+
 def save(data: dict, cid: Optional[str] = None) -> dict:
     c = _clean(data)
     if not c["name"]:
@@ -89,6 +100,8 @@ def save(data: dict, cid: Optional[str] = None) -> dict:
         if not old:
             raise FileNotFoundError(cid)
         c["created"] = old.get("created", time.time())
+        if old.get("youtube_channel_id"):
+            c["youtube_channel_id"] = old["youtube_channel_id"]   # set on its own (link to a YouTube channel)
     else:
         cid = uuid.uuid4().hex[:10]
         c["created"] = time.time()

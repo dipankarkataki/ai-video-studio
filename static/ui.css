@@ -470,3 +470,8 @@ body.dock-open:not(.in-project):not([data-view="dashboard"]) .view { margin-righ
 .short video { width: 100%; aspect-ratio: 9/16; background: #000; border-radius: 10px; }
 .short b { display: block; margin-top: 6px; }
 .card.launch { margin-bottom: 16px; }
+
+.yt-accounts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
+.yt-acc { display: inline-flex; gap: 6px; align-items: center; padding: 4px 8px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
+.yt-acc img { width: 22px; height: 22px; border-radius: 50%; }
+.card.upload .up-privacy { gap: 14px; margin: 10px 0; flex-wrap: wrap; }

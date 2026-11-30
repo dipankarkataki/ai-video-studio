@@ -1,0 +1,171 @@
+"""Upload a finished video (or one of its Shorts) to its YouTube channel.
+
+The destination: the project's channel profile → its linked YouTube channel; else the only connected channel.
+Resumable upload in 8 MB chunks (an interrupted upload continues where it stopped; Stop works between chunks),
+then the custom thumbnail. Every upload declares altered/synthetic content (AI voice and pictures), sets the
+language to Hindi, made-for-kids from the genre, the category, and privacy: private, unlisted, public or scheduled.
+
+Note: YouTube locks uploads from API projects that haven't passed its free compliance audit to PRIVATE.
+After the audit (YouTube API Services form) public and scheduled uploads work as chosen.
+"""
+import time
+from datetime import datetime, timezone
+from typing import Optional
+
+import requests
+
+from app.core import cancel
+from app.studio import channels, genres, storage, youtube
+
+UPLOAD_URL = "https://www.googleapis.com/upload/youtube/v3/videos"
+THUMB_URL = "https://www.googleapis.com/upload/youtube/v3/thumbnails/set"
+CHUNK = 8 * 1024 * 1024
+CATEGORIES = {"film": "1", "animation": "1", "music": "10", "pets": "15", "sports": "17", "travel": "19", "gaming": "20",
+              "people": "22", "blogs": "22", "comedy": "23", "entertainment": "24", "news": "25", "howto": "26",
+              "education": "27", "science": "28", "technology": "28"}
+
+
+def destination(d: dict) -> Optional[dict]:
+    """Which connected YouTube channel this project uploads to (None = ask the creator)."""
+    accs = [a for a in youtube.accounts()]
+    prof = channels.get((d.get("settings") or {}).get("channel_id"))
+    want = (prof or {}).get("youtube_channel_id")
+    if want:
+        return next((a for a in accs if a["id"] == want), None)
+    return accs[0] if len(accs) == 1 else None
+
+
+def _category(meta: dict, genre: str) -> str:
+    c = str(meta.get("category") or "").lower()
+    for k, v in CATEGORIES.items():
+        if k in c:
+            return v
+    return "27" if genres.main(genre) in ("educational", "history", "science") else "24"
+
+
+def _resume_offset(session: str, total: int, token: str) -> Optional[int]:
+    """Ask YouTube how much of an interrupted upload it already has (None = session gone, start again)."""
+    r = requests.put(session, headers={"Authorization": f"Bearer {token}", "Content-Range": f"bytes */{total}"}, timeout=60)
+    if r.status_code in (200, 201):
+        return total
+    if r.status_code == 308:
+        rng = r.headers.get("Range")
+        return int(rng.split("-")[1]) + 1 if rng else 0
+    return None
+
+
+def upload(slug: str, privacy: str = "private", publish_at: Optional[str] = None, made_for_kids: Optional[bool] = None,
+           short: Optional[int] = None, progress=None) -> dict:
+    """Upload the final video (or Short number `short`). Returns {video_id, url, …}; saved in project['uploads']."""
+    say = progress or (lambda done, total, msg: None)
+    d = storage.load(slug)
+    f = d.get("final") or {}
+    meta = f.get("youtube") or {}
+    if not f.get("video") or not meta:
+        raise RuntimeError("Approve the final video first - the upload uses its title, description and thumbnail")
+    dest = destination(d)
+    if not dest:
+        raise RuntimeError("Choose the YouTube channel for this video's channel profile (Channels page), "
+                           "or connect exactly one YouTube channel on the Grow page")
+    if not dest["can_upload"]:
+        raise RuntimeError(f"Reconnect '{dest['title']}' on the Grow page to allow uploading")
+    pdir = storage.project_dir(slug)
+    key = f"short-{short}" if short else "video"
+    if short:
+        s = (f.get("shorts") or [])[short - 1]
+        file = pdir / s["file"].split("?")[0]
+        title = s["title_hi"][:95] + (" #shorts" if "#short" not in s["title_hi"].lower() else "")
+        description = f"{s['title_hi']}\n\n▶ पूरा वीडियो देखें: {meta.get('title', '')}\n\n#shorts"
+    else:
+        file = pdir / f["video"].split("?")[0]
+        title, description = meta.get("title", "")[:100], meta.get("full_description") or meta.get("description", "")
+    if not file.exists():
+        raise RuntimeError(f"{file.name} is missing")
+    kids = genres.has(d["settings"].get("genre", ""), "kids") if made_for_kids is None else made_for_kids
+    status = {"privacyStatus": "private" if publish_at else privacy, "selfDeclaredMadeForKids": bool(kids),
+              "containsSyntheticMedia": True, "embeddable": True}
+    if publish_at:
+        when = datetime.fromisoformat(publish_at.replace("Z", "+00:00"))
+        if when.tzinfo is None:
+            when = when.astimezone()                       # the creator's local time
+        if when <= datetime.now(timezone.utc):
+            raise RuntimeError("The scheduled time is in the past")
+        status["publishAt"] = when.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    body = {"snippet": {"title": title, "description": description[:5000], "tags": (meta.get("tags") or [])[:30],
+                        "categoryId": _category(meta, d["settings"].get("genre", "")),
+                        "defaultLanguage": "hi", "defaultAudioLanguage": "hi"}, "status": status}
+
+    token = youtube._access(dest["id"])
+    total = file.stat().st_size
+    rec = (d.get("uploads") or {}).get(key) or {}
+    session, offset = rec.get("session"), 0
+    if session and not rec.get("video_id") and rec.get("size") == total:
+        offset = _resume_offset(session, total, token)
+        if offset is None:
+            session, offset = None, 0
+    if not session:
+        r = requests.post(UPLOAD_URL, params={"uploadType": "resumable", "part": "snippet,status"}, json=body,
+                          headers={"Authorization": f"Bearer {token}", "X-Upload-Content-Length": str(total),
+                                   "X-Upload-Content-Type": "video/mp4"}, timeout=60)
+        if r.status_code != 200:
+            raise RuntimeError(f"YouTube refused the upload ({r.status_code}): {_err(r)}")
+        session = r.headers["Location"]
+        storage.update(slug, lambda x: x.setdefault("uploads", {}).__setitem__(
+            key, {"session": session, "size": total, "channel": dest["id"], "started": time.time()}))
+    video = None
+    with file.open("rb") as fh:
+        while offset < total:
+            cancel.check()                                   # Stop: the upload can be resumed later
+            fh.seek(offset)
+            chunk = fh.read(CHUNK)
+            end = offset + len(chunk) - 1
+            say(offset, total, f"Uploading to {dest['title']}: {offset * 100 // total}%")
+            for attempt in range(5):
+                try:
+                    r = requests.put(session, data=chunk, timeout=300, headers={
+                        "Authorization": f"Bearer {youtube._access(dest['id'])}",
+                        "Content-Range": f"bytes {offset}-{end}/{total}"})
+                except requests.RequestException:
+                    r = None
+                if r is not None and r.status_code in (200, 201, 308):
+                    break
+                if r is not None and r.status_code < 500 and r.status_code != 429:
+                    raise RuntimeError(f"Upload failed ({r.status_code}): {_err(r)}")
+                time.sleep(5 * (attempt + 1))
+            else:
+                raise RuntimeError("Upload interrupted - click Upload again to continue where it stopped")
+            if r.status_code in (200, 201):
+                video = r.json()
+                offset = total
+            else:
+                rng = r.headers.get("Range")
+                offset = int(rng.split("-")[1]) + 1 if rng else end + 1
+    vid = video["id"]
+    say(total, total, "Setting the thumbnail…")
+    thumb_note = ""
+    thumb = pdir / "publish" / "thumbnail-title.jpg"
+    if not short and thumb.exists():
+        r = requests.post(THUMB_URL, params={"videoId": vid}, data=thumb.read_bytes(), timeout=120,
+                          headers={"Authorization": f"Bearer {youtube._access(dest['id'])}", "Content-Type": "image/jpeg"})
+        thumb_note = "set" if r.status_code == 200 else (
+            "not allowed yet - verify your channel with a phone number (youtube.com/verify) to use custom thumbnails"
+            if r.status_code == 403 else f"failed ({r.status_code})")
+    got = (video.get("status") or {})
+    out = {"video_id": vid, "url": f"https://youtu.be/{vid}", "channel": dest["id"], "channel_title": dest["title"],
+           "privacy": got.get("privacyStatus") or status["privacyStatus"], "publish_at": status.get("publishAt"),
+           "title": title, "thumbnail": thumb_note, "at": time.time(), "size": total}
+    storage.update(slug, lambda x: x.setdefault("uploads", {}).__setitem__(key, out))
+    if not short:
+        storage.update(slug, lambda x: x.__setitem__("youtube_id", vid))   # analytics map back to its scenes
+    storage.log(slug, f"Uploaded to YouTube ({dest['title']}): {out['url']} · {out['privacy']}"
+                      + (f" · scheduled {out['publish_at']}" if out["publish_at"] else "")
+                      + (f" · thumbnail {thumb_note}" if thumb_note else ""))
+    return out
+
+
+def _err(r) -> str:
+    try:
+        e = r.json().get("error", {})
+        return (e.get("message") or str(e))[:300]
+    except ValueError:
+        return r.text[:300]

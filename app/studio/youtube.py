@@ -30,7 +30,9 @@ from app.core.config import ROOT
 
 DIR = ROOT / "workspace" / "youtube"
 SCOPES = ["https://www.googleapis.com/auth/youtube.readonly",
-          "https://www.googleapis.com/auth/yt-analytics.readonly"]
+          "https://www.googleapis.com/auth/yt-analytics.readonly",
+          "https://www.googleapis.com/auth/youtube.upload"]   # upload videos + set thumbnails (can't delete or edit others)
+UPLOAD_SCOPE = SCOPES[2]
 AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"  # noqa: S105 - a public endpoint, not a secret
 REVOKE = "https://oauth2.googleapis.com/revoke"
@@ -60,7 +62,7 @@ def _read(name: str, default=None):
 
 
 def _write(name: str, data, private: bool = False) -> None:
-    DIR.mkdir(parents=True, exist_ok=True)
+    _f(name).parent.mkdir(parents=True, exist_ok=True)
     tmp = _f(name).with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     if private:
@@ -102,7 +104,8 @@ def auth_url(redirect_uri: str) -> str:
     _pending[state] = {"verifier": verifier, "redirect": redirect_uri, "at": now}
     return AUTH + "?" + urlencode({
         "client_id": c["client_id"], "redirect_uri": redirect_uri, "response_type": "code",
-        "scope": " ".join(SCOPES), "access_type": "offline", "prompt": "consent", "include_granted_scopes": "true",
+        "scope": " ".join(SCOPES), "access_type": "offline", "prompt": "consent select_account",
+        "include_granted_scopes": "true",
         "state": state, "code_challenge": challenge, "code_challenge_method": "S256"})
 
 
@@ -120,31 +123,69 @@ def finish(code: str, state: str) -> dict:
     if not t.get("refresh_token"):
         raise ValueError("Google didn't return a long-lived token - remove the studio's access at "
                          "myaccount.google.com/permissions and connect again")
-    _write("token.json", {"refresh_token": t["refresh_token"], "access_token": t["access_token"],
-                          "expires": time.time() + int(t.get("expires_in", 3600)) - 60,
-                          "scope": t.get("scope", "")}, private=True)
-    ch = channel_info()
-    log.info("YouTube connected: %s", ch.get("title"))
-    return ch
+    tok = {"refresh_token": t["refresh_token"], "access_token": t["access_token"],
+           "expires": time.time() + int(t.get("expires_in", 3600)) - 60, "scope": t.get("scope", "")}
+    r = requests.get(f"{DATA_API}/channels", params={"part": "snippet", "mine": "true"},
+                     headers={"Authorization": f"Bearer {t['access_token']}"}, timeout=30)
+    items = (r.json().get("items") or []) if r.status_code == 200 else []
+    if not items:
+        raise ValueError("This Google account has no YouTube channel - pick the account (or brand channel) that owns it")
+    cid, sn = items[0]["id"], items[0]["snippet"]
+    tok.update(channel_id=cid, title=sn["title"], thumb=sn["thumbnails"]["default"]["url"])
+    _write(f"accounts/{cid}.json", tok, private=True)          # every connected channel keeps its own sign-in
+    primary = _read("token.json") or {}
+    if not primary.get("refresh_token") or primary.get("channel_id") in (None, cid):
+        _write("token.json", tok, private=True)               # the channel the analytics read
+    log.info("YouTube connected: %s", sn["title"])
+    return {"id": cid, "title": sn["title"]}
 
 
 def connected() -> bool:
     return bool((_read("token.json") or {}).get("refresh_token"))
 
 
-def disconnect() -> None:
-    t = _read("token.json") or {}
-    if t.get("refresh_token"):
-        try:
-            requests.post(REVOKE, params={"token": t["refresh_token"]}, timeout=15)
-        except requests.RequestException:
-            pass
-    _f("token.json").unlink(missing_ok=True)
+def accounts() -> List[dict]:
+    """Connected YouTube channels (no secrets): which can upload, which one the analytics read."""
+    primary = (_read("token.json") or {}).get("channel_id")
+    out = []
+    for f in sorted((DIR / "accounts").glob("*.json")) if (DIR / "accounts").exists() else []:
+        t = _read(f"accounts/{f.name}") or {}
+        if t.get("refresh_token"):
+            out.append({"id": t.get("channel_id"), "title": t.get("title"), "thumb": t.get("thumb"),
+                        "can_upload": UPLOAD_SCOPE in (t.get("scope") or ""), "primary": t.get("channel_id") == primary})
+    return out
 
 
-def _access() -> str:
+def set_primary(cid: str) -> None:
+    t = _read(f"accounts/{cid}.json")
+    if not t:
+        raise ValueError("That channel isn't connected")
+    _write("token.json", t, private=True)
+
+
+def disconnect(cid: Optional[str] = None) -> None:
+    """Remove a channel's sign-in (default: the analytics channel)."""
+    cid = cid or (_read("token.json") or {}).get("channel_id")
+    for name in [f"accounts/{cid}.json"] if cid else []:
+        t = _read(name) or {}
+        if t.get("refresh_token"):
+            try:
+                requests.post(REVOKE, params={"token": t["refresh_token"]}, timeout=15)
+            except requests.RequestException:
+                pass
+        _f(name).unlink(missing_ok=True)
+    if not cid or (_read("token.json") or {}).get("channel_id") in (cid, None):
+        _f("token.json").unlink(missing_ok=True)
+        rest = accounts()
+        if rest:
+            set_primary(rest[0]["id"])
+
+
+def _access(cid: Optional[str] = None) -> str:
+    """A fresh access token for a connected channel (default: the analytics channel)."""
+    name = f"accounts/{cid}.json" if cid else "token.json"
     with _lock:
-        t = _read("token.json")
+        t = _read(name)
         if not t or not t.get("refresh_token"):
             raise NotConnected("YouTube isn't connected")
         if time.time() < t.get("expires", 0):
@@ -158,7 +199,7 @@ def _access() -> str:
             raise NotConnected("YouTube access was removed or expired - connect again")
         n = r.json()
         t.update(access_token=n["access_token"], expires=time.time() + int(n.get("expires_in", 3600)) - 60)
-        _write("token.json", t, private=True)
+        _write(name, t, private=True)
         return t["access_token"]
 
 
@@ -392,4 +433,4 @@ def data() -> dict:
 def status() -> dict:
     d = data()
     return {"client": bool(client()), "connected": connected(), "channel": (d.get("channel") or {}).get("title"),
-            "synced_at": d.get("synced_at"), "videos": len(d.get("videos", []))}
+            "synced_at": d.get("synced_at"), "videos": len(d.get("videos", [])), "accounts": accounts()}

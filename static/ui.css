@@ -595,3 +595,15 @@ img, video { max-width: 100%; }
   .pub-thumb img, .pub-noimg { width: 100%; }
   .pub-act { justify-content: flex-start; width: 100%; }
 }
+
+/* ---------- story ideas ---------- */
+.story-row { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); text-decoration: none; color: var(--ink); }
+.story-row:hover .story-go { color: var(--accent); }
+.story-go { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.crowd { font-size: 12px; white-space: nowrap; }
+.story-text { font-size: 16px; line-height: 1.75; white-space: pre-wrap; }
+.tl { padding-left: 20px; line-height: 1.7; margin: 0; }
+.fact { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.sim { display: flex; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); text-decoration: none; color: var(--ink); font-size: 13px; }
+.sim img { width: 96px; border-radius: 6px; flex-shrink: 0; }
+.approve-card { border-color: var(--accent); }

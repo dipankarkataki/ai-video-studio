@@ -97,8 +97,19 @@ function growHealth(ins) {
 }
 
 function growNext(ins) {
+  const stories = (GROW.stories || {}).ideas || [];
+  const busyJob = GROW.job.state === "running";
+  if (stories.length) {
+    return `<div class="card"><h3>🎯 Make next <span class="meta">unique stories, researched</span></h3>
+      ${stories.map((s) => `<a class="story-row" href="#story/${esc(s.id)}"><div class="grow"><b class="hi">${esc(s.title_hi)}</b>
+          <div class="meta">${storyBadge(s.crowding?.level)} · ${esc(genreInfo(s.genre).label)}${s.region ? " · 📍 " + esc(s.region) : ""}</div>
+          <div class="meta">${esc(cut(s.logline, 140))}</div></div><span class="story-go">Read the brief ›</span></a>`).join("")}
+      <div class="row" style="margin-top:8px"><button class="small" id="growStories" ${busyJob ? "disabled" : ""}>🔎 Find more unique stories</button>
+        <span class="meta">${GROW.stories.at ? "found " + new Date(GROW.stories.at * 1000).toLocaleDateString() : ""}</span></div></div>`;
+  }
   const ideas = ins.next_videos || [];
   return `<div class="card"><h3>🎯 Make next</h3>
+    <button class="small primary" id="growStories" ${busyJob ? "disabled" : ""} style="margin-bottom:8px">🔎 Find unique stories (web research)</button>
     ${ideas.length ? ideas.slice(0, 6).map((n, i) => `<div class="idea-row"><div class="grow"><b class="hi">${esc(n.title_hi)}</b>
         <div class="meta">${esc(genreInfo(n.genre).label)} · ${n.minutes} min · <span class="pill ${n.potential === "high" ? "ok" : n.potential === "medium" ? "" : "wait"}">${esc(n.potential)}</span></div>
         <div class="meta" title="${esc(n.why + (n.signal ? " - " + n.signal : ""))}">${esc(cut(n.why, 130))}</div></div>
@@ -185,6 +196,7 @@ function growBind() {
   const job = async (url) => { try { await api("POST", url); growLoad(); } catch (e) { toast("⚠️ " + e.message); } };
   on("#growSync", () => job("/api/grow/sync"));
   on("#growRefresh", () => job("/api/grow/analyze"));
+  on("#growStories", () => job("/api/stories/discover"));
   on("#growIdeas", () => job("/api/grow/analyze"));
   $$("[data-ytdisc]").forEach((b) => (b.onclick = async () => {
     if (confirm("Disconnect this YouTube channel? The data already pulled stays.")) { await api("POST", "/api/youtube/disconnect", { channel_id: b.dataset.ytdisc }); growLoad(); }

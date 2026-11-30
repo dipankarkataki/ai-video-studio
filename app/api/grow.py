@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 from app.core import logs
 from app.studio import channels, growth, playbook, storage, youtube
+from app.studio import ideas as story_ideas
 
 router = APIRouter()
 log = logs.get("grow")
@@ -82,6 +83,7 @@ def _overview(cid):
                         "needs_link": bool(cid and not linked and youtube.accounts())},
             "channels": [{"id": c["id"], "name": c["name"]} for c in channels.list_all()],
             "playbook": playbook.load(cid)["lessons"], "studio_rules": playbook.load(None)["lessons"],
+            "stories": story_ideas.load(cid),
             "competitors": youtube.competitors(), "market": youtube.data().get("market", [])[:12] if st["connected"] else []}
 
 
@@ -299,4 +301,57 @@ def edit_lesson(lid: str, body: Lesson):
 @router.delete("/api/playbook/{lid}")
 def delete_lesson(lid: str, scope: str = "channel"):
     playbook.remove(_cid(scope), lid)
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------ the story scout (unique, researched ideas)
+
+@router.post("/api/stories/discover")
+def stories_discover():
+    from app.studio import ideas
+    return _run("Searching the web for little-known stories…", lambda say: ideas.discover(say))
+
+
+@router.get("/api/stories/{iid}")
+def story(iid: str):
+    from app.studio import ideas
+    d = ideas.get(iid)
+    if not d:
+        idea = next((x for x in ideas.load(growth.studio_channel())["ideas"] if x["id"] == iid), None)
+        if not idea:
+            raise HTTPException(404, "Idea not found")
+        return {"id": iid, "state": "new", "idea": idea}
+    return d
+
+
+@router.post("/api/stories/{iid}/research")
+def story_research(iid: str):
+    from app.studio import ideas
+    cid = growth.studio_channel()
+    if not any(x["id"] == iid for x in ideas.load(cid)["ideas"]):
+        raise HTTPException(404, "Idea not found")
+    return ideas.start_deep_dive(iid, cid)
+
+
+class StoryApprove(BaseModel):
+    minutes: Optional[float] = Field(None, ge=0.5, le=120)
+
+
+@router.post("/api/stories/{iid}/approve")
+def story_approve(iid: str, body: StoryApprove):
+    from app.studio import ideas
+    try:
+        with growth.scope(growth.studio_channel()):
+            return {"slug": ideas.approve(iid, body.minutes)}
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+
+
+@router.post("/api/stories/{iid}/dismiss")
+def story_dismiss(iid: str):
+    from app.studio import ideas
+    cid = growth.studio_channel()
+    data = ideas.load(cid)
+    data["ideas"] = [x for x in data["ideas"] if x["id"] != iid]
+    growth._write(ideas._name(cid), data)
     return {"ok": True}

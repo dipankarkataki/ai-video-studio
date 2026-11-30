@@ -105,7 +105,7 @@ function route() {
   if (!h) h = "chat";
   ROUTE = h.split("/");
   const [r, a, b] = ROUTE;
-  const nav = r === "p" ? "projects" : r;
+  const nav = r === "p" ? "projects" : r === "story" ? "grow" : r;
   $$("#nav [data-nav]").forEach((x) => x.classList.toggle("on", x.dataset.nav === nav));
   document.body.classList.toggle("in-project", r === "p");
   if (r !== "p") { current = null; clearTimeout(pollTimer); }
@@ -120,6 +120,7 @@ function route() {
   if (r === "runs") return renderRunsPage();
   if (r === "grow") return renderGrowPage();
   if (r === "publish") return renderPublishPage();
+  if (r === "story" && a) return renderStoryPage(a);
   if (r === "library") return renderLibraryPage(a || "all");
   if (r === "settings") return renderSettingsPage(a);
   if (r === "channels") { setTop([["Channels"]], `<button class="primary" id="addChannel">＋ Add channel</button>`); return renderChannelsPage(); }

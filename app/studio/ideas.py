@@ -109,7 +109,7 @@ def discover(say=None) -> dict:
         "already_made_or_planned": made[:40] + yt_titles[:40]}, ensure_ascii=False)
     say("Searching the web for little-known stories that fit your channel…")
     resp = llm._generate(f"{context}\n\nToday is {time.strftime('%d %B %Y')}. Find 10-12 candidate stories.",
-                         SCOUT_SYSTEM, "high", tools=[types.Tool(google_search=types.GoogleSearch())])
+                         SCOUT_SYSTEM, "medium", tools=[types.Tool(google_search=types.GoogleSearch())])
     gm = resp.candidates[0].grounding_metadata if resp.candidates else None
     urls = [llm._resolve(c.web.uri) for c in (getattr(gm, "grounding_chunks", None) or []) if getattr(c, "web", None)]
     say("Picking the strongest, most specific stories…")
@@ -256,7 +256,8 @@ def approve(iid: str, minutes: Optional[float] = None) -> str:
     brief = {"viewer_intent": im["why_click"], "promise": idea["logline"], "angle": d["our_angle"],
              "audience": im["audience"], "genre": idea["genre"], "genre_mix": [], "genre_id": idea["genre"],
              "genre_why": "", "minutes": mins, "minutes_why": "", "research": idea["kind"] in ("true_incident", "history"),
-             "hooks": [{"type": "cold_open", "idea": v["structure"][0] if v["structure"] else "", "first_line_hi": v["hook_hi"]}],
+             "hooks": [{"type": "cold_open", "idea": v["structure"][0] if v["structure"] else "",
+                        "first_line_hi": re.sub(r"\[[^\]]*\]", "", v["hook_hi"]).strip()}],   # no sound notes in the line
              "best_hook": 0, "structure": [{"at_percent": round(100 * i / max(1, len(v["structure"]))), "beat": b, "purpose": ""}
                                            for i, b in enumerate(v["structure"])],
              "open_loops": [], "titles": [{"title_hi": t, "why": ""} for t in v["titles_hi"]], "thumbnail": v["thumbnail"],

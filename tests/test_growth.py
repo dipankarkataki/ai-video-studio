@@ -1,0 +1,87 @@
+"""Grow: YouTube data → linked studio videos → retention mapped to scenes → analysis → playbook → every AI step."""
+import json
+
+import pytest
+
+from app.api import grow, projects
+from app.api.schemas import NewProject
+from app.pipeline.jobs import _channel_brief
+from app.studio import growth, playbook, storage, youtube
+
+
+@pytest.fixture
+def yt(tmp_path, monkeypatch):
+    monkeypatch.setattr(youtube, "DIR", tmp_path / "_yt")
+    monkeypatch.setattr(growth, "DIR", tmp_path / "_growth")
+    return tmp_path
+
+
+def _finished(studio, topic="उल्लू"):
+    slug = projects.create(NewProject(topic=topic, duration_min=0.5, research=False))["slug"]
+    studio.to_review(slug)
+    return studio.finish(slug)
+
+
+def test_client_validation_and_status(yt):
+    with pytest.raises(ValueError):
+        youtube.save_client({"client_id": "nope", "client_secret": "x"})
+    youtube.save_client({"installed": {"client_id": "123-abc.apps.googleusercontent.com", "client_secret": "GOCSPX-secret123"}})
+    st = youtube.status()
+    assert st["client"] and not st["connected"]
+    assert "secret" not in json.dumps(st).lower()                       # the secret never reaches the page
+    assert oct((yt / "_yt" / "client.json").stat().st_mode)[-3:] == "600"  # readable only by you
+    url = youtube.auth_url("http://127.0.0.1:8000/api/youtube/callback")
+    assert url.startswith("https://accounts.google.com/") and "code_challenge" in url and "readonly" in url
+
+
+def test_link_retention_to_scenes_and_analysis(studio, yt, monkeypatch):
+    d = _finished(studio)
+    title = d["final"]["youtube"]["title"]
+    dur = int(sum(s["scene_duration"] for s in d["script"]["scenes"]))
+    curve = [[i / 100, round(1 - 0.5 * i / 100, 3), 0.6] for i in range(1, 101)]
+    youtube._write("data.json", {"synced_at": 1, "channel": {"title": "My Channel", "subscribers": 100},
+                                 "videos": [{"id": "vid1", "title": title, "published": "2026-11-01", "duration": dur,
+                                             "short": False, "views": 500, "likes": 20, "comments": 3,
+                                             "a": {"views": 500, "minutes": 900, "avg_view_s": 60, "avg_pct": 42.0,
+                                                   "subs": 5, "shares": 1},
+                                             "retention": curve, "reach": {"impressions": 4000, "ctr": 0.061}}]})
+    monkeypatch.setattr(youtube, "connected", lambda: True)
+    rows = growth.video_rows()
+    assert rows[0]["slug"] == d["slug"] and storage.load(d["slug"])["youtube_id"] == "vid1"   # matched by title
+    r = rows[0]["retention"]
+    assert r["at_half"] == 75 and r["worst_scenes"] and r["worst_scenes"][0]["scene"] in [s["id"] for s in d["script"]["scenes"]]
+
+    from app.ai import llm
+    calls = []
+
+    def fake_json(system, user, schema, effort="high", max_tokens=0):
+        calls.append(system[:30])
+        if "retention analyst" in system:
+            return {"verdict": "ok", "hook": "fine", "biggest_drop": "scene 1",
+                    "lessons": [{"area": "hook", "lesson": "Open on the scariest moment", "confidence": 0.7}]}
+        return {"health": {"score": 60, "trend": "up", "summary": "growing"}, "working": [], "not_working": [],
+                "lessons": [{"area": "title", "lesson": "Put the number in the title", "evidence": "vid1", "confidence": 0.6}],
+                "next_videos": [{"topic_hi": "कुआँ", "title_hi": "कुएँ का रहस्य", "genre": "horror", "minutes": 8,
+                                 "hook": "a cry", "why": "search demand", "signal": "search: kuan", "potential": "high"}],
+                "fixes": [], "experiments": []}
+    monkeypatch.setattr(llm, "_json", fake_json)
+    monkeypatch.setattr(growth, "scout", lambda g: [{"topic": "Diwali ghost stories", "why_now": "festival", "evidence": "x", "genre": "horror"}])
+    monkeypatch.setattr(growth.time, "strftime", lambda fmt, *a: "2026-12-30")   # the video is old enough for a post-mortem
+    res = growth.analyze()
+    assert res["next_videos"][0]["genre"] == "horror" and res["trends"]
+    assert storage.load(d["slug"])["postmortem"]["real_avg_pct"] == 42.0
+    lessons = [x["lesson"] for x in playbook.active(None)]
+    assert "Put the number in the title" in lessons and "Open on the scariest moment" in lessons
+    assert "Put the number in the title" in _channel_brief(storage.load(d["slug"]))   # every AI step now knows it
+
+
+def test_playbook_api_and_inspector_rules(studio, yt):
+    item = grow.add_lesson(grow.Lesson(area="hook", lesson="Ask a question in the first line"))
+    grow.edit_lesson(item["id"], grow.Lesson(active=False))
+    assert playbook.load(None)["lessons"][0]["active"] is False
+    assert playbook.load(None)["lessons"][0]["area"] == "hook"                 # toggling keeps the area
+    growth.learn_from_inspector([{"kind": "out_of_place", "detail": "lantern inside a car"}])
+    growth.learn_from_inspector([{"kind": "out_of_place", "detail": "candle inside a car"}])
+    rule = next(x for x in playbook.load(None)["lessons"] if x["source"] == "inspector")
+    assert "lanterns in cars" in rule["lesson"] and rule["confidence"] > 0.4    # repeated → stronger
+    assert grow.overview()["youtube"]["connected"] is False

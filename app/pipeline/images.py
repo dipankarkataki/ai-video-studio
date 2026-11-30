@@ -236,6 +236,8 @@ def inspect_and_fix(slug: str, shot_id: str, out: Path) -> dict:
     qa = inspect.check(out, *args)
     if not qa["ok"]:
         _log(slug, f"Shot {shot_id}: inspector found {qa['fix'][:200]} - redrawing once")
+        from app.studio import growth
+        growth.learn_from_inspector(qa["problems"])   # recurring problems become studio-wide picture rules
         first = qa["fix"]
         _draw(slug, shot_id, out, avoid=first)
         qa = inspect.check(out, *args)

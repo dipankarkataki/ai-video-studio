@@ -1,0 +1,338 @@
+"""YouTube connection: sign in with Google (on this computer only) and pull the channel's analytics.
+
+Security: the OAuth client secret and the tokens stay in workspace/youtube/ (git-ignored, readable only by you) and
+are only ever sent to Google's own servers (accounts.google.com, oauth2.googleapis.com, googleapis.com). Nothing is
+logged or shown in the UI except the channel's name. Read-only scopes: the studio can't change your channel.
+
+workspace/youtube/
+  client.json  - your OAuth client (Desktop app) id + secret
+  token.json   - access/refresh token after you connect
+  data.json    - the last sync: channel, videos (stats, analytics, retention curve, reach), search terms, audience
+"""
+import base64
+import csv
+import hashlib
+import io
+import json
+import os
+import secrets
+import threading
+import time
+from datetime import date, timedelta
+from pathlib import Path
+from typing import Dict, List, Optional
+from urllib.parse import urlencode
+
+import requests
+
+from app.core import logs
+from app.core.config import ROOT
+
+DIR = ROOT / "workspace" / "youtube"
+SCOPES = ["https://www.googleapis.com/auth/youtube.readonly",
+          "https://www.googleapis.com/auth/yt-analytics.readonly"]
+AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
+TOKEN_URL = "https://oauth2.googleapis.com/token"  # noqa: S105 - a public endpoint, not a secret
+REVOKE = "https://oauth2.googleapis.com/revoke"
+DATA_API = "https://www.googleapis.com/youtube/v3"
+ANALYTICS = "https://youtubeanalytics.googleapis.com/v2/reports"
+REPORTING = "https://youtubereporting.googleapis.com/v1"
+REACH_REPORT = "channel_reach_basic_a1"   # thumbnail impressions + click-through rate (bulk, daily)
+RETENTION_VIDEOS = 30                     # newest videos whose retention curve is pulled each sync
+log = logs.get("youtube")
+_lock = threading.Lock()
+_pending: Dict[str, dict] = {}            # OAuth state → PKCE verifier + redirect (in memory, 10 minutes)
+
+
+class NotConnected(RuntimeError):
+    pass
+
+
+def _f(name: str) -> Path:
+    return DIR / name
+
+
+def _read(name: str, default=None):
+    try:
+        return json.loads(_f(name).read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return default
+
+
+def _write(name: str, data, private: bool = False) -> None:
+    DIR.mkdir(parents=True, exist_ok=True)
+    tmp = _f(name).with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    if private:
+        os.chmod(tmp, 0o600)
+    tmp.replace(_f(name))
+
+
+# ------------------------------------------------------------------ OAuth client + sign-in
+
+def client() -> Optional[dict]:
+    """The OAuth client: .env (YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET) or the uploaded client JSON."""
+    cid, sec = os.environ.get("YOUTUBE_CLIENT_ID", ""), os.environ.get("YOUTUBE_CLIENT_SECRET", "")
+    if cid and sec:
+        return {"client_id": cid, "client_secret": sec}
+    c = _read("client.json")
+    return c if c and c.get("client_id") and c.get("client_secret") else None
+
+
+def save_client(raw: dict) -> None:
+    """Accepts Google's downloaded client JSON ({"installed": {...}} or {"web": {...}}) or {client_id, client_secret}."""
+    c = raw.get("installed") or raw.get("web") or raw
+    cid, sec = str(c.get("client_id", "")).strip(), str(c.get("client_secret", "")).strip()
+    if not cid.endswith(".apps.googleusercontent.com") or len(sec) < 10:
+        raise ValueError("That doesn't look like a Google OAuth client (client_id ending in .apps.googleusercontent.com "
+                         "and its client_secret)")
+    _write("client.json", {"client_id": cid, "client_secret": sec}, private=True)
+
+
+def auth_url(redirect_uri: str) -> str:
+    c = client()
+    if not c:
+        raise NotConnected("Add your Google OAuth client first")
+    state = secrets.token_urlsafe(24)
+    verifier = secrets.token_urlsafe(64)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    now = time.time()
+    for k in [k for k, v in _pending.items() if now - v["at"] > 600]:
+        _pending.pop(k, None)
+    _pending[state] = {"verifier": verifier, "redirect": redirect_uri, "at": now}
+    return AUTH + "?" + urlencode({
+        "client_id": c["client_id"], "redirect_uri": redirect_uri, "response_type": "code",
+        "scope": " ".join(SCOPES), "access_type": "offline", "prompt": "consent", "include_granted_scopes": "true",
+        "state": state, "code_challenge": challenge, "code_challenge_method": "S256"})
+
+
+def finish(code: str, state: str) -> dict:
+    p = _pending.pop(state, None)
+    if not p or time.time() - p["at"] > 600:
+        raise ValueError("The sign-in link expired or didn't start here - try Connect again")
+    c = client()
+    r = requests.post(TOKEN_URL, data={"code": code, "client_id": c["client_id"], "client_secret": c["client_secret"],
+                                   "redirect_uri": p["redirect"], "grant_type": "authorization_code",
+                                   "code_verifier": p["verifier"]}, timeout=30)
+    if r.status_code != 200:
+        raise ValueError(f"Google refused the sign-in ({r.status_code}): {r.json().get('error_description', '')[:200]}")
+    t = r.json()
+    if not t.get("refresh_token"):
+        raise ValueError("Google didn't return a long-lived token - remove the studio's access at "
+                         "myaccount.google.com/permissions and connect again")
+    _write("token.json", {"refresh_token": t["refresh_token"], "access_token": t["access_token"],
+                          "expires": time.time() + int(t.get("expires_in", 3600)) - 60,
+                          "scope": t.get("scope", "")}, private=True)
+    ch = channel_info()
+    log.info("YouTube connected: %s", ch.get("title"))
+    return ch
+
+
+def connected() -> bool:
+    return bool((_read("token.json") or {}).get("refresh_token"))
+
+
+def disconnect() -> None:
+    t = _read("token.json") or {}
+    if t.get("refresh_token"):
+        try:
+            requests.post(REVOKE, params={"token": t["refresh_token"]}, timeout=15)
+        except requests.RequestException:
+            pass
+    _f("token.json").unlink(missing_ok=True)
+
+
+def _access() -> str:
+    with _lock:
+        t = _read("token.json")
+        if not t or not t.get("refresh_token"):
+            raise NotConnected("YouTube isn't connected")
+        if time.time() < t.get("expires", 0):
+            return t["access_token"]
+        c = client()
+        if not c:
+            raise NotConnected("The Google OAuth client is missing")
+        r = requests.post(TOKEN_URL, data={"client_id": c["client_id"], "client_secret": c["client_secret"],
+                                       "refresh_token": t["refresh_token"], "grant_type": "refresh_token"}, timeout=30)
+        if r.status_code != 200:
+            raise NotConnected("YouTube access was removed or expired - connect again")
+        n = r.json()
+        t.update(access_token=n["access_token"], expires=time.time() + int(n.get("expires_in", 3600)) - 60)
+        _write("token.json", t, private=True)
+        return t["access_token"]
+
+
+def _get(url: str, **params) -> dict:
+    r = requests.get(url, params={k: v for k, v in params.items() if v is not None},
+                     headers={"Authorization": f"Bearer {_access()}"}, timeout=60)
+    if r.status_code != 200:
+        try:
+            msg = r.json().get("error", {}).get("message", "")
+        except ValueError:
+            msg = r.text[:200]
+        raise RuntimeError(f"YouTube API {r.status_code}: {msg[:300]}")
+    return r.json()
+
+
+# ------------------------------------------------------------------ pulling the data
+
+def channel_info() -> dict:
+    items = _get(f"{DATA_API}/channels", part="snippet,statistics,contentDetails", mine="true").get("items") or []
+    if not items:
+        raise RuntimeError("This Google account has no YouTube channel")
+    c = items[0]
+    st = c.get("statistics", {})
+    return {"id": c["id"], "title": c["snippet"]["title"], "thumb": c["snippet"]["thumbnails"]["default"]["url"],
+            "since": c["snippet"].get("publishedAt", "")[:10],
+            "subscribers": int(st.get("subscriberCount", 0)), "views": int(st.get("viewCount", 0)),
+            "videos": int(st.get("videoCount", 0)),
+            "uploads": c["contentDetails"]["relatedPlaylists"]["uploads"]}
+
+
+def _iso_seconds(d: str) -> int:
+    import re
+    m = re.fullmatch(r"P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?", d or "")
+    if not m:
+        return 0
+    dd, h, mi, s = (int(x or 0) for x in m.groups())
+    return dd * 86400 + h * 3600 + mi * 60 + s
+
+
+def _videos(uploads: str, limit: int = 200) -> List[dict]:
+    ids, token = [], None
+    while len(ids) < limit:
+        r = _get(f"{DATA_API}/playlistItems", part="contentDetails", playlistId=uploads, maxResults=50, pageToken=token)
+        ids += [i["contentDetails"]["videoId"] for i in r.get("items", [])]
+        token = r.get("nextPageToken")
+        if not token:
+            break
+    out = []
+    for i in range(0, len(ids), 50):
+        r = _get(f"{DATA_API}/videos", part="snippet,statistics,contentDetails", id=",".join(ids[i:i + 50]))
+        for v in r.get("items", []):
+            st, sn = v.get("statistics", {}), v["snippet"]
+            secs = _iso_seconds(v["contentDetails"].get("duration", ""))
+            out.append({"id": v["id"], "title": sn["title"], "published": sn["publishedAt"][:10],
+                        "thumb": (sn.get("thumbnails", {}).get("medium") or {}).get("url", ""),
+                        "tags": sn.get("tags", [])[:20], "duration": secs, "short": secs <= 60,
+                        "views": int(st.get("viewCount", 0)), "likes": int(st.get("likeCount", 0)),
+                        "comments": int(st.get("commentCount", 0))})
+    return out
+
+
+def _report(metrics: str, dimensions: str = "", start: str = "2010-01-01", end: Optional[str] = None,
+            filters: str = "", sort: str = "", max_results: int = 0) -> List[dict]:
+    r = _get(ANALYTICS, ids="channel==MINE", startDate=start, endDate=end or date.today().isoformat(),
+             metrics=metrics, dimensions=dimensions or None, filters=filters or None, sort=sort or None,
+             maxResults=max_results or None)
+    cols = [h["name"] for h in r.get("columnHeaders", [])]
+    return [dict(zip(cols, row, strict=False)) for row in r.get("rows") or []]
+
+
+def _safe(what: str, fn, default):
+    try:
+        return fn()
+    except NotConnected:
+        raise
+    except Exception as e:  # noqa: BLE001 - one missing report never breaks the sync
+        log.info("YouTube %s not available: %s", what, str(e)[:200])
+        return default
+
+
+def _reach(old: dict) -> Dict[str, dict]:
+    """Thumbnail impressions + CTR per video from the Reporting API's daily reach report (first data ~2 days after
+    the job is created). Returns {video_id: {impressions, ctr}} summed over the downloaded days."""
+    jobs = _get(f"{REPORTING}/jobs").get("jobs", [])
+    job = next((j for j in jobs if j.get("reportTypeId") == REACH_REPORT), None)
+    if not job:
+        r = requests.post(f"{REPORTING}/jobs", json={"reportTypeId": REACH_REPORT, "name": "studio reach"},
+                          headers={"Authorization": f"Bearer {_access()}"}, timeout=30)
+        log.info("YouTube reach report job created (%s) - first data in about 2 days", r.status_code)
+        return old
+    reports = _get(f"{REPORTING}/jobs/{job['id']}/reports").get("reports", [])
+    agg: Dict[str, dict] = {}
+    for rep in sorted(reports, key=lambda x: x.get("startTime", ""), reverse=True)[:28]:
+        r = requests.get(rep["downloadUrl"], headers={"Authorization": f"Bearer {_access()}"}, timeout=120)
+        if r.status_code != 200:
+            continue
+        for row in csv.DictReader(io.StringIO(r.text)):
+            vid = row.get("video_id")
+            if not vid:
+                continue
+            a = agg.setdefault(vid, {"impressions": 0, "clicks": 0.0})
+            imp = int(float(row.get("video_thumbnail_impressions") or 0))
+            a["impressions"] += imp
+            a["clicks"] += imp * float(row.get("video_thumbnail_impressions_ctr") or 0)
+    for a in agg.values():
+        a["ctr"] = round(a["clicks"] / a["impressions"], 4) if a["impressions"] else None
+        a.pop("clicks")
+    return agg or old
+
+
+def sync(progress=None) -> dict:
+    """Pull everything the growth agents use. Cheap on quota: one call per 50 videos + a few reports."""
+    say = progress or (lambda m: None)
+    old = _read("data.json", {}) or {}
+    say("Reading your channel…")
+    ch = channel_info()
+    say("Listing your videos…")
+    vids = _videos(ch["uploads"])
+    today = date.today()
+    say("Pulling views, watch time and % watched per video…")
+    per = {r["video"]: r for r in _safe("video metrics", lambda: _report(
+        "views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage,likes,subscribersGained,shares,comments",
+        "video", sort="-views", max_results=200), [])}
+    old_ret = {v["id"]: v for v in old.get("videos", []) if v.get("retention")}
+    for v in vids:
+        a = per.get(v["id"])
+        if a:
+            v["a"] = {"views": int(a["views"]), "minutes": int(a["estimatedMinutesWatched"]),
+                      "avg_view_s": int(a["averageViewDuration"]), "avg_pct": round(float(a["averageViewPercentage"]), 1),
+                      "subs": int(a["subscribersGained"]), "shares": int(a["shares"])}
+    say("Pulling the retention curve of your newest videos…")
+    for v in vids[:RETENTION_VIDEOS]:
+        prev = old_ret.get(v["id"])
+        if prev and prev.get("retention_at", 0) > time.time() - 3 * 86400 and v["published"] < (today - timedelta(days=30)).isoformat():
+            v["retention"], v["retention_at"] = prev["retention"], prev["retention_at"]
+            continue
+        rows = _safe(f"retention {v['id']}", lambda vid=v["id"]: _report(
+            "audienceWatchRatio,relativeRetentionPerformance", "elapsedVideoTimeRatio", filters=f"video=={vid}"), [])
+        if rows:
+            v["retention"] = [[float(r["elapsedVideoTimeRatio"]), round(float(r["audienceWatchRatio"]), 4),
+                               round(float(r["relativeRetentionPerformance"]), 3)] for r in rows]
+            v["retention_at"] = time.time()
+    say("Pulling search terms, traffic sources and your audience…")
+    start90 = (today - timedelta(days=90)).isoformat()
+    data = {
+        "synced_at": time.time(), "channel": ch, "videos": vids,
+        "daily": _safe("daily", lambda: _report("views,estimatedMinutesWatched,subscribersGained", "day",
+                                                start=start90, sort="day"), []),
+        "traffic": _safe("traffic", lambda: _report("views,estimatedMinutesWatched", "insightTrafficSourceType",
+                                                    start=start90, sort="-views"), []),
+        "search_terms": _safe("search terms", lambda: _report(
+            "views", "insightTrafficSourceDetail", start=start90, filters="insightTrafficSourceType==YT_SEARCH",
+            sort="-views", max_results=25), []),
+        "audience": _safe("demographics", lambda: _report("viewerPercentage", "ageGroup,gender", start=start90), []),
+        "countries": _safe("countries", lambda: _report("views", "country", start=start90, sort="-views",
+                                                        max_results=10), []),
+        "devices": _safe("devices", lambda: _report("views", "deviceType", start=start90, sort="-views"), []),
+    }
+    say("Pulling thumbnail impressions and click-through…")
+    reach = _safe("reach", lambda: _reach(old.get("reach", {})), old.get("reach", {}))
+    data["reach"] = reach
+    for v in vids:
+        if v["id"] in reach:
+            v["reach"] = reach[v["id"]]
+    _write("data.json", data)
+    log.info("YouTube sync: %d videos", len(vids))
+    return data
+
+
+def data() -> dict:
+    return _read("data.json", {}) or {}
+
+
+def status() -> dict:
+    d = data()
+    return {"client": bool(client()), "connected": connected(), "channel": (d.get("channel") or {}).get("title"),
+            "synced_at": d.get("synced_at"), "videos": len(d.get("videos", []))}

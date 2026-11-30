@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.ai import voices
-from app.api import (approvals, assistant, bhim, branding as branding_api, channels as channels_api, editing, files,
+from app.api import (approvals, grow, assistant, bhim, branding as branding_api, channels as channels_api, editing, files,
                      health, projects, sounds, spend, system, workspace)
 from app.bhim import store as bstore
 from app.core import config, instance, logs
@@ -46,6 +46,26 @@ def recover_interrupted_jobs() -> None:
 
 
 @asynccontextmanager
+def _start_autopilot() -> None:
+    """Growth autopilot: while YouTube is connected, sync daily and re-analyse weekly (or after a new upload)."""
+    import threading
+    import time as _t
+
+    from app.studio import growth
+
+    def loop():
+        _t.sleep(120)                       # let the studio start first
+        while True:
+            try:
+                did = growth.autopilot_tick()
+                if did:
+                    logs.get("growth").info("autopilot: %s", did)
+            except Exception as e:  # noqa: BLE001 - never stop the loop
+                logs.get("growth").warning("autopilot: %s", str(e)[:200])
+            _t.sleep(3 * 3600)
+    threading.Thread(target=loop, daemon=True, name="growth-autopilot").start()
+
+
 async def lifespan(_app: FastAPI):
     logs.setup()
     instance.acquire(storage.PROJECTS_DIR)  # refuse to run twice on the same projects folder
@@ -56,6 +76,7 @@ async def lifespan(_app: FastAPI):
     from app.studio import backup, trash
     trash.purge_expired()
     backup.start_daily()
+    _start_autopilot()
     logs.get("app").info("AI Video Studio started")
     yield
     instance.release()
@@ -75,7 +96,7 @@ async def fresh_ui(request, call_next):
     return resp
 
 for r in (system, health, workspace, projects, approvals, editing, assistant, sounds, channels_api, branding_api, files, spend,
-          bhim):
+          bhim, grow):
     app.include_router(r.router)
 
 # ---------------------------------------------------------------- files + UI

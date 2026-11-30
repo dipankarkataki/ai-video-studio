@@ -314,6 +314,18 @@ function renderNewVideo(tplId, fromSlug) {
   applyChannel();
   pickTpl(st.tpl);
   if (fromSlug) { $("#epFrom").value = fromSlug; pickPrev(fromSlug); }
+  // an idea picked on the Grow page ("Make this video")
+  let pre = null;
+  try { pre = JSON.parse(sessionStorage.getItem("prefill") || "null"); } catch { pre = null; }
+  if (pre) {
+    sessionStorage.removeItem("prefill");
+    $("#nTopic").value = pre.topic || "";
+    if (pre.genre) setGenre(pre.genre);
+    if (pre.minutes) { st.minutes = pre.minutes; $("#nDur").value = LENGTHS.includes(pre.minutes) ? "" : pre.minutes; }
+    if (pre.notes) $("#nNotes").value = pre.notes;
+    update();
+    toast("Idea from Grow filled in - click 🧠 Let BHIM plan it, or create it as it is");
+  }
 }
 
 // ------------------------------------------------------------------ voice picker (grouped by genre → gender)

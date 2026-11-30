@@ -14,10 +14,44 @@ function setTop(crumbs, actions = "") {
 
 // ------------------------------------------------------------------ overview (sidebar counts, usage, chats)
 
+// ---------------------------------------------------------------- the channel switcher
+// One channel profile at a time (or all): Projects, counts, New video and Grow all follow it.
+let ACTIVE_CH = null;
+
+async function loadActiveChannel() {
+  try { ACTIVE_CH = (await api("GET", "/api/active-channel")).channel_id || null; } catch { ACTIVE_CH = null; }
+  PFILTER.ch = ACTIVE_CH || "";
+  renderChannelSwitch();
+}
+
+function renderChannelSwitch() {
+  const box = $("#chSwitch");
+  if (!box) return;
+  const c = CHANNELS.find((x) => x.id === ACTIVE_CH);
+  box.innerHTML = `<label class="ch-switch-in">${c?.logo ? `<img src="${esc(c.logo.url)}" alt="">` : `<span class="av2">${c ? esc(c.name.slice(0, 2).toUpperCase()) : "★"}</span>`}
+    <select id="chSwitchSel" aria-label="Channel">
+      <option value="">All channels</option>${CHANNELS.map((x) => `<option value="${esc(x.id)}" ${x.id === ACTIVE_CH ? "selected" : ""}>${esc(x.name)}</option>`).join("")}
+    </select><span class="ch-caret">▾</span></label>`;
+  $("#chSwitchSel").onchange = (e) => switchChannel(e.target.value || null);
+}
+
+async function switchChannel(id) {
+  try { await api("POST", "/api/active-channel", { channel_id: id }); } catch (e) { return toast("⚠️ " + e.message); }
+  ACTIVE_CH = id;
+  PFILTER.ch = id || "";
+  if (id) localStorage.setItem("lastChannel", id);
+  renderChannelSwitch();
+  toast(id ? `Now showing ${CHANNELS.find((c) => c.id === id)?.name}` : "Now showing all channels");
+  await loadOverview();
+  if (ROUTE[0] === "p") location.hash = "#projects"; else route();
+}
+
+const inActive = (p) => !ACTIVE_CH || p.channel_id === ACTIVE_CH;
+
 async function loadOverview() {
   try { OVERVIEW = await api("GET", "/api/overview"); } catch (e) { return OVERVIEW; }
   PROJECTS = OVERVIEW.projects;
-  const top = OVERVIEW.projects.filter((p) => !p.part_of).length;
+  const top = OVERVIEW.projects.filter((p) => !p.part_of && inActive(p)).length;
   $("#cProjects").textContent = top || "";
   const running = OVERVIEW.runs.running || 0;
   const cr = $("#cRuns");

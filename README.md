@@ -151,6 +151,14 @@ re-analyses weekly by itself. Click-through (impressions/CTR) arrives about 2 da
 competitor channels (@handles) under Market watch. Link a studio video to its upload in the videos table if the
 title changed (results then map to its scenes).
 
+### 📺 The channel switcher
+
+At the top of the sidebar: **All channels**, or one channel profile. Choosing a profile makes the whole studio show
+that channel: Projects (and their counts and "Needs attention"), New video (starts on that profile), and Grow - that
+profile's own YouTube channel, analysis, ideas, playbook lessons, market watch and report card. Each connected YouTube
+channel's data and each profile's analysis are stored separately, so nothing mixes; the weekly autopilot runs per
+profile. Link each profile to its YouTube channel on the Channels page.
+
 ### 📤 Uploading to YouTube
 
 Publish tab → **📤 YouTube**: choose Private, Unlisted, Public or **Schedule** (a date and time; it goes public then),

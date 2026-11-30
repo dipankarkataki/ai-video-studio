@@ -100,3 +100,33 @@ def test_launch_check_redraws_a_weak_thumbnail_once(studio, monkeypatch):
     launch = d["final"]["launch"]
     assert launch["score"] == 8 and launch["redrawn_from"] == 3 and launch["best_title"]
     assert any("bigger face" in p for p in drawn)
+
+
+def test_profile_switcher_keeps_channels_apart(studio, yt, monkeypatch):
+    from app.studio import channels
+    monkeypatch.setattr(channels, "DIR", yt / "_channels")
+    channels.DIR.mkdir()
+    a, b = channels.save({"name": "Gyan Hi Moksh"}), channels.save({"name": "Hindi Short Videos"})
+    for cid, title in (("UCa", "GyanHiMoksh"), ("UCb", "Hindi Short Videos")):
+        youtube._write(f"accounts/{cid}.json", {"refresh_token": "r", "channel_id": cid, "title": title,
+                                                 "scope": youtube.UPLOAD_SCOPE}, private=True)
+    channels.set_youtube(a["id"], "UCa")
+    channels.set_youtube(b["id"], "UCb")
+    with youtube.use("UCa"):
+        youtube._write(youtube._data_name(), {"channel": {"title": "GyanHiMoksh"}, "videos": []})
+    with youtube.use("UCb"):
+        youtube._write(youtube._data_name(), {"channel": {"title": "Hindi Short Videos"}, "videos": []})
+
+    grow.set_active(grow.ActiveBody(channel_id=b["id"]))
+    g = grow.overview()
+    assert g["channel"]["title"] == "Hindi Short Videos" and g["profile"]["name"] == "Hindi Short Videos"
+    grow.set_active(grow.ActiveBody(channel_id=a["id"]))
+    assert grow.overview()["channel"]["title"] == "GyanHiMoksh"
+
+    with growth.scope(b["id"]):                       # insights and lessons are kept per channel too
+        growth._write(growth._ins_name(), {"health": {"summary": "shorts channel"}})
+    with growth.scope(a["id"]):
+        assert growth.insights() == {}
+    assert grow.get_active()["name"] == "Gyan Hi Moksh"
+    grow.set_active(grow.ActiveBody(channel_id=None))
+    assert grow.get_active()["channel_id"] is None

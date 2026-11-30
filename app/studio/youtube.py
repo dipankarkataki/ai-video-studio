@@ -10,6 +10,7 @@ workspace/youtube/
   data.json    - the last sync: channel, videos (stats, analytics, retention curve, reach), search terms, audience
 """
 import base64
+import contextvars
 import csv
 import hashlib
 import io
@@ -20,6 +21,7 @@ import threading
 import time
 from datetime import date, timedelta
 from pathlib import Path
+from contextlib import contextmanager
 from typing import Dict, List, Optional
 from urllib.parse import urlencode
 
@@ -48,6 +50,29 @@ _pending: Dict[str, dict] = {}            # OAuth state → PKCE verifier + redi
 
 class NotConnected(RuntimeError):
     pass
+
+
+# Which connected YouTube channel the current request/job works with (None = the analytics/primary one).
+# The active channel profile sets it, so data never mixes between channels.
+_account: contextvars.ContextVar = contextvars.ContextVar("yt_account", default=None)
+
+
+@contextmanager
+def use(channel_id: Optional[str]):
+    tok = _account.set(channel_id or None)
+    try:
+        yield
+    finally:
+        _account.reset(tok)
+
+
+def current() -> Optional[str]:
+    return _account.get()
+
+
+def _data_name() -> str:
+    cur = current()
+    return f"data-{cur}.json" if cur else "data.json"
 
 
 def _f(name: str) -> Path:
@@ -141,7 +166,8 @@ def finish(code: str, state: str) -> dict:
 
 
 def connected() -> bool:
-    return bool((_read("token.json") or {}).get("refresh_token"))
+    name = f"accounts/{current()}.json" if current() else "token.json"
+    return bool((_read(name) or {}).get("refresh_token"))
 
 
 def accounts() -> List[dict]:
@@ -183,6 +209,7 @@ def disconnect(cid: Optional[str] = None) -> None:
 
 def _access(cid: Optional[str] = None) -> str:
     """A fresh access token for a connected channel (default: the analytics channel)."""
+    cid = cid or current()
     name = f"accounts/{cid}.json" if cid else "token.json"
     with _lock:
         t = _read(name)
@@ -322,8 +349,12 @@ def _comments(vids: List[dict], n_videos: int = 8, per_video: int = 20) -> List[
     return out
 
 
+def _comp_name() -> str:
+    return f"competitors-{current()}.json" if current() else "competitors.json"
+
+
 def competitors() -> List[str]:
-    return list((_read("competitors.json", {}) or {}).get("handles", []))
+    return list((_read(_comp_name(), {}) or {}).get("handles", []))
 
 
 def set_competitors(handles: List[str]) -> List[str]:
@@ -337,7 +368,7 @@ def set_competitors(handles: List[str]) -> List[str]:
             h = "@" + h
         if re.fullmatch(r"@[\w.\-]{2,60}|UC[\w\-]{20,24}", h) and h not in clean:
             clean.append(h)
-    _write("competitors.json", {"handles": clean[:10]})
+    _write(_comp_name(), {"handles": clean[:10]})
     return clean[:10]
 
 
@@ -365,7 +396,7 @@ def _market() -> List[dict]:
 def sync(progress=None) -> dict:
     """Pull everything the growth agents use. Cheap on quota: one call per 50 videos + a few reports."""
     say = progress or (lambda m: None)
-    old = _read("data.json", {}) or {}
+    old = _read(_data_name(), {}) or {}
     say("Reading your channel…")
     ch = channel_info()
     say("Listing your videos…")
@@ -421,13 +452,18 @@ def sync(progress=None) -> dict:
     for v in vids:
         if v["id"] in reach:
             v["reach"] = reach[v["id"]]
-    _write("data.json", data)
+    _write(_data_name(), data)
     log.info("YouTube sync: %d videos", len(vids))
     return data
 
 
 def data() -> dict:
-    return _read("data.json", {}) or {}
+    d = _read(_data_name(), {}) or {}
+    if not d and current():                      # data synced before channels were kept apart
+        legacy = _read("data.json", {}) or {}
+        if (legacy.get("channel") or {}).get("id") == current():
+            return legacy
+    return d
 
 
 def status() -> dict:

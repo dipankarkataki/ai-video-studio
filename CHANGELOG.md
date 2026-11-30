@@ -2,6 +2,7 @@
 
 ## 2.4.0 — 30 Nov 2026 · A studio that plans, inspects, edits and learns
 
+- **Channel switcher** (sidebar): the whole studio follows one channel profile - projects, counts, attention, New video, and Grow with that channel's own YouTube data, analysis, ideas and playbook (stored per channel).
 - **Upload to YouTube** from the Publish tab: private / unlisted / public / scheduled, made for kids, synthetic-content label, thumbnail, resumable chunks; Shorts too. Several YouTube channels can be connected; each channel profile picks the YouTube channel its videos go to.
 - **Strategist** plans every video before production (viewer intent, promise, angle, genre, length, voice, hooks,
   retention structure, titles, thumbnail, next-video teaser); "🧠 Let BHIM plan it" on New video.

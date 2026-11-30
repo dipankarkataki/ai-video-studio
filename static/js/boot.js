@@ -2,7 +2,8 @@
 
 (async function boot() {
   await loadSystem();
-  await Promise.all([loadSounds(), loadChannels()]);
+  await Promise.all([loadSounds(), loadChannels(), loadActiveChannel()]);
+  renderChannelSwitch();   // needs both the channel list and the active channel
   startShell();
   route();
 })();

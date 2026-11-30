@@ -36,6 +36,8 @@ function growRender() {
   $("#growJob").textContent = yt.synced_at ? `synced ${new Date(yt.synced_at * 1000).toLocaleString()}` : "";
   $("#main").innerHTML = `<div class="ph"><div><h1>Grow</h1><div class="sub">BHIM studies what really happens on YouTube and makes every next video better.</div></div></div>
     ${job}
+    ${g.profile?.needs_link ? `<div class="banner">🔗 <span class="grow"><b>${esc(g.profile.name)}</b> isn't linked to a YouTube channel yet -
+      choose it on the <a href="#channels">Channels page</a> (YouTube channel), then Sync now.</span></div>` : ""}
     ${yt.connected ? growKpis(g) : growConnect(g)}
     <div class="grow-3">${growHealth(ins)}${growNext(ins)}${growFix(ins)}</div>
     ${yt.connected ? growVideos(g) : ""}
@@ -69,11 +71,10 @@ function growKpis(g) {
   const avg = recent.length ? recent.reduce((a, v) => a + v.avg_pct, 0) / recent.length : null;
   const tile = (n, l, extra = "") => `<div class="kpi"><div class="n">${n}</div><div class="l">${l}</div>${extra}</div>`;
   return `<div class="card"><div class="row"><b>📺 ${esc(ch.title || "")}</b>
-      <select id="growStudioCh" class="small inline" title="Which studio channel profile this is - its lessons go there">
-        <option value="">Lessons: whole studio</option>${g.channels.map((c) => `<option value="${esc(c.id)}" ${c.id === g.studio_channel ? "selected" : ""}>Profile: ${esc(c.name)}</option>`).join("")}</select>
+      <span class="meta">${g.profile?.name ? `profile: ${esc(g.profile.name)}` : "all channels - pick one in the switcher (top left) to see its own data"}</span>
       <span class="grow"></span><button class="small" id="growSync" ${g.job.state === "running" ? "disabled" : ""}>↻ Sync now</button></div>
     <div class="yt-accounts">${(g.youtube.accounts || []).map((a) => `<span class="yt-acc"><img src="${esc(a.thumb || "")}" alt="">${esc(a.title)}
-        ${a.primary ? `<span class="pill">analytics</span>` : `<button class="small ghost" data-ytprimary="${esc(a.id)}" title="Read this channel's analytics">use for analytics</button>`}
+        ${a.id === g.profile?.youtube ? `<span class="pill">shown</span>` : ""}
         ${a.can_upload ? `<span class="pill ok">can upload</span>` : `<a href="/api/youtube/connect"><button class="small">Reconnect to upload</button></a>`}
         <button class="small ghost" data-ytdisc="${esc(a.id)}" title="Disconnect">✕</button></span>`).join("")}
       <a href="/api/youtube/connect"><button class="small">＋ Connect another channel</button></a>
@@ -188,17 +189,12 @@ function growBind() {
   $$("[data-ytdisc]").forEach((b) => (b.onclick = async () => {
     if (confirm("Disconnect this YouTube channel? The data already pulled stays.")) { await api("POST", "/api/youtube/disconnect", { channel_id: b.dataset.ytdisc }); growLoad(); }
   }));
-  $$("[data-ytprimary]").forEach((b) => (b.onclick = async () => {
-    await api("POST", "/api/youtube/primary", { channel_id: b.dataset.ytprimary }); toast("Analytics now read this channel - Sync now to refresh"); growLoad();
-  }));
   on("#ytClientRedo", () => { $("#ytClientBox").hidden = false; });
   on("#ytClientSave", async () => {
     let raw;
     try { raw = JSON.parse($("#ytClient").value); } catch { return toast("Paste the whole downloaded JSON file"); }
     try { await api("POST", "/api/youtube/client", { raw }); toast("OAuth client saved"); growLoad(); } catch (e) { toast("⚠️ " + e.message); }
   });
-  const sc = $("#growStudioCh");
-  if (sc) sc.onchange = async () => { await api("POST", "/api/grow/channel", { channel_id: sc.value || null }); growLoad(); };
   $$("[data-make]").forEach((b) => (b.onclick = () => {
     const n = GROW.insights.next_videos[+b.dataset.make];
     sessionStorage.setItem("prefill", JSON.stringify({ topic: n.topic_hi, genre: n.genre, minutes: n.minutes,

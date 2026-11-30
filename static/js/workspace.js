@@ -61,7 +61,9 @@ function drawProjects() {
   Object.values(epGroups).forEach((g) => g.sort((a, b) => (a.episode?.n || 1) - (b.episode?.n || 1)));
   const singles = all.filter((p) => !p.kind && !p.part_of && !seriesOf(p)).filter(match).sort(sorter);
   const count = (fn) => all.filter((p) => !p.part_of).filter(fn).length;
-  const att = OVERVIEW.attention;
+  // the switcher's channel: only its videos need attention here (a part follows its long video's channel)
+  const chOf = (slug) => { const x = OVERVIEW.projects.find((p) => p.slug === slug); return x?.channel_id ?? null; };
+  const att = (OVERVIEW.attention || []).filter((a) => !PFILTER.ch || PFILTER.ch === "none" ? true : chOf(a.slug || a.project) === PFILTER.ch);
   const series = mains.map((m) => {
     const parts = m.parts.map((x) => ({ ...x, card: x.slug ? card(x.slug) : null }));
     const visible = match(m) || parts.some((x) => x.card && match(x.card));

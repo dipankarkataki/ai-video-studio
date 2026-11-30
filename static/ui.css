@@ -477,3 +477,13 @@ body.dock-open:not(.in-project):not([data-view="dashboard"]) .view { margin-righ
 .card.upload .up-privacy { gap: 14px; margin: 10px 0; flex-wrap: wrap; }
 
 select.inline { width: auto; flex: 0 0 auto; }
+
+/* ---------- channel switcher (sidebar) ---------- */
+.ch-switch { margin: 4px 0 10px; }
+.ch-switch-in { position: relative; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--line);
+  border-radius: 12px; background: var(--panel); cursor: pointer; margin: 0; }
+.ch-switch-in img, .ch-switch-in .av2 { width: 26px; height: 26px; border-radius: 8px; object-fit: cover; flex-shrink: 0; font-size: 11px; }
+.ch-switch-in select { appearance: none; -webkit-appearance: none; border: 0; background: transparent; color: var(--ink); font-weight: 600;
+  font-size: 14px; padding: 2px 18px 2px 0; width: 100%; cursor: pointer; }
+.ch-switch-in select:focus { outline: none; }
+.ch-switch-in .ch-caret { position: absolute; right: 12px; color: var(--muted); pointer-events: none; }

@@ -11,10 +11,12 @@
 
 Everything lands in workspace/growth/ and the playbook (app/studio/playbook.py), which every AI step reads.
 """
+import contextvars
 import difflib
 import json
 import re
 import time
+from contextlib import contextmanager
 from typing import Dict, List, Optional
 
 from app.core import costs, logs
@@ -43,22 +45,60 @@ def settings() -> dict:
     return _read("settings.json", {}) or {}
 
 
-def set_studio_channel(cid: Optional[str]) -> None:
+# The channel profile the whole studio is looking at (the switcher). None = all channels.
+_profile: contextvars.ContextVar = contextvars.ContextVar("profile", default="__saved__")
+
+
+def active() -> Optional[str]:
+    from app.studio import channels
+    s = settings().get("active")
+    return s if s and channels.get(s) else None
+
+
+def set_active(cid: Optional[str]) -> None:
     s = settings()
-    s["studio_channel"] = cid or None
+    s["active"] = cid or None
     _write("settings.json", s)
 
 
 def studio_channel() -> Optional[str]:
-    """Which studio channel profile the connected YouTube channel is (its lessons go to that channel's playbook)."""
+    """The channel profile in scope: the switcher's choice, or the profile a background job works for."""
+    p = _profile.get()
+    return active() if p == "__saved__" else p
+
+
+def yt_for(cid: Optional[str]) -> Optional[str]:
+    """The YouTube channel a profile is linked to (its own link, else the only connected channel)."""
     from app.studio import channels
-    s = settings().get("studio_channel")
-    if s and channels.get(s):
-        return s
-    yt = (youtube.data().get("channel") or {}).get("title", "").lower()
-    allc = channels.list_all()
-    hit = next((c for c in allc if yt and (c["name"].lower() in yt or yt in c["name"].lower())), None)
-    return (hit or (allc[0] if len(allc) == 1 else {})).get("id")
+    accs = youtube.accounts()
+    linked = (channels.get(cid) or {}).get("youtube_channel_id") if cid else None
+    if linked and any(a["id"] == linked for a in accs):
+        return linked
+    if cid:
+        return accs[0]["id"] if len(accs) == 1 else None
+    return next((a["id"] for a in accs if a.get("primary")), None)
+
+
+@contextmanager
+def scope(cid: Optional[str]):
+    """Work as channel profile `cid`: its YouTube channel, its videos, its insights and playbook."""
+    t1 = _profile.set(cid or None)
+    with youtube.use(yt_for(cid)):
+        try:
+            yield
+        finally:
+            _profile.reset(t1)
+
+
+def _ins_name() -> str:
+    cid = studio_channel()
+    return f"insights-{cid}.json" if cid else "insights.json"
+
+
+def _mine(p: dict) -> bool:
+    """Is this project part of the profile in scope?"""
+    cid = studio_channel()
+    return not cid or (p.get("channel_id") or (p.get("settings") or {}).get("channel_id")) == cid
 
 
 # ------------------------------------------------------------------ linking studio videos ↔ YouTube uploads
@@ -77,7 +117,7 @@ def link_projects() -> Dict[str, str]:
     """{youtube video id: project slug}. Keeps manual links; matches finished videos by title (≥ 0.82 similar)."""
     vids = youtube.data().get("videos", [])
     out: Dict[str, str] = {}
-    projects = [p for p in storage.list_projects() if not p.get("part_of")]
+    projects = [p for p in storage.list_projects() if not p.get("part_of") and _mine(p)]
     for p in projects:
         d = storage.load(p["slug"])
         if d.get("youtube_id"):
@@ -177,6 +217,8 @@ def report_card() -> dict:
     """How well is the studio itself doing? Counts from every project's record."""
     fixed, kinds, rejected_imgs, revisions, finished, predicted_vs_real = 0, {}, 0, 0, 0, []
     for p in storage.list_projects():
+        if not _mine(p):
+            continue
         try:
             d = storage.load(p["slug"])
         except FileNotFoundError:
@@ -346,7 +388,7 @@ def analyze(trend_genres: Optional[List[str]] = None) -> dict:
     for n in res.get("next_videos", []):
         n["genre"] = genres.normalize(n.get("genre") or "") or genres.DEFAULT_GENRE
     res.update(at=time.time(), videos_analyzed=len(rows), connected=bool(rows), trends=trends, studio_channel=cid)
-    _write("insights.json", res)
+    _write(_ins_name(), res)
     log.info("growth analysis: %d videos, %d lessons, %d ideas", len(rows), len(res.get("lessons", [])),
              len(res.get("next_videos", [])))
     return res
@@ -389,13 +431,25 @@ def postmortem(slug: str, row: dict) -> dict:
 
 
 def insights() -> dict:
-    return _read("insights.json", {}) or {}
+    return _read(_ins_name(), {}) or {}
 
 
 # ------------------------------------------------------------------ autopilot (runs in the background)
 
 def autopilot_tick() -> Optional[str]:
-    """Daily sync and a weekly analysis while YouTube is connected. Returns what it did (for the log)."""
+    """Daily sync and a weekly analysis for every channel profile linked to a connected YouTube channel."""
+    from app.studio import channels
+    did = []
+    profiles = [c["id"] for c in channels.list_all() if yt_for(c["id"])] or [None]
+    for cid in profiles:
+        with scope(cid):
+            r = _tick_one()
+        if r:
+            did.append(f"{(channels.get(cid) or {}).get('name', 'all')}: {r}")
+    return "; ".join(did) or None
+
+
+def _tick_one() -> Optional[str]:
     if not youtube.connected():
         return None
     did = []

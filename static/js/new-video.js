@@ -201,7 +201,7 @@ function renderNewVideo(tplId, fromSlug) {
   const chSel = $("#nChannel");
   chSel.innerHTML = `<option value="">No channel - broad general audience</option>`
     + CHANNELS.map((c) => `<option value="${esc(c.id)}">📺 ${esc(c.name)}${c.handle ? " · " + esc(c.handle) : ""}</option>`).join("");
-  const last = localStorage.getItem("lastChannel");
+  const last = ACTIVE_CH || localStorage.getItem("lastChannel");   // the switcher's channel first
   if (last && CHANNELS.some((c) => c.id === last)) chSel.value = last;
   const applyChannel = () => {
     const c = CHANNELS.find((x) => x.id === chSel.value);
@@ -376,6 +376,7 @@ const IMAGE_USD = 0.085;   // measured average per picture (Gemini image model)
 let CHANNELS = [];
 async function loadChannels() {
   try { CHANNELS = await api("GET", "/api/channels"); } catch (e) { CHANNELS = []; }
+  if (typeof renderChannelSwitch === "function" && $("#chSwitchSel")) renderChannelSwitch();   // names/logos changed
   return CHANNELS;
 }
 

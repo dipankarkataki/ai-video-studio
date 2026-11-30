@@ -17,7 +17,8 @@ _job_lock = threading.Lock()
 
 
 def _run(name: str, fn) -> dict:
-    """One growth job at a time, in the background (sync, analysis)."""
+    """One growth job at a time, in the background (sync, analysis), for the active channel profile."""
+    profile = growth.studio_channel()
     with _job_lock:
         if JOB["state"] == "running":
             raise HTTPException(409, "BHIM is already working on the analytics - wait a moment")
@@ -25,7 +26,8 @@ def _run(name: str, fn) -> dict:
 
     def work():
         try:
-            fn(lambda m: JOB.update(message=m))
+            with growth.scope(profile):
+                fn(lambda m: JOB.update(message=m))
             JOB.update(state="done", message="Up to date")
         except youtube.NotConnected as e:
             JOB.update(state="error", error=str(e))
@@ -42,14 +44,42 @@ def _sync_and_analyze(say):
     growth.analyze()
 
 
+@router.get("/api/active-channel")
+def get_active():
+    cid = growth.active()
+    return {"channel_id": cid, "name": (channels.get(cid) or {}).get("name")}
+
+
+class ActiveBody(BaseModel):
+    channel_id: Optional[str] = None
+
+
+@router.post("/api/active-channel")
+def set_active(body: ActiveBody):
+    """The profile switcher: the whole studio now shows this channel (None = all channels)."""
+    if body.channel_id and not channels.get(body.channel_id):
+        raise HTTPException(400, "Unknown channel")
+    growth.set_active(body.channel_id)
+    return get_active()
+
+
 @router.get("/api/grow")
 def overview():
-    st = youtube.status()
     cid = growth.studio_channel()
+    with growth.scope(cid):
+        return _overview(cid)
+
+
+def _overview(cid):
+    st = youtube.status()
+    linked = growth.yt_for(cid)
+    prof = channels.get(cid) if cid else None
     return {"youtube": st, "job": JOB, "insights": growth.insights(), "videos": growth.video_rows() if st["connected"] else [],
             "channel": youtube.data().get("channel") if st["connected"] else None,
             "daily": youtube.data().get("daily", [])[-28:] if st["connected"] else [],
             "report": growth.report_card(), "studio_channel": cid,
+            "profile": {"id": cid, "name": (prof or {}).get("name"), "youtube": linked,
+                        "needs_link": bool(cid and not linked and youtube.accounts())},
             "channels": [{"id": c["id"], "name": c["name"]} for c in channels.list_all()],
             "playbook": playbook.load(cid)["lessons"], "studio_rules": playbook.load(None)["lessons"],
             "competitors": youtube.competitors(), "market": youtube.data().get("market", [])[:12] if st["connected"] else []}
@@ -189,8 +219,10 @@ def upload(slug: str, body: UploadBody):
 
 @router.post("/api/grow/sync")
 def sync():
-    if not youtube.connected():
-        raise HTTPException(400, "Connect YouTube first")
+    with growth.scope(growth.studio_channel()):
+        ok = youtube.connected()
+    if not ok:
+        raise HTTPException(400, "Connect this channel's YouTube first (or link the profile to a connected channel)")
     return _run("Pulling your channel's data…", _sync_and_analyze)
 
 
@@ -230,7 +262,7 @@ class ChannelPick(BaseModel):
 def pick_channel(body: ChannelPick):
     if body.channel_id and not channels.get(body.channel_id):
         raise HTTPException(400, "Unknown channel")
-    growth.set_studio_channel(body.channel_id)
+    growth.set_active(body.channel_id)
     return {"ok": True}
 
 

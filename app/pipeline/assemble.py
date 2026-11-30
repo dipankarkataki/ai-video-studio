@@ -69,7 +69,8 @@ def assemble(slug: str, preview: bool = False) -> None:
     fallbacks = []
     order = {x["id"]: k for k, x in enumerate(storage.all_shots(d))}
     g = genres.get(d["settings"].get("genre"))
-    bed_volume = float(d["settings"].get("ambience_volume", g["bed"]))
+    # relative to the genre's reference level (the slider's default = 1.0); the bed itself is loudness-normalised
+    bed_volume = float(d["settings"].get("ambience_volume", g["bed"])) / max(0.05, float(g["bed"]))
     suffix_tag = "p" if preview else "f"
     if bed_volume > 0 and any("sound" not in sc for sc in scenes):
         _progress(slug, 0, total, "Choosing background sounds for each scene…")
@@ -99,7 +100,7 @@ def assemble(slug: str, preview: bool = False) -> None:
                 media.still_to_clip(storage.image_file(slug, sh), sh["duration"], norm, motion=motion, amount=g["kb"])
             parts.append(norm)
         scene_out = work / f"scene_{sc['id']:03}.mp4"
-        bed = _scene_bed(sc, work, f"{suffix_tag}{sc['id']:03}") if bed_volume > 0 else None
+        bed = _scene_bed(sc, work, f"{suffix_tag}{sc['id']:03}", d["settings"].get("genre", "")) if bed_volume > 0 else None
         fx = pdir / sc["sfx_audio"] if sc.get("sfx_audio") and (pdir / sc["sfx_audio"]).exists() else None
         media.build_scene(parts, pdir / sc["audio"], sc["scene_duration"], scene_out, fade=g["fade"],
                           bed=bed, bed_volume=bed_volume, sfx=fx,
@@ -131,6 +132,9 @@ def assemble(slug: str, preview: bool = False) -> None:
         mixed = work / f"mixed{suffix}.mp4"
         media.mix_music(joined, music, mixed, d["settings"].get("music_volume", 0.18))
         current = mixed
+    mastered = work / f"mastered{suffix}.mp4"     # the whole mix levelled to YouTube's loudness
+    media.master(current, mastered)
+    current = mastered
 
     out_dir = work if preview else pdir / "publish"
     intro = None if preview else branding.resolve(d, "intro")
@@ -233,13 +237,35 @@ def set_scene_sound(slug: str, scene_id: int, layers: List[dict], mood: str = ""
     storage.update(slug, fn)
 
 
-def _scene_bed(sc: dict, work: Path, tag: str) -> Optional[Path]:
+# a scene with no background sounds of its own gets its genre's (built-in, free) - no scene is ever just a voice
+GENRE_BED = {
+    "horror": [("builtin:dark_drone", 0.6), ("builtin:wind", 0.4)],
+    "mystery": [("builtin:pad_tense", 0.5), ("builtin:night_crickets", 0.3)],
+    "devotional": [("builtin:om_drone", 0.5), ("builtin:temple_bells", 0.25)],
+    "history": [("builtin:pad_warm", 0.5), ("builtin:wind", 0.25)],
+    "fantasy": [("builtin:pad_magic", 0.55), ("builtin:wind", 0.2)],
+    "scifi": [("builtin:space_hum", 0.6)],
+    "comedy": [("builtin:playful_pluck", 0.45)],
+    "kids": [("builtin:playful_pluck", 0.45)],
+    "drama": [("builtin:pad_warm", 0.55)],
+    "motivational": [("builtin:pad_warm", 0.55)],
+    "educational": [("builtin:pad_warm", 0.45)],
+}
+
+
+def _scene_bed(sc: dict, work: Path, tag: str, genre: str = "") -> Optional[Path]:
     layers = []
     tonal = ("pad_", "om_drone", "playful_pluck", "tension_pulse", "dark_drone")
     for l in (sc.get("sound") or {}).get("layers", []):
         f = sounds.resolve(l["id"])
         if f:  # tonal layers compete with voices (same frequencies) → quieter
             layers.append((f, l["volume"] * (0.4 if any(t in l["id"] for t in tonal) else 1.0)))
+    if not layers:
+        from app.studio import genres
+        for sid, vol in GENRE_BED.get(genres.main(genre or ""), [("builtin:pad_warm", 0.45)]):
+            f = sounds.resolve(sid)
+            if f:
+                layers.append((f, vol))
     if not layers:
         return None
     out = work / f"bed_{tag}.wav"

@@ -134,6 +134,14 @@ def mix_at(items: List[Tuple[Path, float, float]], dst: Path, total: float) -> N
     run([*args, "-filter_complex", ";".join(chains), "-map", "[out]", "-c:a", "pcm_s16le", str(dst)])
 
 
+# The mix, like a broadcast documentary: the narrator always clearly on top, the rest always audible.
+VOICE_LUFS = -16.0      # narration, every scene the same loudness
+BED_LUFS = -28.0        # background sounds: ~12 dB under the voice
+MUSIC_LUFS = -26.0      # music: ~10 dB under the voice
+MASTER_LUFS = -15.0     # the finished video (YouTube plays at about -14)
+DUCK = "sidechaincompress=threshold=0.06:ratio=2:attack=80:release=700"   # ~3 dB dip while someone speaks
+
+
 def build_scene(clips: List[Path], audio: Path, total: float, dst: Path, fade: float = 0.35,
                 bed: Optional[Path] = None, bed_volume: float = 0.2, sfx: Optional[Path] = None,
                 sfx_volume: float = 1.0) -> None:
@@ -145,16 +153,16 @@ def build_scene(clips: List[Path], audio: Path, total: float, dst: Path, fade: f
     out_fade = max(0.0, total - fade)
     vf = (f"[0:v]tpad=stop_mode=clone:stop_duration={total + 2:.2f},trim=duration={total:.3f},"
           f"setpts=PTS-STARTPTS,fade=t=in:st=0:d={fade},fade=t=out:st={out_fade:.3f}:d={fade}[v];"
-          f"[1:a]aresample=48000,aformat=channel_layouts=stereo,apad,atrim=duration={total:.3f},"
-          f"asetpts=PTS-STARTPTS")
+          f"[1:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I={VOICE_LUFS}:TP=-1.5:LRA=11,"
+          f"aresample=48000,apad,atrim=duration={total:.3f},asetpts=PTS-STARTPTS")
     inputs = ["-f", "concat", "-safe", "0", "-i", str(list_file), "-i", str(audio)]
     mixes, k = ["[voice]"], 2
     if bed and bed_volume > 0:
         inputs += ["-i", str(bed)]
         vf += (f",asplit=2[voice][sc];"
-               f"[{k}:a]aresample=48000,aformat=channel_layouts=stereo,apad,atrim=duration={total:.3f},"
-               f"volume={bed_volume:.3f}[bed];"
-               f"[bed][sc]sidechaincompress=threshold=0.03:ratio=3:attack=60:release=900[duck]")
+               f"[{k}:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I={BED_LUFS}:TP=-6:LRA=15,"
+               f"aresample=48000,apad,atrim=duration={total:.3f},volume={bed_volume:.3f}[bed];"
+               f"[bed][sc]{DUCK}[duck]")
         mixes.append("[duck]")
         k += 1
     else:
@@ -207,16 +215,26 @@ def concat_scenes(scenes: List[Path], dst: Path) -> None:
 
 
 def mix_music(video: Path, music: Path, dst: Path, music_volume: float = 0.18) -> None:
-    """Loop background music under the narration and duck it while the narrator speaks."""
+    """Loop background music under the narration (about 10 dB under the voice at the default level) and dip it
+    gently (~3 dB) while someone speaks - it stays audible, the narrator stays clearly on top.
+    music_volume is relative: 0.18 (the default) = the reference level; 0.36 = 6 dB louder; 0 = off."""
     total = duration(video)
+    gain = max(0.0, music_volume / 0.18)
     fc = (f"[0:a]asplit=2[voice][sc];"
-          f"[1:a]aresample=48000,aformat=channel_layouts=stereo,volume={music_volume},"
-          f"afade=t=out:st={max(0, total - 3):.2f}:d=3[m];"
-          f"[m][sc]sidechaincompress=threshold=0.03:ratio=6:attack=30:release=600[duck];"
-          f"[voice][duck]amix=inputs=2:duration=first:dropout_transition=0,volume=2[a]")
+          f"[1:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I={MUSIC_LUFS}:TP=-4:LRA=15,aresample=48000,"
+          f"volume={gain:.3f},afade=t=in:d=2,afade=t=out:st={max(0, total - 3):.2f}:d=3[m];"
+          f"[m][sc]{DUCK}[duck];"
+          f"[voice][duck]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
+          f"alimiter=limit=0.94:level=disabled[a]")
     run(["-i", str(video), "-stream_loop", "-1", "-i", str(music), "-filter_complex", fc,
          "-map", "0:v", "-map", "[a]", "-c:v", "copy", *A_ENC, "-t", f"{total:.3f}",
          "-movflags", "+faststart", str(dst)])
+
+
+def master(video: Path, dst: Path) -> None:
+    """The finished mix levelled to YouTube's loudness (picture copied, sound only)."""
+    run(["-i", str(video), "-map", "0:v", "-map", "0:a", "-c:v", "copy",
+         "-af", f"loudnorm=I={MASTER_LUFS}:TP=-1.5:LRA=11,aresample=48000", *A_ENC, "-movflags", "+faststart", str(dst)])
 
 
 def burn_subtitles(video: Path, srt: Path, dst: Path) -> bool:

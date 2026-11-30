@@ -15,6 +15,7 @@ function beatRow(b) {
   if (isFx) {
     const r = b.resolved || {};
     const st = r.missing ? `<span class="badge failed" title="No clean match in your library or the free libraries - try other words, or put a file in assets/sfx/">not found</span>`
+      : r.path && r.similar ? `<span class="badge running" title="The exact sound wasn't available - a similar one is used: ${esc(r.heard || r.title || "")}">≈ similar</span>`
       : r.path ? `<span class="badge done" title="${esc(r.title || "")} · ${esc(r.licence || "")}">✓ ${esc(r.source || "found")}</span>` : "";
     return `<div class="beat sfx" data-res='${esc(JSON.stringify(b.resolved || null))}'>${sel}
       <input class="b-snd grow" value="${esc(b.sound_en || "")}" placeholder="English, e.g. close thunder crack with rumble" />
@@ -84,7 +85,8 @@ function beatsView(s, small) {
     const t = tl[i] ? `<span class="meta">${tl[i].start.toFixed(1)}s</span> ` : "";
     if (b.kind === "sfx") {
       const r = b.resolved || {};
-      return `<div class="bv sfx">${t}🔊 <i>${esc(b.sound_en)}</i> ${r.missing ? `<span class="badge failed">not found - skipped</span>` : ""}</div>`;
+      return `<div class="bv sfx">${t}🔊 <i>${esc(b.sound_en)}</i> ${r.missing ? `<span class="badge failed">not found - skipped</span>`
+        : r.similar ? `<span class="badge running" title="The exact sound wasn't available - a similar one is used: ${esc(r.heard || r.title || "")}">≈ similar</span>` : ""}</div>`;
     }
     return `<div class="bv ${b.speaker === NARR ? "narr" : "char"}">${t}<b>${esc(speakerName(b.speaker))}</b>${b.emotion ? ` <span class="meta">(${esc(b.emotion)})</span>` : ""}: <span class="hi">${esc(b.text_hi)}</span></div>`;
   }).join("")}</div>`;

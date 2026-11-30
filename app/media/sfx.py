@@ -7,7 +7,12 @@ Where a sound comes from, in order:
        Freesound (CC0 only; needs the free FREESOUND_API_KEY) and Wikimedia Commons (public domain / CC0 / CC BY;
        CC BY sounds are credited automatically in the YouTube description and production/credits.md)
 Every online candidate is LISTENED TO by Gemini, which picks the best one and the exact seconds where the sound
-happens; it is cut, faded and level-matched before use. If nothing good is found, the effect is skipped (logged).
+happens; it is cut, faded and level-matched before use.
+When the exact sound isn't available, a SIMILAR one is used instead (never silence where the story needs a sound):
+  - the listening call already scores every candidate: 7+ = the exact sound, 5-6 = a close, similar sound;
+  - if a search finds nothing usable, one broader search (e.g. 'iron gate creak' → 'metal creak') is tried;
+  - last, the closest sound in your library / the found sounds.
+Similar sounds are marked "≈ similar" in the scene editor; the effect is skipped only if nothing is even close.
 """
 import hashlib
 import html
@@ -23,7 +28,7 @@ from typing import Dict, List, Optional
 from google.genai import types
 
 from app.media import ffmpeg as media
-from app.core.config import FREESOUND_API_KEY, GEMINI_TEXT_MODEL, ROOT
+from app.core.config import FREESOUND_API_KEY, GEMINI_FAST_MODEL, ROOT
 
 LIB = ROOT / "assets" / "sfx"
 FOUND = LIB / "_found"
@@ -156,37 +161,47 @@ def _listen_and_pick(desc: str, cands: List[dict], work: Path) -> Optional[dict]
     schema = {"type": "object", "properties": {
         "best": {"type": "integer", "description": "index of the best candidate, -1 if none fits"},
         "start": {"type": "number"}, "end": {"type": "number"},
-        "score": {"type": "integer", "description": "0-10: how well it matches, clean (no music, no speech)"},
+        "score": {"type": "integer", "description": "0-10: 7+ = the very sound asked for; 5-6 = a similar sound that would "
+                                                   "work in its place (same kind/feel); clean = no music, no speech"},
         "description": {"type": "string", "description": "what the chosen clip sounds like, 5-12 words"}},
         "required": ["best", "start", "end", "score", "description"]}
     r = _retry(lambda: client().models.generate_content(
-        model=GEMINI_TEXT_MODEL,
+        model=GEMINI_FAST_MODEL,     # judging sounds is a light task
         contents=[f"I need this sound effect for a video: '{desc}'. Listen to each candidate. Pick the one that "
                   "matches best and is clean (no music, no speech, no unrelated noise). Give the start and end "
                   f"second of the best single occurrence of the sound (at most {MAX_SFX_SECONDS:.0f} seconds; "
-                  "include its natural tail). best=-1 if none fits.", *parts],
+                  "include its natural tail). If none is exactly it, pick the closest SIMILAR sound that would work in "
+                  "its place (score 5-6). best=-1 only if nothing is even close.", *parts],
         config=types.GenerateContentConfig(response_mime_type="application/json", response_json_schema=schema)))
     j = json.loads(r.text)
-    if j.get("best", -1) < 0 or j["best"] >= len(usable) or j.get("score", 0) < 7:
+    if j.get("best", -1) < 0 or j["best"] >= len(usable) or j.get("score", 0) < 5:
         return None
     c = usable[j["best"]]
     start = max(0.0, float(j.get("start") or 0))
     end = min(float(j.get("end") or start + 3), start + MAX_SFX_SECONDS, c["seconds"])
-    return {**c, "start": start, "end": max(end, start + 0.3), "score": j["score"], "heard": j.get("description", "")}
+    return {**c, "start": start, "end": max(end, start + 0.3), "score": j["score"], "heard": j.get("description", ""),
+            "similar": j["score"] < 7}
 
 
-def _fetch(desc: str, keywords: str) -> Optional[dict]:
-    """Search, listen, cut and store one effect. Returns its index entry."""
-    import tempfile
+def _search(keywords: str) -> List[dict]:
     cands = _freesound(keywords) + _commons(keywords)
     words = keywords.split()
     if len(cands) < 3 and len(words) > 1:  # broaden: the main noun alone ('thunder clap' → 'thunder')
         seen = {c["download"] for c in cands}
         cands += [c for c in _freesound(words[0]) + _commons(words[0]) if c["download"] not in seen]
-    if not cands:
-        return None
+    return cands
+
+
+def _fetch(desc: str, keywords: str, broad: str = "") -> Optional[dict]:
+    """Search, listen, cut and store one effect (the exact sound, else a similar one). Returns its index entry."""
+    import tempfile
     with tempfile.TemporaryDirectory() as tmp:
-        best = _listen_and_pick(desc, cands[:5], Path(tmp))
+        cands = _search(keywords)
+        best = _listen_and_pick(desc, cands[:5], Path(tmp)) if cands else None
+        if not best and broad and broad.lower() != keywords.lower():   # one broader try, only when needed
+            seen = {c["download"] for c in cands}
+            more = [c for c in _search(broad) if c["download"] not in seen]
+            best = _listen_and_pick(desc, more[:5], Path(tmp)) if more else None
         if not best:
             return None
         name = re.sub(r"[^a-z0-9]+", "-", _norm(desc))[:40].strip("-") + "-" + hashlib.sha1(
@@ -200,7 +215,7 @@ def _fetch(desc: str, keywords: str) -> Optional[dict]:
                    "-ac", "2", str(dst)])
     return {"file": name, "desc": best["heard"] or desc, "asked": desc, "source": best["source"],
             "title": best["title"], "author": best["author"], "licence": best["licence"], "page": best["page"],
-            "score": best["score"]}
+            "score": best["score"], "similar": bool(best.get("similar"))}
 
 
 # ================================================================ public
@@ -215,12 +230,15 @@ def resolve_many(descs: List[str], log=lambda s: None) -> Dict[str, Optional[dic
     lib = library()
     schema = {"type": "object", "properties": {"items": {"type": "array", "items": {"type": "object", "properties": {
         "sound": {"type": "string"}, "match": {"type": "string", "description": "library id, or '' if none fits well"},
-        "keywords": {"type": "string", "description": "2-4 English search words for a sound-effect library"}},
-        "required": ["sound", "match", "keywords"]}}}, "required": ["items"]}
+        "keywords": {"type": "string", "description": "2-4 English search words for a sound-effect library"},
+        "broad_keywords": {"type": "string", "description": "1-2 broader words for a similar sound (e.g. 'metal creak')"},
+        "similar": {"type": "string", "description": "library id of the closest SIMILAR sound usable in its place, or ''"}},
+        "required": ["sound", "match", "keywords", "broad_keywords", "similar"]}}}, "required": ["items"]}
     res = llm._json(
         "You are a film sound editor. For each needed sound effect, pick a library item only if it is clearly the "
         "same kind of sound; otherwise leave match empty and give short search keywords (e.g. 'thunder clap', "
-        "'wooden door creak', 'sword clash metal').",
+        "'wooden door creak', 'sword clash metal'), broader words for a similar sound, and the closest similar "
+        "library item that could stand in for it (or '').",
         "Needed:\n" + "\n".join(f"- {d}" for d in wanted)
         + "\n\nLibrary:\n" + ("\n".join(f"- {i['id']}: {i['desc']}" for i in lib) or "(empty)"),
         schema, effort="low", max_tokens=4000)
@@ -234,12 +252,12 @@ def resolve_many(descs: List[str], log=lambda s: None) -> Dict[str, Optional[dic
         if hit:
             out[d] = _entry(hit)
         else:
-            todo.append((d, it.get("keywords") or d))
+            todo.append((d, it.get("keywords") or d, it.get("broad_keywords") or "", it.get("similar") or ""))
 
-    def work(pair):
-        d, kw = pair
+    def work(item):
+        d, kw, broad, similar = item
         try:
-            e = _fetch(d, kw)
+            e = _fetch(d, kw, broad)
         except Exception as ex:  # noqa: BLE001
             log(f"Sound effect '{d}': search failed ({str(ex)[:80]})")
             return d, None
@@ -248,8 +266,14 @@ def resolve_many(descs: List[str], log=lambda s: None) -> Dict[str, Optional[dic
                 idx = _index()
                 idx[_norm(d)] = e
                 _save_index(idx)
+            if e.get("similar"):
+                log(f"Sound effect '{d}': exact sound not found - using a similar one ({e.get('desc', '')})")
             return d, _entry({**e, "file": FOUND / e["file"]})
-        log(f"Sound effect '{d}': no clean match found online - skipped"
+        near = by_id.get(similar)
+        if near:
+            log(f"Sound effect '{d}': not found online - using the similar '{near.get('desc', near['id'])}' from the library")
+            return d, {**_entry(near), "similar": True}
+        log(f"Sound effect '{d}': nothing even similar found - skipped"
             + ("" if FREESOUND_API_KEY else " (a free FREESOUND_API_KEY gives many more options)"))
         return d, None
 
@@ -264,7 +288,8 @@ def _entry(i: dict) -> dict:
     credit = (f"\"{i.get('title')}\" by {i.get('author')} ({lic}) - {i.get('page')}"
               if lic.upper().startswith("CC BY") else "")
     return {"path": str(i["file"]), "licence": lic, "source": i.get("source", "your library"),
-            "title": i.get("title") or Path(str(i["file"])).name, "credit": credit}
+            "title": i.get("title") or Path(str(i["file"])).name, "credit": credit,
+            "similar": bool(i.get("similar")), "heard": i.get("desc", "")}
 
 
 def credits(scenes: List[dict]) -> List[str]:

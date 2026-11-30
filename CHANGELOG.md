@@ -2,6 +2,7 @@
 
 ## 2.4.0 — 30 Nov 2026 · A studio that plans, inspects, edits and learns
 
+- **Sound**: a similar sound effect when the exact one isn't available (same calls; one broader search only when needed; library stand-in; ≈ similar badge); sound judging on the fast model. **Mix**: narration normalised to -16 LUFS in every scene, background sounds ~12 dB under it and music ~10 dB under it with a gentle ~3 dB dip while someone speaks (was ~15 dB), effects ~2 dB under the voice, master levelled to YouTube loudness; every scene gets a background (genre built-in when none was chosen).
 - **Content rules**: hard safety rule in every content agent; safety verdicts with the plan/scout/brief (refused topics never made). **Story types** (scripture fact-checked / inspired ≈60:40 with names changed / fiction / factual) and a **disclaimer clip** after the intro + in the description.
 - **Settings page**: every configuration in one place (accordions), editable in the app, stored in the database with history and a file copy, applied live where possible; videos keep the settings they were created with.
 - **Economy pictures**: Gemini Batch mode, same pictures at half price (resumable, Stop cancels, fallback). Cost estimates count cached tokens.

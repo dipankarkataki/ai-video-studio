@@ -65,6 +65,7 @@ class Settings(BaseModel):
     channel_id: Optional[str] = None
     still_seconds: Optional[float] = Field(None, ge=6, le=20)  # stills mode: seconds per picture (next images planned)
     story_mode: Optional[str] = None       # scripture | inspired | fiction | factual
+    image_mode: Optional[str] = None       # economy (half price, later) | now (normal price, right away)
     disclaimer: Optional[bool] = None      # the disclaimer clip after the intro
     intro_mode: Optional[str] = None   # default | custom | channel | none
     outro_mode: Optional[str] = None   # default | custom | none | same_as_intro

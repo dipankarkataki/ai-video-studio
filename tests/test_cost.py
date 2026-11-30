@@ -80,3 +80,36 @@ def test_attention_model_learns_from_data(monkeypatch):
     monkeypatch.setattr(attention, "_scene_rows", lambda g: sc)
     m = attention.compute("horror")
     assert m["scene_s"] < 28 and m["picture_s"] <= 13 and m["evidence"]["confidence"] == "high"
+
+
+def test_switch_from_economy_to_draw_now(studio, monkeypatch):
+    from app.ai import batch_images, gemini
+    from app.api import approvals, projects
+    from app.api.schemas import NewProject
+    from app.core import cancel
+    from app.pipeline import images
+    from app.studio import storage
+    slug = projects.create(NewProject(topic="switch", duration_min=0.5, research=False))["slug"]
+    studio.wait(slug)
+    approvals.approve_script(slug); studio.wait(slug)
+    approvals.approve_voice(slug); studio.wait(slug)
+    storage.update(slug, lambda x: x["settings"].__setitem__("image_mode", "economy"))
+    ids = [s["id"] for s in storage.all_shots(storage.load(slug))]
+    cancelled = []
+    monkeypatch.setattr(batch_images, "submit", lambda items, label: "batches/slow")
+    monkeypatch.setattr(batch_images, "status", lambda name: {"done": False, "ok": False, "succeeded": 0, "state": "RUNNING"})
+    monkeypatch.setattr(batch_images, "cancel", lambda name: cancelled.append(name))
+    pressed = []
+
+    def sleep(s):                         # the creator presses "Draw now instead" while the batch waits
+        if not pressed:
+            pressed.append(1)
+            assert images.request_draw_now(slug)
+    monkeypatch.setattr(cancel, "sleep", sleep)
+    drawn = []
+    real = gemini.image
+    monkeypatch.setattr(gemini, "image", lambda prompt, out, **k: (drawn.append(1), real(prompt, out, **k)))
+    images.generate_images(slug, ids)
+    d = storage.load(slug)
+    assert cancelled == ["batches/slow"] and "image_batch" not in d and d["settings"]["image_mode"] == "now"
+    assert len(drawn) == len(ids) and all(s["image_status"] == "done" for s in storage.all_shots(d))

@@ -260,6 +260,8 @@ def update_settings(slug: str, body: Settings):
         cur = _load(slug)["settings"]
         if any(cur.get(k, True if k == "title_card" else "") != vals[k] for k in ("title_card", "title_card_text") if k in vals):
             storage.update(slug, lambda x: x["final"].__setitem__("stale", True) if x.get("final") else None)
+    if "image_mode" in vals and vals["image_mode"] not in ("economy", "now"):
+        raise HTTPException(400, "Pictures: economy or now")
     if "story_mode" in vals and vals["story_mode"] not in policy.MODES:
         raise HTTPException(400, "Unknown story type")
     if "disclaimer" in vals:   # the finished video must be re-assembled to add or drop the clip

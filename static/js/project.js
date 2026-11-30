@@ -67,10 +67,19 @@ function renderJob() {
     box.className = "job";
     const stopping = /^Stopping/.test(j.message || "");
     box.innerHTML = `<div class="row"><div class="msg grow">${esc(j.message || "Working…")}</div>
+        ${data.image_batch && !data.image_batch.switch_now ? `<button class="small primary" id="drawNowBtn" title="Cancel the economy batch and draw these pictures right away at the normal price">⚡ Draw now instead</button>` : ""}
         <button class="small danger" id="stopJobBtn" ${stopping ? "disabled" : ""} title="Stop before the next paid AI call">${stopping ? "Stopping…" : "■ Stop"}</button></div>
       ${q.length ? `<div class="meta">Queued next: ${esc(q.join(", "))}</div>` : ""}
       <div class="bar"><div style="width:${pct}%"></div></div>`;
     $("#stopJobBtn").onclick = () => stopProject(current);
+    const dn = $("#drawNowBtn");
+    if (dn) dn.onclick = async () => {
+      const n = (data.image_batch?.ids || []).length;
+      if (!confirm(`Stop waiting for the economy batch and draw the ${n} pictures now at the normal price (≈ ${money(n * IMAGE_USD)} instead of ≈ ${money(n * IMAGE_USD / 2)})?`)) return;
+      dn.disabled = true;
+      try { await api("POST", `/api/projects/${current}/images/draw-now`); toast("Switching to drawing now…"); refresh(true); }
+      catch (e) { toast("⚠️ " + e.message); dn.disabled = false; }
+    };
   } else if (j.state === "error" || j.state === "paused" || j.state === "stopped") {
     box.className = "job error";
     box.innerHTML = `<div class="row"><div class="msg grow">${j.state === "paused" ? "⏸ Paused" : j.state === "stopped" ? "■ Stopped by you" : "⚠️ Stopped"} during "${esc(j.name)}": ${esc(j.state === "stopped" ? (j.message || "").replace(/^Stopped by you\.?\s*/, "") : j.message)}</div>

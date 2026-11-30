@@ -183,6 +183,23 @@ class DrawMode(BaseModel):
     economy: bool = False     # Gemini Batch mode: same pictures at half price, ready within minutes to hours
 
 
+@router.post("/api/projects/{slug}/images/draw-now")
+def images_draw_now(slug: str):
+    """Don't wait for the economy batch: draw the remaining pictures now at the normal price. Works while a batch is
+    waiting (it is cancelled) and afterwards for any pictures still missing."""
+    from app.pipeline import images
+    d = _load(slug)
+    if images.request_draw_now(slug):
+        return {"switching": True}
+    pending = pipeline.pending_images(slug)
+    if not pending:
+        raise HTTPException(409, "There are no pictures waiting to be drawn")
+    _require_idle(d)
+    storage.update(slug, lambda x: x["settings"].__setitem__("image_mode", "now"))
+    pipeline.submit(slug, "images", lambda: pipeline.generate_images(slug, pending))
+    return {"count": len(pending)}
+
+
 @router.post("/api/projects/{slug}/test-image/approve")
 def approve_test_image(slug: str, body: Optional[DrawMode] = None):
     d = _load(slug)

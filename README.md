@@ -192,7 +192,9 @@ Gemini's **Batch mode**: the same model, prompts and references - identical qual
 returned within minutes to a few hours (at most 24 h; a one-picture test came back in 2.5 minutes). The studio waits
 by itself (leave it running); Stop cancels the batch; a restart continues waiting for the same batch instead of
 paying twice; a picture the batch couldn't make is drawn the normal way; every picture still goes through the
-inspector. The button shows the cost of both options. Pictures are ~75% of the spend, so this is the biggest saving.
+inspector. The button shows the cost of both options. Changed your mind while it waits? **⚡ Draw now instead** (next to the progress bar) cancels
+the batch and draws the pictures right away at the normal price; **Details → Pictures** switches a video between
+economy and now for any later drawing (retries too). Pictures are ~75% of the spend, so this is the biggest saving.
 Cost estimates also count Gemini's automatic discount on repeated prompt text (cached tokens at a quarter price).
 
 ### ⏱ Attention timing (learned)

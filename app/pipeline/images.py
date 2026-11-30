@@ -267,6 +267,29 @@ def generate_images(slug: str, shot_ids: List[str]) -> None:
     _log(slug, f"Images generated for {len(shot_ids)} shot(s)")
 
 
+def request_draw_now(slug: str) -> bool:
+    """Ask a waiting economy batch to switch to drawing now (the job picks it up within ~5 s)."""
+    d = storage.load(slug)
+    if not d.get("image_batch"):
+        return False
+
+    def fn(x):
+        x["image_batch"]["switch_now"] = True
+        x["settings"]["image_mode"] = "now"
+    storage.update(slug, fn)
+    return True
+
+
+def _switch_to_now(slug: str, shot_ids: List[str], name: str) -> None:
+    """The creator chose not to wait: cancel the batch and draw the same pictures now, at the normal price."""
+    from app.ai import batch_images
+    batch_images.cancel(name)
+    storage.update(slug, _drop_batch)
+    _log(slug, f"Economy batch cancelled by you - drawing the {len(shot_ids)} pictures now (normal price)")
+    _parallel(slug, shot_ids, _render_image, IMAGE_CONCURRENCY, "Drawing images", "image_status")
+    _log(slug, f"Images generated for {len(shot_ids)} shot(s)")
+
+
 def _drop_batch(x: dict) -> None:
     x.pop("image_batch", None)      # (returns None: storage.update would take a returned value as the new record)
 
@@ -298,15 +321,21 @@ def _generate_batch(slug: str, shot_ids: List[str]) -> None:
         storage.update(slug, lambda x: x.__setitem__("image_batch", {"name": name, "ids": shot_ids, "at": _t.time()}))
         _log(slug, f"Economy batch started for {len(items)} pictures (half price): {name}")
     started = (storage.load(slug).get("image_batch") or {}).get("at") or _t.time()
+    switch = lambda: bool((storage.load(slug).get("image_batch") or {}).get("switch_now"))   # noqa: E731
     try:
         while True:
+            if switch():
+                return _switch_to_now(slug, shot_ids, name)
             st = batch_images.status(name)
             if st["done"]:
                 break
             waited = int((_t.time() - started) / 60)
             _progress(slug, st["succeeded"], len(shot_ids), f"Economy batch at Google ({len(shot_ids)} pictures, half price): "
                       f"waiting {waited} min - usually minutes to a few hours; you can leave the studio running")
-            cancel.sleep(30)
+            for _ in range(6):                 # check the batch every 30 s, a switch to 'draw now' every 5 s
+                cancel.sleep(5)
+                if switch():
+                    break
     except cancel.Stopped:
         batch_images.cancel(name)
         storage.update(slug, _drop_batch)

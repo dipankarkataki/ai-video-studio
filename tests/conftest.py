@@ -96,7 +96,6 @@ def studio(tmp_path, monkeypatch):
     from app.studio import playbook
     monkeypatch.setattr(playbook, "DIR", tmp_path / "_playbook")
     monkeypatch.setattr(strategist, "plan", fake_plan)
-    from app.ai import inspect
     monkeypatch.setattr(inspect, "check", lambda *a, **k: {"ok": True, "problems": [], "fix": "",
                                                             "focus": [{"label": "face", "x": 0.4, "y": 0.2, "w": 0.2, "h": 0.3}]})
     monkeypatch.setattr(llm, "research", fake_research)

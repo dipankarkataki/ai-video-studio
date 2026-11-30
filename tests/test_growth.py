@@ -149,5 +149,5 @@ def test_demand_map_numbers():
     now = [{"views": v, "per_day": v // 10, "short": i % 2 == 0, "minutes": 8} for i, v in enumerate([500_000, 200_000, 150_000, 120_000, 9_000])]
     prev = [{"views": 1, "per_day": 5_000, "short": False, "minutes": 8}]
     s = trends._stats(now, prev)
-    assert s["big_videos_30d"] == 4 and s["saturation"] == "competitive" and s["median_per_day"] == 15_000
+    assert s["big_videos_30d"] == 4 and s["median_per_day"] == 15_000 and s["top3_share"] > 0.8
     assert s["momentum"] == 3.0 and s["shorts_share"] == 0.6

@@ -123,12 +123,13 @@ function growDemand2() {
     const [cls, lab] = DSTAT[a.status] || ["", a.status || "-"];
     return `<tr class="click" data-dg="${esc(gid)}"><td>${esc(genreInfo(gid).label)}</td><td><span class="pill ${cls}">${esc(lab)}</span></td>
       <td>${fmtN(s.median_per_day)}</td><td>${s.momentum != null ? (s.momentum >= 1 ? "+" : "") + Math.round((s.momentum - 1) * 100) + "%" : "-"}</td>
-      <td>${s.big_videos_30d}</td><td>${Math.round((s.shorts_share || 0) * 100)}%</td><td class="open-hint">why ›</td></tr>`;
+      <td><span class="pill ${s.saturation === "open" ? "ok" : s.saturation === "crowded" ? "bad" : ""}">${esc(s.saturation || "-")}</span> <span class="meta">${fmtN(s.supply_30d)} videos</span></td>
+      <td>${Math.round((s.shorts_share || 0) * 100)}%</td><td class="open-hint">why ›</td></tr>`;
   }).join("");
   const em = (an.emerging || []).map((e, i) => `<button class="tip info tip-btn" data-em="${i}"><span class="tip-icon">✨</span>
       <span class="grow"><b>${esc(e.format)}</b> <span class="meta">${esc(cut(e.why_it_works, 110))}</span></span><span class="open-hint">open ›</span></button>`).join("");
   return acc("demand", "📊 What India watches", null, `<div class="meta">${esc(cut(an.summary || "", 300))}</div>
-    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Genre</th><th>Demand</th><th>Median views/day</th><th>vs last month</th><th>100K+ videos</th><th>Shorts</th><th></th></tr></thead>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Genre</th><th>Demand</th><th>Demand (views/day)</th><th>vs last month</th><th>Competition</th><th>Shorts</th><th></th></tr></thead>
       <tbody>${rows}</tbody></table></div>
     ${em ? `<h4>Emerging formats</h4>${em}` : ""}
     <div class="row" style="margin-top:8px">${btn}<span class="meta">YouTube data from ${new Date(d.at * 1000).toLocaleDateString()} · last 30 days, India, Hindi</span></div>`);
@@ -137,7 +138,7 @@ function growDemand2() {
 function demandDetail(gid) {
   const d = GROW.demand, s = d.genres[gid], a = (d.analysis?.genres || []).find((g) => g.genre === gid) || {};
   openDetail(`${esc(genreInfo(gid).label)} - ${esc(a.status || "")}`, `
-    <div class="kpis">${[["median views/day", fmtN(s.median_per_day)], ["median views", fmtN(s.median_views)], ["100K+ videos (30 days)", s.big_videos_30d],
+    <div class="kpis">${[["median views/day", fmtN(s.median_per_day)], ["median views", fmtN(s.median_views)], ["videos published (30 days)", fmtN(s.supply_30d)], ["competition", s.saturation || "-"], ["top 3 share of views", Math.round((s.top3_share || 0) * 100) + "%"],
       ["vs last month", s.momentum != null ? Math.round((s.momentum - 1) * 100) + "%" : "-"], ["Shorts share", Math.round((s.shorts_share || 0) * 100) + "%"],
       ["typical long video", s.median_long_minutes ? s.median_long_minutes + " min" : "-"]].map(([l, n]) => `<div class="kpi"><div class="n">${n}</div><div class="l">${l}</div></div>`).join("")}</div>
     ${(a.overdone || []).length ? `<h4>Overdone - viewers have seen these too often</h4><ul>${a.overdone.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}

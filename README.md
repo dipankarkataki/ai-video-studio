@@ -151,6 +151,31 @@ re-analyses weekly by itself. Click-through (impressions/CTR) arrives about 2 da
 competitor channels (@handles) under Market watch. Link a studio video to its upload in the videos table if the
 title changed (results then map to its scenes).
 
+### 🧾 Everything is openable, with its evidence
+
+Every insight, fix, idea, experiment, demand-map row and recommendation on the Grow page opens to show **why**: the
+reasoning, the exact numbers it rests on (each with its source - a video, a report, the demand map, a measured
+fact) and how confident the studio is. Numbers are never invented; with little data the confidence says "low".
+**Fix next** is an accordion with a counter of unfixed items; open an item for its steps, expected impact and how
+to verify it, then **Mark as fixed** (or Dismiss) - it disappears and doesn't come back unless new evidence appears.
+
+### 📊 What India watches (demand map)
+
+Weekly (or **Refresh**), the studio reads YouTube India in Hindi for every genre and emerging formats (AI dramas,
+micro-dramas, dubbed dramas, AI-animated stories): the top videos of the last 30 days vs the month before, how many
+videos were published (supply), demand (median views/day), momentum, winner-takes-all share and Shorts share, plus
+India's most-popular chart. A market analyst explains each genre (rising / steady / saturated / declining / open),
+the overdone topics and the fresh angles - feeding the Analyst and the story scout. About a quarter of the free
+daily YouTube quota per scan. YouTube caps its "videos found" count at about 1,000,000, so supply is approximate for
+the biggest genres.
+
+### 🧠 How BHIM gets smarter
+
+Measured facts (how much data the agents can learn from, what they learned, production quality, cost per finished
+minute, missing permissions, and this computer's disk, memory and ffmpeg) plus an AI coach's ranked
+recommendations, each with its evidence, steps, needs and expected impact - and the studio's "intelligence level"
+with exactly what unlocks the next one.
+
 ### 🔎 Unique story ideas (Grow → Make next)
 
 **Find unique stories** researches the web for little-known, specific stories that fit the channel - true incidents

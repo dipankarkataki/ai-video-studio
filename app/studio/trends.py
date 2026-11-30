@@ -14,7 +14,7 @@ Stored in workspace/growth/demand.json (shared by all channels).
 import statistics
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from app.core import costs, logs
 from app.studio import genres, growth, youtube
@@ -46,10 +46,12 @@ def _iso(dt: datetime) -> str:
     return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _window(q: str, after: datetime, before: datetime, n: int = 25) -> List[dict]:
+def _window(q: str, after: datetime, before: datetime, n: int = 25, supply: Optional[dict] = None) -> List[dict]:
     r = youtube._get(f"{youtube.DATA_API}/search", part="snippet", q=q, type="video", order="viewCount",
                      maxResults=n, regionCode="IN", relevanceLanguage="hi",
                      publishedAfter=_iso(after), publishedBefore=_iso(before))
+    if supply is not None:   # how many videos YouTube found for it in the window (approximate) = supply
+        supply["total"] = int((r.get("pageInfo") or {}).get("totalResults") or 0)
     ids = [i["id"]["videoId"] for i in r.get("items", []) if i.get("id", {}).get("videoId")]
     if not ids:
         return []
@@ -67,18 +69,33 @@ def _window(q: str, after: datetime, before: datetime, n: int = 25) -> List[dict
     return sorted(out, key=lambda x: -x["views"])
 
 
-def _stats(now_v: List[dict], prev_v: List[dict]) -> dict:
+def _stats(now_v: List[dict], prev_v: List[dict], supply: int = 0) -> dict:
     med = lambda xs: round(statistics.median(xs)) if xs else 0   # noqa: E731
     pd_now = med([v["per_day"] for v in now_v])
     pd_prev = med([v["per_day"] for v in prev_v])
     big = sum(1 for v in now_v if v["views"] >= 100_000)
     longs = [v for v in now_v if not v["short"]]
-    return {"videos": len(now_v), "median_views": med([v["views"] for v in now_v]), "median_per_day": pd_now,
+    top3 = sum(v["views"] for v in now_v[:3])
+    return {"videos": len(now_v), "supply_30d": supply, "median_views": med([v["views"] for v in now_v]), "median_per_day": pd_now,
+            "top3_share": round(top3 / max(1, sum(v["views"] for v in now_v)), 2),
             "big_videos_30d": big, "shorts_share": round(sum(v["short"] for v in now_v) / max(1, len(now_v)), 2),
             "median_long_minutes": med([v["minutes"] for v in longs]) if longs else None,
             "momentum": round(pd_now / pd_prev, 2) if pd_prev else None,
-            "saturation": "crowded" if big >= 10 else "competitive" if big >= 4 else "open",
+            "saturation": None,        # set across genres in _rank (demand vs supply)
             "top": now_v[:8]}
+
+
+def _rank(items: Dict[str, dict]) -> None:
+    """Saturation compares demand (median views/day of the top videos) with supply (videos YouTube found that
+    month), ranked across the genres in this scan: top third = open, bottom third = crowded. (The top-25-by-views
+    sample alone can't show saturation - every genre's top 25 are big videos.)"""
+    import math
+    scored = {k: s["median_per_day"] / math.log10(max(10, s.get("supply_30d") or 10)) for k, s in items.items()}
+    order = sorted(scored, key=lambda k: -scored[k])
+    n = len(order)
+    for i, k in enumerate(order):
+        items[k]["opportunity"] = round(scored[k])
+        items[k]["saturation"] = "open" if i < n / 3 else "competitive" if i < 2 * n / 3 else "crowded"
 
 
 def scan(say=None) -> dict:
@@ -93,14 +110,15 @@ def scan(say=None) -> dict:
         if not genres.is_valid(gid):
             continue
         say(f"Reading YouTube for {genres.get(gid)['label']} ({i + 1}/{len(QUERIES)})…")
-        cur, prev = [], []
-        for q in qs[:1]:
-            cur += _window(q, m30, now)
-            prev += _window(q, m60, m30, n=15)
-        out["genres"][gid] = {"query": qs[0], **_stats(cur, prev)}
+        sup = {}
+        cur = _window(qs[0], m30, now, supply=sup)
+        prev = _window(qs[0], m60, m30, n=15)
+        out["genres"][gid] = {"query": qs[0], **_stats(cur, prev, sup.get("total", 0))}
+    _rank(out["genres"])
     for k, q in FORMATS.items():
         say(f"Checking emerging format: {q}…")
-        out["formats"][k] = {"query": q, **_stats(_window(q, m30, now), [])}
+        sup = {}
+        out["formats"][k] = {"query": q, **_stats(_window(q, m30, now, supply=sup), [], sup.get("total", 0))}
     say("Reading India's most-popular chart…")
     try:
         chart = youtube._get(f"{youtube.DATA_API}/videos", part="snippet,statistics", chart="mostPopular",
@@ -150,8 +168,11 @@ def analyse(d: dict) -> dict:
     return llm._json(
         "You are a YouTube market analyst for Hindi channels. Read ONLY the numbers given (YouTube search results for "
         "the last 30 days vs the 30 days before, India's most-popular chart). For each genre: is demand rising, "
-        "steady, saturated, declining or open - and why, citing the exact numbers (median views/day, momentum, big "
-        "videos, Shorts share) and example video titles. List the topics/title patterns that are overdone (viewers "
+        "steady, saturated, declining or open - and why, citing the exact numbers (median views/day of the top "
+        "videos = demand, supply_30d = how many videos were published = competition, opportunity and saturation "
+        "rank demand against supply, momentum vs last month, top3_share = winner-takes-all, Shorts share) and "
+        "example video titles. Note: big_videos_30d is from a top-25-by-views sample, so it is not a saturation "
+        "measure on its own. List the topics/title patterns that are overdone (viewers "
         "have seen them too often) and fresh angles that would stand out while still meeting the demand. Then the "
         "emerging formats (e.g. AI dramas, micro-dramas): what they are, why they work, and how a still-picture "
         "narrated Hindi studio could do it well. Never invent numbers; if the data is thin, say so and set low "

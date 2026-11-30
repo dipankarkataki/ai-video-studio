@@ -14,7 +14,7 @@ from app.studio import series
 from app.studio import storage
 from app.ai import voices
 from fastapi import APIRouter
-from app.studio import advisor, episodes, prefs, trash
+from app.studio import advisor, episodes, policy, prefs, trash
 from app.api.deps import _load, _require_idle, _require_stage
 from app.api.schemas import NewProject, PlanRequest, Settings
 
@@ -73,7 +73,14 @@ def create(body: NewProject):
     elif not body.duration_min:
         body.duration_min = float((ch or {}).get("duration_min") or 3)
         fixes.append((f"No length given → {body.duration_min:g} min", "Change it in Settings if you want another."))
-    do_research = (not g["fiction"]) if body.research is None else body.research
+    if isinstance(body.brief, dict) and policy.refused(body.brief.get("safety")):
+        raise HTTPException(400, "This topic can't be made under the studio's content rules: "
+                                 + "; ".join(policy.refused(body.brief["safety"])))
+    mode = body.story_mode if body.story_mode in policy.MODES else (
+        (body.brief or {}).get("story_mode") if (body.brief or {}).get("story_mode") in policy.MODES
+        else policy.default_mode(body.genre))
+    disclaimer = prefs.value("DISCLAIMER_DEFAULT") if body.disclaimer is None else bool(body.disclaimer)
+    do_research = policy.MODES[mode]["research"] if body.research is None else body.research
     episode = None
     if body.continue_from:   # a next episode: continue the story, characters and look of an earlier video
         try:
@@ -88,7 +95,7 @@ def create(body: NewProject):
         base = {"topic": body.topic.strip(), "settings": {
             "language_style": body.language_style, "audience": body.audience, "notes": body.notes, "voice": body.voice,
             "pronunciations": {}, "burn_subtitles": bool(prefs.value("BURN_SUBTITLES")), "music_volume": 0.18, "title_card": True,
-            "studio": prefs.snapshot(),
+            "studio": prefs.snapshot(), "story_mode": mode, "disclaimer": disclaimer,
             "intro_mode": "channel" if ch and ch.get("intro") else "default",
             "outro_mode": "channel" if ch and ch.get("outro") else "default",
             "genre": body.genre, "ambience_volume": g["bed"], "channel_id": ch["id"] if ch else None,
@@ -105,7 +112,7 @@ def create(body: NewProject):
         "settings": {"duration_min": body.duration_min, "language_style": body.language_style,
                      "audience": body.audience, "notes": body.notes, "voice": body.voice,
                      "pronunciations": {}, "burn_subtitles": bool(prefs.value("BURN_SUBTITLES")), "music_volume": 0.18,
-                     "studio": prefs.snapshot(),
+                     "studio": prefs.snapshot(), "story_mode": mode, "disclaimer": disclaimer,
                      "intro_mode": "channel" if ch and ch.get("intro") else "default",
                      "outro_mode": "channel" if ch and ch.get("outro") else "default",
                      "genre": body.genre, "ambience_volume": g["bed"], "channel_id": ch["id"] if ch else None,
@@ -253,6 +260,10 @@ def update_settings(slug: str, body: Settings):
         cur = _load(slug)["settings"]
         if any(cur.get(k, True if k == "title_card" else "") != vals[k] for k in ("title_card", "title_card_text") if k in vals):
             storage.update(slug, lambda x: x["final"].__setitem__("stale", True) if x.get("final") else None)
+    if "story_mode" in vals and vals["story_mode"] not in policy.MODES:
+        raise HTTPException(400, "Unknown story type")
+    if "disclaimer" in vals:   # the finished video must be re-assembled to add or drop the clip
+        storage.update(slug, lambda x: x["final"].__setitem__("stale", True) if x.get("final") else None)
     if "sfx_volume" in vals:
         vals["sfx_volume"] = max(0.0, min(1.5, vals["sfx_volume"]))
         storage.update(slug, lambda x: x["final"].__setitem__("stale", True) if x.get("final") else None)

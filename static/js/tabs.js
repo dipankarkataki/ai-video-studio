@@ -27,6 +27,13 @@ function bindTab() {
     catch (e) { toast("⚠️ " + e.message); }
     refresh(true);
   };
+  const dm = $("#detailMode"), dd = $("#detailDisc");
+  const saveSet = async (body, msg) => {
+    try { await api("PATCH", `/api/projects/${current}/settings`, body); toast(msg); } catch (e) { toast("⚠️ " + e.message); }
+    refresh(true);
+  };
+  if (dm) dm.onchange = () => saveSet({ story_mode: dm.value }, "Story type saved - used by the next script draft and the disclaimer");
+  if (dd) dd.onchange = () => saveSet({ disclaimer: dd.checked }, dd.checked ? "Disclaimer added - re-assemble to include it" : "Disclaimer removed - re-assemble to apply");
   const ps = $("#detailStill");
   if (ps) ps.onchange = async () => {
     try {
@@ -128,6 +135,9 @@ function detailsCard() {
         title="How long each picture stays on screen. Used for images not drawn yet; fewer pictures cost less.">
       ${[6, 8, 10, 12, 14, 16, 20].map((v) => `<option value="${v}" ${v === Math.round(s.still_seconds || SYS.still_seconds || 14) ? "selected" : ""}>one every ~${v} s</option>`).join("")}</select></dd>` : ""}
     ${d.part_of ? `<dt>Series</dt><dd><a href="#p/${d.part_of.id}">Part ${d.part_of.k} of ${d.part_of.n}</a></dd>` : ""}
+    <dt>Story type</dt><dd><select id="detailMode" class="small" ${busy() || d.stage === "done" ? "disabled" : ""} style="padding:5px 8px">
+      ${STORY_MODES.map(([k, l]) => `<option value="${k}" ${k === (s.story_mode || defaultStoryMode(s.genre)) ? "selected" : ""}>${esc(l.split(" - ")[0])}</option>`).join("")}</select></dd>
+    <dt>Disclaimer</dt><dd><label class="check" style="margin:0"><input type="checkbox" id="detailDisc" ${s.disclaimer ? "checked" : ""} ${busy() || d.stage === "done" ? "disabled" : ""}> after the intro</label></dd>
     <dt>Genre</dt><dd>${esc(g.label || "")}</dd>
     <dt>Language</dt><dd>${esc(style)}</dd>
     <dt>Narrator</dt><dd>${esc(voiceName(s.voice))}</dd>

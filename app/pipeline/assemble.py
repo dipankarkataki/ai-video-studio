@@ -135,7 +135,16 @@ def assemble(slug: str, preview: bool = False) -> None:
     out_dir = work if preview else pdir / "publish"
     intro = None if preview else branding.resolve(d, "intro")
     outro = None if preview else branding.resolve(d, "outro")
-    intro_s = round(media.duration(intro), 3) if intro else 0.0
+    disc = None
+    if not preview and d["settings"].get("disclaimer"):
+        _progress(slug, total, total, "Making the disclaimer clip…")
+        from app.media import disclaimer
+        from app.studio import prefs
+        try:
+            disc = disclaimer.make(d, work, voice_on=bool(prefs.value("DISCLAIMER_VOICE")))
+        except Exception as e:  # noqa: BLE001
+            _log(slug, f"Disclaimer clip skipped: {str(e)[:150]}")
+    intro_s = round((media.duration(intro) if intro else 0.0) + (media.duration(disc) if disc else 0.0), 3)
     outro_s = round(media.duration(outro), 3) if outro else 0.0
 
     main_srt = work / f"main{suffix}.hi.srt"  # timed for the generated part (burned into it)
@@ -143,16 +152,16 @@ def assemble(slug: str, preview: bool = False) -> None:
     srt = out_dir / f"{name}.hi.srt"           # timed for the full video (for YouTube captions)
     media.make_srt(srt_scenes, srt, offset=intro_s)
     final = out_dir / f"{name}{suffix}.mp4"
-    main_out = work / f"main{suffix}.mp4" if (intro or outro) else final
+    main_out = work / f"main{suffix}.mp4" if (intro or outro or disc) else final
     burned = False
     if d["settings"].get("burn_subtitles", True):
         _progress(slug, total, total, "Burning Hindi subtitles…")
         burned = media.burn_subtitles(current, main_srt, main_out)
     if not burned:
         shutil.copyfile(current, main_out)
-    if intro or outro:
-        _progress(slug, total, total, "Adding intro and ending videos…")
-        media.join_with_bumpers(intro, main_out, outro, final)
+    if intro or outro or disc:
+        _progress(slug, total, total, "Adding intro, disclaimer and ending…")
+        media.join_with_bumpers(intro, main_out, outro, final, after_intro=disc)
 
     result = {"video": storage.rel(final, slug), "srt": storage.rel(srt, slug, bust=False),
               "duration": round(media.duration(final), 1), "subtitles_burned": burned,

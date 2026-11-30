@@ -56,6 +56,12 @@ def finalize(slug: str) -> None:
             "# Credits\n\nSound effects (Creative Commons Attribution):\n\n"
             + "\n".join(f"- {c}" for c in meta["credits"]) + "\n", encoding="utf-8")
     meta = fit_youtube(meta)
+    if d["settings"].get("disclaimer"):
+        from app.studio import policy
+        t = policy.disclaimer(d)
+        note = f"\n\n⚠️ Disclaimer: {t['en']}\n{t['hi']}"
+        meta["full_description"] = (meta["full_description"][:5000 - len(note)] + note)
+        meta["disclaimer"] = t
     write_youtube_files(slug, meta)
 
     _progress(slug, 1, 3, "Drawing the thumbnails…")

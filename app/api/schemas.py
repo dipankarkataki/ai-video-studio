@@ -22,6 +22,8 @@ class NewProject(BaseModel):
     continue_from: Optional[str] = Field(None, max_length=80)  # the earlier episode this video continues
     still_seconds: Optional[float] = Field(None, ge=6, le=20)  # stills mode: seconds each picture stays on screen
     brief: Optional[dict] = None   # the Strategist's plan made on the New video page (kept, not made again)
+    story_mode: Optional[str] = None   # scripture | inspired | fiction | factual (None = from the genre / plan)
+    disclaimer: Optional[bool] = None  # a disclaimer clip after the intro (None = the Settings default)
     parts_mode: str = "episodes"   # over 15 min: "episodes" (each part its own video) | "one" (joined into one)
 
 
@@ -62,6 +64,8 @@ class Settings(BaseModel):
     title_card_text: Optional[str] = Field(None, max_length=120)  # "" = the script's Hindi title
     channel_id: Optional[str] = None
     still_seconds: Optional[float] = Field(None, ge=6, le=20)  # stills mode: seconds per picture (next images planned)
+    story_mode: Optional[str] = None       # scripture | inspired | fiction | factual
+    disclaimer: Optional[bool] = None      # the disclaimer clip after the intro
     intro_mode: Optional[str] = None   # default | custom | channel | none
     outro_mode: Optional[str] = None   # default | custom | none | same_as_intro
 

@@ -71,7 +71,12 @@ async function renderStoryPage(id) {
           ${s.thumb ? `<img src="${esc(s.thumb)}" alt="">` : ""}<div><div>${esc(s.title)}</div><div class="meta">${esc(s.channel)} · ${fmtN(s.views)} views · ${esc(s.published)}</div></div></a>`).join("")
           : `<div class="meta" style="margin-top:6px">No similar videos found.</div>`}
         <div class="meta" style="margin-top:8px"><b>Our angle:</b> ${esc(d.our_angle)}</div></div>
-      <div class="card approve-card">${d.made ? `<div>✅ Video started: <a href="#p/${esc(d.made)}">open it →</a></div>`
+      <div class="card"><h3>🛡 Content rules</h3>
+        <div><span class="pill ${d.safety?.verdict === "refuse" ? "bad" : d.safety?.verdict === "adjust" ? "wait" : "ok"}">${esc(d.safety?.verdict === "refuse" ? "not allowed" : d.safety?.verdict === "adjust" ? "allowed with care" : d.safety ? "allowed" : "checked when the video starts")}</span>
+          <span class="tag">${esc((STORY_MODES.find(([k]) => k === d.story_mode) || [, d.story_mode || ""])[1].split(" - ")[0])}</span></div>
+        ${(d.safety?.issues || []).length ? `<div class="meta" style="margin-top:6px">${esc(d.safety.issues.join(" · "))}</div>` : ""}
+        ${d.safety?.how_to_make_safe ? `<div class="meta" style="margin-top:4px"><b>How:</b> ${esc(d.safety.how_to_make_safe)}</div>` : ""}</div>
+      <div class="card approve-card">${d.safety?.verdict === "refuse" ? `<div class="err">This story can't be made under the studio's content rules (Indian law and YouTube's guidelines).</div>` : d.made ? `<div>✅ Video started: <a href="#p/${esc(d.made)}">open it →</a></div>`
         : `<h3>Make this video?</h3><div class="row"><label style="margin:0">Total length</label>
           <input id="stMin" type="number" min="1" max="120" step="0.5" value="${total}" style="width:90px"> <span class="meta">min${total > (SYS.video_target_min || 15) ? " - split into ≤15-min episodes" : ""}</span></div>
           <div class="meta" style="margin:6px 0">It starts with this research and plan on <b>${esc((CHANNELS.find((c) => c.id === ACTIVE_CH) || {}).name || "no channel - pick one in the switcher")}</b>. Every step still waits for your approval.</div>

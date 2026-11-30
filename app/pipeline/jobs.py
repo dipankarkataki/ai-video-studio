@@ -133,8 +133,9 @@ def _channel_brief(d: dict) -> str:
     from app.ai import strategist
     from app.studio import playbook
     cid = (d.get("settings") or {}).get("channel_id")
+    from app.studio import policy
     parts = [channels.brief(channels.get(cid)), playbook.for_prompt(cid), strategist.for_prompt(d.get("brief")),
-             _attention_line(d)]
+             _attention_line(d), policy.script_rule(d) if d.get("settings") else ""]
     return "\n\n".join(p for p in parts if p)
 
 
@@ -150,10 +151,36 @@ def _attention_line(d: dict) -> str:
         return ""
 
 
+def _safety_gate(slug: str) -> None:
+    """Never make a forbidden topic. The plan's own verdict is used; a plan made before verdicts existed gets one
+    fast check (the only extra call - compliance can't be skipped)."""
+    from app.studio import policy
+    d = storage.load(slug)
+    b = d.get("brief") or {}
+    if not b.get("safety"):
+        try:
+            b["safety"] = policy.check(d.get("topic", ""), (d.get("settings") or {}).get("notes", ""))
+        except cancel.Stopped:
+            raise
+        except Exception as e:  # noqa: BLE001 - can't check now: don't block, the writer still has the hard rule
+            _log(slug, f"Safety check skipped: {str(e)[:120]}")
+            return
+        storage.update(slug, lambda x: x.setdefault("brief", {}).__setitem__("safety", b["safety"]))
+    reasons = policy.refused(b["safety"])
+    if reasons:
+        _log(slug, "REFUSED by the content rules: " + "; ".join(reasons))
+        raise RuntimeError("This topic can't be made under the studio's content rules (Indian law and YouTube's "
+                           "guidelines): " + "; ".join(reasons) + ". Try a different topic or a fictional version.")
+    if b["safety"].get("verdict") == "adjust" and b["safety"].get("how_to_make_safe"):
+        storage.update(slug, lambda x: x["settings"].__setitem__("notes", (
+            x["settings"].get("notes", "") + "\n\nSAFETY (follow it): " + b["safety"]["how_to_make_safe"]).strip()))
+
+
 def ensure_brief(slug: str) -> None:
     """The Strategist's plan for this video, made once before research/script (a part uses its long video's)."""
     d = storage.load(slug)
     if d.get("brief"):
+        _safety_gate(slug)
         return
     from app.ai import strategist
     main = (d.get("part_of") or {}).get("id")
@@ -173,6 +200,7 @@ def ensure_brief(slug: str) -> None:
         _log(slug, f"Content plan skipped: {str(e)[:150]}")
         return
     storage.update(slug, lambda x: x.__setitem__("brief", b))
+    _safety_gate(slug)
     _log(slug, f"Content plan: promise '{b.get('promise', '')[:120]}' · hook: {b['hooks'][b['best_hook']]['type'] if b.get('hooks') else '-'}")
 
 

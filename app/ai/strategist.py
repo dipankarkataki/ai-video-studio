@@ -9,7 +9,7 @@ import json
 from typing import Optional
 
 from app.ai import english
-from app.studio import genres
+from app.studio import genres, policy
 
 HOOK_TYPES = ["question", "shocking_fact", "mystery", "cold_open", "stakes", "contradiction", "promise"]
 
@@ -48,7 +48,9 @@ SCHEMA = {"type": "object", "properties": {
     "visual_rules": {"type": "string", "description": "Look and setting rules that keep the pictures believable and consistent."},
     "avoid": {"type": "array", "items": {"type": "string"}, "description": "What would lose viewers or break trust."},
     "next_video": {"type": "string", "description": "A follow-up video idea to tease at the end."},
-}, "required": ["viewer_intent", "promise", "angle", "audience", "genre", "genre_mix", "genre_why", "minutes",
+    "story_mode": {"type": "string", "enum": list(policy.MODES)},
+    "safety": policy.SAFETY_SCHEMA,
+}, "required": ["story_mode", "safety", "viewer_intent", "promise", "angle", "audience", "genre", "genre_mix", "genre_why", "minutes",
                 "minutes_why", "research", "hooks", "best_hook", "structure", "open_loops", "titles", "thumbnail",
                 "narration", "narrator_gender", "visual_rules", "avoid", "next_video"]}
 
@@ -68,7 +70,10 @@ Think like the best YouTube strategists:
 - Respect the creator's choices (genre, length, notes) unless they are clearly wrong for the goal - then say why.
 Use the channel's brief and the lessons learned from its past videos when given.
 
-""" + english.RULE
+""" + english.RULE + "\n\n" + policy.SAFETY_RULE + """
+Decide the story type: scripture (devotional / mythology - fact-checked), inspired (a real incident: ~60% real,
+~40% dramatised, private names changed), fiction (100% original) or factual (explainer). Then judge safety honestly:
+refuse topics the hard rule forbids; 'adjust' when a safe version exists (say how)."""
 
 
 def plan(topic: str, duration_min: Optional[float] = None, genre: str = "", notes: str = "", channel_brief: str = "",
@@ -90,6 +95,8 @@ def plan(topic: str, duration_min: Optional[float] = None, genre: str = "", note
     r["genre_id"] = genres.normalize("+".join([g, *mix])) or g
     r["best_hook"] = min(max(0, int(r.get("best_hook") or 0)), max(0, len(r.get("hooks") or []) - 1))
     r["minutes"] = round(min(120.0, max(0.5, float(r.get("minutes") or duration_min or 3))), 1)
+    if r.get("story_mode") not in policy.MODES:
+        r["story_mode"] = policy.default_mode(r["genre_id"])
     from app.ai import voices          # the best Hindi voice for this genre and narrator
     gender = r.get("narrator_gender") if r.get("narrator_gender") in ("male", "female") else None
     r["voice"] = voices.best_for(r["genre_id"], gender) or genres.default_voice(r["genre_id"])

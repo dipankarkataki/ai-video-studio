@@ -10,7 +10,7 @@ from typing import Dict, List, Optional
 
 from google.genai import types
 
-from app.studio import genres
+from app.studio import genres, policy
 from app.studio.dialogue import EMOTIONS
 from app.core.config import GEMINI_FAST_MODEL, GEMINI_TEXT_MODEL
 from app.ai.gemini import _retry, client
@@ -305,7 +305,9 @@ ATTENTION - written for YouTube, where viewers leave in seconds (follow THE CONT
 Rules for visuals (these feed AI image/video models, so they are ENGLISH):
 - Concrete, filmable descriptions: subject, setting, action, composition. Accurate to history/science.
 - Never ask for any written text, letters, signs, captions or logos in the image.
-- No real celebrities or copyrighted characters. Characters must look consistent; reuse character ids."""
+- No real celebrities or copyrighted characters. Characters must look consistent; reuse character ids.
+
+""" + policy.SAFETY_RULE
 
 
 def generate_script(topic: str, duration_min: float, language_style: str, audience: str,
@@ -734,6 +736,8 @@ REVIEW_SCHEMA = {
             "problem": {"type": "string", "description": "What is wrong, in plain English, quoting the Hindi words in Hinglish (Roman letters)."},
             "suggestion": {"type": "string", "description": "A concrete fix the creator can apply."}},
             "required": ["scene_id", "severity", "category", "problem", "suggestion"]}},
+        "flags": {"type": "array", "items": {"type": "string", "enum": ["violence", "death", "supernatural", "religion",
+                  "real_events", "children", "disturbing"]}, "description": "What the script contains (for its disclaimer)."},
         "impact": {"type": "object", "description": "Predicted impact on YouTube viewers.", "properties": {
             "overall": {"type": "integer", "description": "0-100: how well this will hold and please viewers."},
             "hook": {"type": "integer", "description": "0-10: do the first 10 seconds make people stay?"},
@@ -750,7 +754,7 @@ REVIEW_SCHEMA = {
             "required": ["overall", "hook", "pacing", "curiosity", "clarity", "emotion", "retention_30s",
                          "avg_view_percent", "drop_risks", "strengths"]},
     },
-    "required": ["summary", "issues", "impact"],
+    "required": ["summary", "issues", "flags", "impact"],
 }
 
 

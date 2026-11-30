@@ -103,7 +103,8 @@ def review_script(slug: str) -> None:
     storage.update(slug, lambda x: x.__setitem__("review", {"version": d.get("script_version"), "at": time.time(),
                                                            "summary": r.get("summary", ""),
                                                            "issues": r.get("issues", [])[:12],
-                                                           "impact": r.get("impact") or {}}))
+                                                           "impact": r.get("impact") or {},
+                                                           "flags": r.get("flags") or []}))
     _log(slug, f"Script reviewed: {len(r.get('issues', []))} suggestion(s)")
 
 

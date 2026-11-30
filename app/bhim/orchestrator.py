@@ -4,6 +4,7 @@ import json
 import re
 
 from app.ai import english
+from app.studio import policy
 import time
 import traceback
 import contextvars
@@ -93,7 +94,7 @@ merging…), the agent installs a proven package (vetted ones install automatica
 plan for that, never for hand-written implementations of standard formats.
 Never claim work is done before it is.
 
-""" + english.RULE
+""" + english.RULE + "\n\n" + policy.SAFETY_RULE
 
 
 def _bhim_turn(sid: str) -> None:

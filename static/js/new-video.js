@@ -11,6 +11,10 @@ const TEMPLATES = [
   { id: "script", title: "From my script", sub: "Your words, used as written", own: true },
 ];
 const LENGTHS = [1, 3, 8, 15];
+const STORY_MODES = [["scripture", "📜 Scripture - fact-checked against the texts"], ["inspired", "🔎 Inspired by true events - ≈60% real, names changed"],
+  ["fiction", "✨ Fiction - 100% original"], ["factual", "📚 Factual explainer - researched"]];
+const defaultStoryMode = (g) => { const m = genreIds(g)[0]; return m === "devotional" ? "scripture" : ["educational", "history", "motivational"].includes(m) ? "factual" : "fiction"; };
+
 
 function renderNewVideo(tplId, fromSlug) {
   current = null;
@@ -68,6 +72,9 @@ function renderNewVideo(tplId, fromSlug) {
             <button class="small" id="previewVoice">▶ Hear</button></div></div>
           <div class="frow"><label>Length</label><div class="row"><div class="chipset" id="lenChips">${LENGTHS.map((m) => `<button data-len="${m}">${m} min</button>`).join("")}
             <input id="nDur" type="number" min="0.5" max="120" step="0.5" placeholder="custom" title="minutes"></div><span class="meta" id="nWords"></span><div id="attHint" class="att-hint"></div></div></div>
+          <div class="frow"><label for="nMode">Story type</label><div>
+            <select id="nMode">${STORY_MODES.map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select>
+            <label class="check" style="margin:6px 0 0"><input type="checkbox" id="nDisc" ${SYS.prefs?.DISCLAIMER_DEFAULT === false ? "" : "checked"}> Disclaimer clip after the intro (fits the story type)</label></div></div>
           <div class="frow"><label>Research</label><label class="check" style="margin:0"><input type="checkbox" id="nResearch"> Check facts on the web first
             <span class="meta">- on for factual genres, off for stories and your own script</span></label></div>
           <div class="frow"><label>Visuals</label><div>${SYS.stills_mode ? "Stills with smooth zoom/pan - <b>free</b>" : "AI video clips - <b>paid</b> (stills are offered at review)"}
@@ -122,6 +129,7 @@ function renderNewVideo(tplId, fromSlug) {
     const research = $("#nResearch").checked;
     if ($("#nStill")) $("#nStill").onchange = update;
   $$("[name=partsMode]").forEach((r) => (r.onchange = update));
+  $("#nMode").onchange = () => { st.modeTouched = true; $("#nResearch").checked = ["scripture", "inspired", "factual"].includes($("#nMode").value) && !st.own; update(); };
   $$("#lenChips [data-len]").forEach((b) => b.classList.toggle("on", !st.own && +b.dataset.len === st.minutes && !$("#nDur").value));
     $("#nWords").textContent = st.own ? `measured from your script: ≈ ${m.toFixed(1)} min` : `≈ ${Math.round(m * g.wpm)} Hindi words`;
     const per = SYS.stills_mode ? +($("#nStill")?.value || SYS.still_seconds || 14) : 8;
@@ -219,6 +227,7 @@ function renderNewVideo(tplId, fromSlug) {
     const g = genre();
     $("#nVoice").innerHTML = voiceOptions(g.voice, g.main);
     $("#nResearch").checked = !g.fiction && !st.own;
+    if (!st.modeTouched) { $("#nMode").value = defaultStoryMode(g.id); $("#nResearch").checked = ["scripture", "inspired", "factual"].includes($("#nMode").value) && !st.own; }
     update();
   };
   // channel → fills the form (everything can still be changed)
@@ -278,9 +287,13 @@ function renderNewVideo(tplId, fromSlug) {
       if (p.voice) $("#nVoice").innerHTML = voiceOptions(p.voice, genreIds(p.genre_id)[0]);
       if (!st.own) { st.minutes = p.minutes; $("#nDur").value = LENGTHS.includes(p.minutes) ? "" : p.minutes; }
       $("#nResearch").checked = !!p.research && !st.own;
+      if (p.story_mode) { $("#nMode").value = p.story_mode; st.modeTouched = true; }
       const hook = (p.hooks || [])[p.best_hook || 0] || {};
+      const sf = p.safety || {};
       $("#planBox").innerHTML = `<div class="plan-box"><div class="row"><b>🧠 BHIM's plan</b><span class="meta grow">applied below - change anything</span>
           <button class="small ghost" id="planClear">✕</button></div>
+        ${sf.verdict === "refuse" ? `<div class="err"><b>⛔ Can't be made:</b> ${esc((sf.issues || []).join("; "))} - the studio never makes content against the law or YouTube's guidelines. ${esc(sf.how_to_make_safe || "")}</div>`
+          : sf.verdict === "adjust" ? `<div class="meta">⚠️ <b>Made safely:</b> ${esc(sf.how_to_make_safe || "")}</div>` : ""}
         <div><b>Promise:</b> ${esc(p.promise)}</div>
         <div class="meta">${esc(genreInfo(p.genre_id).label)} - ${esc(p.genre_why)} · ${p.minutes} min - ${esc(p.minutes_why)}</div>
         <div style="margin-top:6px"><b>Hook:</b> <span>${esc(hook.first_line_hinglish || hook.first_line_hi || hook.idea || "")}</span></div>
@@ -326,6 +339,7 @@ function renderNewVideo(tplId, fromSlug) {
         audience: $("#nAud").value, notes: $("#nNotes").value, voice: $("#nVoice").value,
         continue_from: st.tpl === "episode" && st.prev ? st.prev.slug : null,
         still_seconds: $("#nStill") ? +$("#nStill").value : null,
+        story_mode: $("#nMode").value, disclaimer: $("#nDisc").checked,
         parts_mode: $("[name=partsMode]:checked")?.value || "episodes",
         brief: st.brief || null,
       });

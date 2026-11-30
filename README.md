@@ -151,6 +151,27 @@ re-analyses weekly by itself. Click-through (impressions/CTR) arrives about 2 da
 competitor channels (@handles) under Market watch. Link a studio video to its upload in the videos table if the
 title changed (results then map to its scenes).
 
+### 🛡 Content rules, story types and disclaimers
+
+**Hard rule: nothing illegal under Indian law and nothing against YouTube's guidelines - ever.** Every agent that
+plans or writes content follows one list (politics, religious/caste/communal conflict, recent or under-investigation
+crimes and accusing real people, terrorism, anything sexual, children in harmful contexts, dangerous or illegal
+instructions, misleading medical/financial claims, hate, defamation, graphic violence, copyrighted material,
+superstition presented as fact…). The Strategist's plan, the story scout and every story brief return a safety
+verdict with their normal output: a refused topic is never made (the video stops with the reason), "allowed with
+care" adds the safe way to the instructions. Plans made before verdicts existed get one fast check.
+
+Each video has a **story type** (New video → Story type; the Details card):
+- **Scripture** (devotional / mythology): researched and fact-checked against the texts; sources named; differing
+  versions mentioned; sacred figures never altered or mocked.
+- **Inspired by true events**: ≈ 60% from the real events, ≈ 40% dramatised; names and identifying details of private
+  people changed; nobody real accused; respectful.
+- **Fiction**: 100% original.  **Factual**: researched explainers.
+A **disclaimer clip** follows the intro (Hindi on screen + an English line, read by the narrator; the voice is made
+once per wording and reused): the story type's disclaimer, plus "for entertainment, we don't promote superstition"
+for horror/fantasy and a viewer warning when the script contains violence or death (flags come with the script
+review). The same disclaimer is added to the YouTube description. Defaults on Settings → Video defaults.
+
 ### ⚙ Settings - everything in one place
 
 The Settings page holds every configuration, in accordions: Appearance · Video defaults · Cost & budget · AI models

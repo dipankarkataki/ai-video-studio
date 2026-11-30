@@ -397,10 +397,11 @@ def check_video(path: Path) -> float:
     return dur
 
 
-def join_with_bumpers(intro: Optional[Path], main: Path, outro: Optional[Path], dst: Path) -> None:
-    """intro + main + outro → one 1920x1080/30fps file. Any size/fps/aspect is letterboxed to 16:9;
+def join_with_bumpers(intro: Optional[Path], main: Path, outro: Optional[Path], dst: Path,
+                      after_intro: Optional[Path] = None) -> None:
+    """intro + (disclaimer) + main + outro → one 1920x1080/30fps file. Any size/fps/aspect is letterboxed to 16:9;
     a part without sound gets silence so the audio track stays continuous."""
-    parts = [p for p in (intro, main, outro) if p]
+    parts = [p for p in (intro, after_intro, main, outro) if p]
     args, chains = [], []
     for p in parts:
         args += ["-i", str(p)]

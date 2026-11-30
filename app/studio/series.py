@@ -156,6 +156,7 @@ def start_part(series_slug: str, k: int) -> Optional[str]:
         settings["title_card"] = bool(m["settings"].get("title_card", True))
         settings["title_card_text"] = ""     # the episode's own title (… भाग k)
     else:
+        settings["disclaimer"] = False       # shown once, on the complete video
         for key in ("intro_mode", "outro_mode"):
             settings[key] = "none"           # added once to the complete video
         settings["title_card"] = bool(m["settings"].get("title_card", True)) and k == 1
@@ -420,9 +421,19 @@ def build_complete(series_slug: str) -> None:
     first = parts[0]["script"]
     name = (first.get("slug_en") or series_slug).rsplit("-part", 1)[0]
     final = mdir / "publish" / f"{name}.mp4"
-    if intro or outro:
-        pipeline._progress(series_slug, 1, 3, "Adding the intro and ending…")
-        media.join_with_bumpers(intro, joined, outro, final)
+    disc = None
+    if m["settings"].get("disclaimer"):
+        from app.media import disclaimer
+        from app.studio import prefs
+        try:
+            disc = disclaimer.make({**parts[0], "settings": {**parts[0]["settings"], **m["settings"]}}, work,
+                                   voice_on=bool(prefs.value("DISCLAIMER_VOICE")))
+        except Exception:  # noqa: BLE001
+            disc = None
+    if intro or outro or disc:
+        pipeline._progress(series_slug, 1, 3, "Adding the intro, disclaimer and ending…")
+        media.join_with_bumpers(intro, joined, outro, final, after_intro=disc)
+        intro_s += media.duration(disc) if disc else 0.0
     else:
         shutil.copyfile(joined, final)
 

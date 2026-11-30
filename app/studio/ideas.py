@@ -18,7 +18,7 @@ import uuid
 from typing import Optional
 
 from app.core import costs, logs
-from app.studio import genres, growth, playbook, storage, youtube
+from app.studio import genres, growth, playbook, policy, storage, youtube
 
 log = logs.get("ideas")
 _running: dict = {}
@@ -53,6 +53,9 @@ forests; rarely told episodes and side characters of the Puranas, epics and regi
 accounts, colonial-era records, memoirs; strange but documented phenomena. Every story must be specific: a named
 place, time and people. Skip the famous ones that have hundreds of videos (for example Bhangarh, Kuldhara, Dumas
 beach, Shaniwarwada, the most-told Ramayana/Mahabharata episodes) unless you have a genuinely new angle.
+""" + policy.SAFETY_RULE + """
+Skip anything sensitive: no politics, no communal/caste/religious conflict, no recent or under-investigation crimes,
+no tragedies of identifiable real people that are still raw, nothing that could hurt sentiments.
 Use the YouTube demand map when given: prefer genres and formats that are rising or open, avoid what is
 overdone, and give saturated genres a fresh angle.
 For each story, note what happened, where and when, and which sources you found. Write your notes in English."""
@@ -67,8 +70,10 @@ CAND_SCHEMA = {"type": "object", "properties": {"ideas": {"type": "array", "item
     "kind": {"type": "string", "enum": ["true_incident", "folklore", "scripture", "history", "mystery", "inspired_fiction"]},
     "region": {"type": "string"},
     "why_unique": {"type": "string"},
-    "sources": {"type": "array", "items": {"type": "string"}, "description": "URLs found"}},
-    "required": ["title_hi", "title_hinglish", "topic_en", "search_hi", "logline", "genre", "kind", "region", "why_unique", "sources"]}}},
+    "sources": {"type": "array", "items": {"type": "string"}, "description": "URLs found"},
+    "safe": {"type": "boolean", "description": "true only if it breaks none of the hard rules and hurts no sentiments"},
+    "sensitivity": {"type": "string", "description": "Anything to handle with care (English)"}},
+    "required": ["safe", "sensitivity", "title_hi", "title_hinglish", "topic_en", "search_hi", "logline", "genre", "kind", "region", "why_unique", "sources"]}}},
     "required": ["ideas"]}
 
 
@@ -122,7 +127,7 @@ def discover(say=None) -> dict:
                     (resp.text or "") + "\n\nSources found:\n" + "\n".join(urls[:40])
                     + "\n\nGenre ids: " + ", ".join(g["id"] for g in genres.public()),
                     CAND_SCHEMA, effort="low", max_tokens=12000)
-    cands = res.get("ideas", [])[:12]
+    cands = [c for c in res.get("ideas", []) if c.get("safe", True)][:12]   # unsafe stories are dropped
     out = []
     for i, c in enumerate(cands):
         c["genre"] = genres.normalize(c.get("genre") or "") or gids[0]
@@ -176,7 +181,9 @@ DIVE_SCHEMA = {"type": "object", "properties": {
         "when_to_publish": {"type": "string"}},
         "required": ["audience", "why_click", "why_stay", "potential", "potential_why", "risks", "when_to_publish"]},
     "our_angle": {"type": "string", "description": "How this video differs from the similar ones on YouTube"},
-}, "required": ["story", "video", "impact", "our_angle"]}
+    "story_mode": {"type": "string", "enum": list(policy.MODES)},
+    "safety": policy.SAFETY_SCHEMA,
+}, "required": ["story", "video", "impact", "our_angle", "story_mode", "safety"]}
 
 DIVE_SYSTEM = """You are the research desk of a Hindi YouTube channel. Research this one story deeply on the web
 before the team commits to it: what really happened (or what the legend says), when, where, who; the timeline;
@@ -184,6 +191,10 @@ which parts are verified, only reported, legend or disputed - with the sources. 
 attention (hook in the first line, re-hooks, payoff, one video of at most 15 minutes, or ≤15-min episodes only if
 the story truly needs them), predict its impact honestly, and explain how it will differ from the similar videos
 already on YouTube. Never present legend as fact. No real living private persons in a harmful way.
+STORY TYPE: devotional/scripture stories are fact-checked against the texts; real incidents are told ~60% true /
+~40% dramatised with private names changed; or the idea becomes 100% fiction. Judge safety honestly: refuse what the
+hard rule forbids (politics, communal topics, recent or under-investigation crimes, identifiable victims…).
+""" + policy.SAFETY_RULE + """
 LANGUAGE: the timeline, facts, setting, people, plan, impact, risks and angle are written in clear English; Hindi
 names and quoted lines in Hinglish (Roman letters). Only summary_hi, titles_hi and hook_hi are Devanagari."""
 
@@ -255,6 +266,8 @@ def approve(iid: str, minutes: Optional[float] = None) -> str:
     d = get(iid)
     if not d or d.get("state") != "done":
         raise ValueError("Research the idea first")
+    if policy.refused(d.get("safety")):
+        raise ValueError("This story can't be made under the studio's content rules: " + "; ".join(policy.refused(d["safety"])))
     idea, v, st, im = d["idea"], d["video"], d["story"], d["impact"]
     mins = float(minutes or v["minutes"] * max(1, v.get("episodes", 1)))
     facts = "\n".join(f"- [{f['status']}] {f['claim']} ({f['source']})" for f in st["facts"][:25])
@@ -270,9 +283,10 @@ def approve(iid: str, minutes: Optional[float] = None) -> str:
                                            for i, b in enumerate(v["structure"])],
              "open_loops": [], "titles": [{"title_hi": t, "why": ""} for t in v["titles_hi"]], "thumbnail": v["thumbnail"],
              "narration": v["narration"], "visual_rules": v["look"], "avoid": im["risks"], "next_video": "",
-             "from_idea": iid}
+             "from_idea": iid, "story_mode": d.get("story_mode") or policy.default_mode(idea["genre"], idea.get("kind")),
+             "safety": d.get("safety")}
     r = projects.create(NewProject(topic=idea["title_hi"], genre=idea["genre"], duration_min=round(mins, 1),
                                    research=idea["kind"] in ("true_incident", "history"), notes=notes[:3900],
-                                   channel_id=growth.studio_channel(), brief=brief))
+                                   channel_id=growth.studio_channel(), brief=brief, story_mode=brief["story_mode"]))
     _save_detail(iid, {**d, "made": r["slug"]})
     return r["slug"]

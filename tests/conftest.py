@@ -189,5 +189,7 @@ def _isolated_settings_and_db(tmp_path, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "")
     db.reset()
     monkeypatch.setattr(prefs, "FILE", tmp_path / "_settings.json")
+    from app.media import disclaimer
+    monkeypatch.setattr(disclaimer, "CACHE", tmp_path / "_disclaimers")
     yield
     db.reset()

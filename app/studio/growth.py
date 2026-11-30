@@ -252,7 +252,9 @@ ANALYST_SYSTEM = """You are the head of growth for a Hindi YouTube channel made 
 stories and explainers made of still pictures with camera moves, voice-over, music and effects).
 Study the data like the best YouTube strategists: click-through (title + thumbnail), first-30-second retention (hook),
 average % watched (pacing, structure), where viewers leave (mapped to scenes when available), subscribers gained
-per view, what search terms bring viewers, which topics/genres/lengths outperform the channel's own average.
+per view, what search terms bring viewers, which topics/genres/lengths outperform the channel's own average, what
+viewers ask for in the comments, and competitor outliers (videos far above their channel's median = proven demand -
+adapt the idea with your own angle, never copy).
 Be specific and evidence-based: cite the videos and numbers. Prefer patterns seen in several videos; mark single
 observations as low confidence. Lessons must be concrete instructions the script writer, storyboard artist, title
 writer or editor can follow in the next video. Suggest next videos that combine what works with real demand
@@ -302,7 +304,9 @@ def _dataset(rows: List[dict]) -> dict:
     return {"channel": {k: ch.get(k) for k in ("title", "subscribers", "views", "videos", "since")},
             "videos": vids, "last_90_days": d.get("daily", [])[-90:], "traffic_sources": d.get("traffic"),
             "search_terms": d.get("search_terms"), "audience": d.get("audience"), "countries": d.get("countries"),
-            "devices": d.get("devices")}
+            "devices": d.get("devices"),
+            "viewer_comments": sorted(d.get("comments", []), key=lambda c: -c.get("likes", 0))[:60],
+            "competitor_outliers": [m for m in d.get("market", []) if m["outlier"] >= 1.5][:25]}
 
 
 def analyze(trend_genres: Optional[List[str]] = None) -> dict:

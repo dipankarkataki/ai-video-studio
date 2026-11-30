@@ -38,7 +38,7 @@ function growRender() {
     ${yt.connected ? growKpis(g) : growConnect(g)}
     <div class="grow-3">${growHealth(ins)}${growNext(ins)}${growFix(ins)}</div>
     ${yt.connected ? growVideos(g) : ""}
-    <div class="two-col"><div>${growPlaybook(g)}</div><div class="side-col">${growReport(g)}${growTrends(ins)}</div></div>`;
+    <div class="two-col"><div>${growPlaybook(g)}${yt.connected ? growMarket(g) : ""}</div><div class="side-col">${growReport(g)}${growTrends(ins)}</div></div>`;
   growBind();
 }
 
@@ -142,6 +142,18 @@ function growPlaybook(g) {
       <input id="lText" class="grow" placeholder="Add a rule, e.g. 'Always end with a question for the comments'"><button class="small" id="lAdd">Add</button></div></div>`;
 }
 
+function growMarket(g) {
+  const m = g.market || [];
+  return `<div class="card"><h3>🔭 Market watch</h3>
+    <div class="meta">Channels you compete with. Videos far above their channel's usual views show what audiences want right now.</div>
+    <div class="row" style="margin:8px 0"><input id="compIn" class="grow" placeholder="@handle, @handle2 … (up to 10)" value="${esc((g.competitors || []).join(", "))}">
+      <button class="small" id="compSave">Save</button></div>
+    ${m.length ? m.map((x) => `<div class="idea-row"><img src="${esc(x.thumb || "")}" class="yt-thumb" alt="">
+      <div class="grow"><a href="https://youtu.be/${esc(x.id)}" target="_blank" rel="noopener">${esc(x.title)}</a>
+        <div class="meta">${esc(x.channel)} · ${fmtN(x.views)} views · <b>${x.outlier}×</b> their usual · ${esc(x.published)}</div></div></div>`).join("")
+      : `<div class="meta">${(g.competitors || []).length ? "Shown after the next sync." : "Add a few channels to watch."}</div>`}</div>`;
+}
+
 function growReport(g) {
   const r = g.report || {};
   const kinds = Object.entries(r.auto_fix_kinds || {}).map(([k, n]) => `${k} ×${n}`).join(", ");
@@ -195,6 +207,12 @@ function growBind() {
   $$("[data-ldel]").forEach((b) => (b.onclick = async () => {
     if (confirm("Delete this lesson?")) { await api("DELETE", `/api/playbook/${b.dataset.ldel}?scope=${b.dataset.scope}`); growLoad(); }
   }));
+  on("#compSave", async () => {
+    try {
+      const r = await api("POST", "/api/grow/competitors", { handles: $("#compIn").value.split(/[,\s]+/).filter(Boolean) });
+      toast(`Watching ${r.handles.length} channel(s) - pulled at the next sync`); growLoad();
+    } catch (e) { toast("⚠️ " + e.message); }
+  });
   on("#lAdd", async () => {
     const t = $("#lText").value.trim();
     if (!t) return;

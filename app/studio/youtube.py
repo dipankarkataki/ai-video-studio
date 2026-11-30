@@ -269,6 +269,58 @@ def _reach(old: dict) -> Dict[str, dict]:
     return agg or old
 
 
+def _comments(vids: List[dict], n_videos: int = 8, per_video: int = 20) -> List[dict]:
+    """The most relevant recent comments on the newest videos: what viewers ask for, love and complain about."""
+    out = []
+    for v in [x for x in vids if not x.get("short")][:n_videos]:
+        r = _get(f"{DATA_API}/commentThreads", part="snippet", videoId=v["id"], maxResults=per_video,
+                 order="relevance", textFormat="plainText")
+        for it in r.get("items", []):
+            c = it["snippet"]["topLevelComment"]["snippet"]
+            out.append({"video": v["title"][:80], "text": c.get("textDisplay", "")[:300], "likes": c.get("likeCount", 0)})
+    return out
+
+
+def competitors() -> List[str]:
+    return list((_read("competitors.json", {}) or {}).get("handles", []))
+
+
+def set_competitors(handles: List[str]) -> List[str]:
+    import re
+    clean = []
+    for h in handles:
+        h = h.strip()
+        m = re.search(r"youtube\.com/(@[\w.\-]+)", h)
+        h = m.group(1) if m else h
+        if h and not h.startswith("@") and not h.startswith("UC"):
+            h = "@" + h
+        if re.fullmatch(r"@[\w.\-]{2,60}|UC[\w\-]{20,24}", h) and h not in clean:
+            clean.append(h)
+    _write("competitors.json", {"handles": clean[:10]})
+    return clean[:10]
+
+
+def _market() -> List[dict]:
+    """Competitors' latest videos with an outlier score (views ÷ that channel's median): proven demand right now."""
+    import statistics
+    out = []
+    for h in competitors():
+        params = {"forHandle": h} if h.startswith("@") else {"id": h}
+        items = _get(f"{DATA_API}/channels", part="snippet,statistics,contentDetails", **params).get("items") or []
+        if not items:
+            continue
+        c = items[0]
+        vids = _videos(c["contentDetails"]["relatedPlaylists"]["uploads"], limit=25)
+        views = [v["views"] for v in vids if not v["short"]] or [1]
+        med = max(1, statistics.median(views))
+        for v in vids:
+            out.append({"channel": c["snippet"]["title"], "subs": int(c["statistics"].get("subscriberCount", 0)),
+                        "title": v["title"], "published": v["published"], "views": v["views"],
+                        "minutes": round(v["duration"] / 60, 1), "short": v["short"],
+                        "outlier": round(v["views"] / med, 2), "id": v["id"], "thumb": v["thumb"]})
+    return sorted(out, key=lambda x: -x["outlier"])
+
+
 def sync(progress=None) -> dict:
     """Pull everything the growth agents use. Cheap on quota: one call per 50 videos + a few reports."""
     say = progress or (lambda m: None)
@@ -317,6 +369,11 @@ def sync(progress=None) -> dict:
                                                         max_results=10), []),
         "devices": _safe("devices", lambda: _report("views", "deviceType", start=start90, sort="-views"), []),
     }
+    say("Reading what viewers say in the comments…")
+    data["comments"] = _safe("comments", lambda: _comments(vids), [])
+    if competitors():
+        say("Checking what's working for the channels you watch…")
+        data["market"] = _safe("market", _market, old.get("market", []))
     say("Pulling thumbnail impressions and click-through…")
     reach = _safe("reach", lambda: _reach(old.get("reach", {})), old.get("reach", {}))
     data["reach"] = reach

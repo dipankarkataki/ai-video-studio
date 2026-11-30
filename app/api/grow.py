@@ -51,7 +51,8 @@ def overview():
             "daily": youtube.data().get("daily", [])[-28:] if st["connected"] else [],
             "report": growth.report_card(), "studio_channel": cid,
             "channels": [{"id": c["id"], "name": c["name"]} for c in channels.list_all()],
-            "playbook": playbook.load(cid)["lessons"], "studio_rules": playbook.load(None)["lessons"]}
+            "playbook": playbook.load(cid)["lessons"], "studio_rules": playbook.load(None)["lessons"],
+            "competitors": youtube.competitors(), "market": youtube.data().get("market", [])[:12] if st["connected"] else []}
 
 
 # ------------------------------------------------------------------ connecting YouTube
@@ -130,6 +131,15 @@ def link(body: LinkBody):
         raise HTTPException(404, "Project not found")
     growth.link(body.slug, body.video_id)
     return {"ok": True}
+
+
+class Competitors(BaseModel):
+    handles: list = Field(default_factory=list)
+
+
+@router.post("/api/grow/competitors")
+def set_competitors(body: Competitors):
+    return {"handles": youtube.set_competitors([str(h) for h in body.handles][:10])}
 
 
 class ChannelPick(BaseModel):

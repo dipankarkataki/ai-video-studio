@@ -246,7 +246,16 @@ function tabPublish() {
     [true, `Mark "Altered or synthetic content" = Yes when uploading`],
     ...(genreIds(d.settings.genre).includes("kids") ? [[true, `Mark "Made for kids" when uploading`]] : []),
   ];
-  return `<div class="pub-grid"><div>
+  const L = f.launch || {};
+  const launch = L.score == null ? "" : `<div class="card launch"><div class="row"><b>🚀 Launch check</b>
+      <span class="pill ${L.score >= 7 ? "ok" : L.score >= 5 ? "wait" : "bad"}">thumbnail ${L.score}/10</span>
+      ${L.redrawn_from != null ? `<span class="meta">redrawn automatically (was ${L.redrawn_from}/10)</span>` : ""}
+      <span class="meta">${L.readable_small ? "✓ clear on a phone" : "⚠ hard to read on a phone"}</span></div>
+    ${(L.issues || []).length ? `<div class="meta">${esc(L.issues.slice(0, 3).join(" · "))}</div>` : ""}
+    ${L.best_title ? `<div style="margin-top:6px"><b>Best title with this thumbnail:</b> <span class="hi">${esc(L.best_title)}</span>
+      ${L.best_title !== yt.title ? `<button class="small" id="useBestTitle">Use it</button>` : `<span class="pill ok">in use</span>`}</div>` : ""}
+    ${(L.titles || []).length > 1 ? `<div class="meta" style="margin-top:4px">${L.titles.slice(0, 4).map((t) => `${t.score}/10 ${esc(t.title.slice(0, 50))}`).join(" · ")}</div>` : ""}</div>`;
+  return `${launch}<div class="pub-grid"><div>
     <div class="card"><div class="row"><h3 style="margin:0">Metadata</h3><span class="grow"></span>
       <button class="small" id="copyAll">Copy all</button><button class="small primary" id="saveYt" ${busy() ? "disabled" : ""}>Save</button></div>
       <div class="field-h"><span>Title</span><span id="cTitle">${[...(yt.title || "")].length} / 100</span></div>
@@ -280,6 +289,8 @@ function tabPublish() {
 }
 
 function bindPublish() {
+  const ub = $("#useBestTitle");
+  if (ub) ub.onclick = () => { $("#ytTitle").value = data.final.launch.best_title; $("#ytTitle").dispatchEvent(new Event("input")); toast("Title set - click Save"); };
   const tags = () => $$("#tagBox .tag").map((t) => t.firstChild.textContent.trim());
   const count = () => {
     $("#cTitle").textContent = `${[...$("#ytTitle").value].length} / 100`;

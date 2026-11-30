@@ -96,6 +96,9 @@ def studio(tmp_path, monkeypatch):
     from app.studio import playbook
     monkeypatch.setattr(playbook, "DIR", tmp_path / "_playbook")
     monkeypatch.setattr(strategist, "plan", fake_plan)
+    monkeypatch.setattr(inspect, "thumbnail_check", lambda img, titles, promise="": {
+        "score": 8, "readable_small": True, "issues": [], "fix_prompt": "", "best_title": titles[0] if titles else "",
+        "titles": [{"i": 0, "score": 8, "why": "", "title": titles[0]}] if titles else []})
     monkeypatch.setattr(inspect, "check", lambda *a, **k: {"ok": True, "problems": [], "fix": "",
                                                             "focus": [{"label": "face", "x": 0.4, "y": 0.2, "w": 0.2, "h": 0.3}]})
     monkeypatch.setattr(llm, "research", fake_research)

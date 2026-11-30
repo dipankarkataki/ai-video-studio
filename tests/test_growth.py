@@ -85,3 +85,18 @@ def test_playbook_api_and_inspector_rules(studio, yt):
     rule = next(x for x in playbook.load(None)["lessons"] if x["source"] == "inspector")
     assert "lanterns in cars" in rule["lesson"] and rule["confidence"] > 0.4    # repeated → stronger
     assert grow.overview()["youtube"]["connected"] is False
+
+
+def test_launch_check_redraws_a_weak_thumbnail_once(studio, monkeypatch):
+    from app.ai import gemini, inspect
+    scores = iter([3, 8])
+    monkeypatch.setattr(inspect, "thumbnail_check", lambda img, titles, promise="": {
+        "score": next(scores), "readable_small": True, "issues": ["face too small"], "fix_prompt": "bigger face",
+        "best_title": titles[-1], "titles": []})
+    drawn = []
+    real = gemini.image
+    monkeypatch.setattr(gemini, "image", lambda prompt, out, **k: (drawn.append(prompt), real(prompt, out, **k)))
+    d = _finished(studio, "थंबनेल")
+    launch = d["final"]["launch"]
+    assert launch["score"] == 8 and launch["redrawn_from"] == 3 and launch["best_title"]
+    assert any("bigger face" in p for p in drawn)

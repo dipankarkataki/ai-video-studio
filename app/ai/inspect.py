@@ -77,3 +77,44 @@ def check(image: Path, prompt: str, setting: str, people: List[str], extra: int)
     fix = "; ".join(f"{p['kind'].replace('_', ' ')}: {p['detail']}" for p in probs)
     return {"ok": not probs, "problems": probs, "fix": fix[:600], "focus": focus,
             "people_seen": r.get("people_seen")}
+
+
+THUMB_SCHEMA = {"type": "object", "properties": {
+    "score": {"type": "integer", "description": "0-10: how likely a viewer scrolling on a phone clicks it"},
+    "readable_small": {"type": "boolean", "description": "Subject and emotion clear at 160x90 px"},
+    "issues": {"type": "array", "items": {"type": "string"}},
+    "fix_prompt": {"type": "string", "description": "How to redraw it better (English, for an image model)"},
+    "titles": {"type": "array", "items": {"type": "object", "properties": {
+        "i": {"type": "integer"}, "score": {"type": "integer", "description": "0-10 click appeal WITH this thumbnail"},
+        "why": {"type": "string"}}, "required": ["i", "score", "why"]}}},
+    "required": ["score", "readable_small", "issues", "fix_prompt", "titles"]}
+
+
+def thumbnail_check(image: Path, titles: List[str], promise: str = "") -> dict:
+    """The launch check: would people click? Thumbnail at phone size + every title option paired with it."""
+    from google.genai import types
+    from PIL import Image
+
+    from app.ai import gemini
+    from app.core.config import GEMINI_FAST_MODEL
+    big = Image.open(image).convert("RGB")
+    small = big.resize((320, 180))
+    opts = "\n".join(f"{i}: {t}" for i, t in enumerate(titles))
+    try:
+        resp = gemini._retry(lambda: gemini.client().models.generate_content(
+            model=GEMINI_FAST_MODEL,
+            contents=["Thumbnail at full size:", big.resize((1280, 720)), "Same thumbnail as seen on a phone feed:", small,
+                      "You are a YouTube packaging expert for Hindi channels. Judge the thumbnail like a viewer "
+                      "scrolling on a phone: one clear subject, a strong readable emotion, high contrast, curiosity, "
+                      "no clutter, nothing misleading. Then score each title option paired with this thumbnail "
+                      "(curiosity, clarity, emotion, under ~60 characters, honest to the video's promise)."
+                      f"\nThe video's promise: {promise or 'unknown'}\nTitle options:\n{opts}"],
+            config=types.GenerateContentConfig(response_mime_type="application/json", response_json_schema=THUMB_SCHEMA)))
+        import json as _json
+        r = _json.loads(resp.text)
+    except Exception as e:  # noqa: BLE001
+        return {"skipped": str(e)[:120]}
+    ranked = sorted((t for t in r.get("titles", []) if 0 <= int(t.get("i", -1)) < len(titles)), key=lambda t: -int(t["score"]))
+    r["best_title"] = titles[ranked[0]["i"]] if ranked else (titles[0] if titles else "")
+    r["titles"] = [{**t, "title": titles[t["i"]]} for t in ranked]
+    return r

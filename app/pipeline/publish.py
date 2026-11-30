@@ -57,6 +57,8 @@ def finalize(slug: str) -> None:
 
     _progress(slug, 1, 3, "Drawing the thumbnails…")
     thumbs = make_thumbnails(slug, d, meta)
+    _progress(slug, 1, 3, "Launch check: would people click? (thumbnail on a phone + every title)…")
+    thumbs["launch"] = launch_check(slug, d, meta)
     _log(slug, "Publishing materials saved: publish/youtube-metadata.md, publish/thumbnail.jpg, "
                f"publish/thumbnail-title.jpg (title text check: {'passed' if thumbs['title_ok'] else 'NEEDS A LOOK'}). "
                "Instagram/Status versions: on request (Publish tab)")
@@ -288,6 +290,30 @@ def make_social(slug: str, title: str, redo_plain: bool = True) -> dict:
         except Exception as e:  # noqa: BLE001
             _log(slug, f"{spec['label']} thumbnail failed: {str(e)[:150]}")
     return out
+
+
+def launch_check(slug: str, d: dict, meta: dict) -> dict:
+    """Score the thumbnail as a phone viewer sees it and pair it with every title option; a weak thumbnail
+    (below 5/10) is redrawn once with the fixes, then the best title is suggested."""
+    from app.ai import inspect
+    pub = _p(slug) / "publish"
+    titles = [t for t in dict.fromkeys([meta.get("title"), *(meta.get("title_options") or [])]) if t]
+    promise = (d.get("brief") or {}).get("promise", "")
+    r = inspect.thumbnail_check(pub / "thumbnail.jpg", titles, promise)
+    if r.get("score") is not None and r["score"] < 5 and r.get("fix_prompt"):
+        _log(slug, f"Launch check: thumbnail {r['score']}/10 ({'; '.join(r.get('issues', []))[:160]}) - redrawing once")
+        raw = pub / ".thumbnail.png"
+        gemini.image(f"{d['script']['style_bible']}\n\nYouTube thumbnail, bold, high contrast, one clear subject, "
+                     f"strong emotion readable on a phone. {meta['thumbnail_prompt_en']}\nImprove: {r['fix_prompt']}", raw)
+        _save_jpg(raw, pub / "thumbnail.jpg")
+        raw.unlink(missing_ok=True)
+        title = d["settings"].get("thumbnail_title") or d["script"]["title_hi"]
+        add_title(slug, title)
+        r2 = inspect.thumbnail_check(pub / "thumbnail.jpg", titles, promise)
+        r = {**r2, "redrawn_from": r.get("score")} if r2.get("score") is not None else r
+    if r.get("best_title"):
+        _log(slug, f"Launch check: thumbnail {r.get('score')}/10 · best title: {r['best_title'][:90]}")
+    return r
 
 
 def make_thumbnails(slug: str, d: dict, meta: dict) -> dict:

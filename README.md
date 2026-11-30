@@ -151,6 +151,33 @@ re-analyses weekly by itself. Click-through (impressions/CTR) arrives about 2 da
 competitor channels (@handles) under Market watch. Link a studio video to its upload in the videos table if the
 title changed (results then map to its scenes).
 
+### 🔎 Unique story ideas (Grow → Make next)
+
+**Find unique stories** researches the web for little-known, specific stories that fit the channel - true incidents
+from old reports and court cases, regional and village folklore, rarely told scripture episodes, archive and travel
+accounts - avoiding the famous ones. Each idea is checked on YouTube: 🟢 open (almost nobody told it), 🟡 a few
+videos, 🔴 crowded (many big videos); the least-covered come first. **Click an idea** for its full brief, researched
+on the spot: the story in Hindi and English, timeline, people, facts with sources marked verified / reported /
+legend / disputed, what will be made (titles, first line, structure, key scenes, length), expected impact (who,
+why they click and stay, potential, risks, when to publish), similar videos on YouTube and how ours differs.
+**Approve & start** creates the video with that research and plan on the selected channel.
+
+### ⏱ Length rules and episodes
+
+A video aims at **15 minutes or less** and is never longer than **20**. Anything longer is split at natural breaks
+into parts of ≤ 15 minutes. By default the parts are **separate episodes**: each is its own video with the channel's
+intro and ending, its own title card, a short recap at the start ("पिछले भाग में…"), a cliffhanger and teaser at the
+end, and its own YouTube kit, thumbnail and launch check - publish each as soon as it's approved. Or choose **one
+long video** (parts joined at the end). Switch on the long video's page while no part is approved.
+
+### 🚀 Publish page
+
+Everything of the selected channel that is **ready to publish** (with privacy / schedule / kids and Upload right in
+the row, plus its Shorts), **almost ready** (waiting for your final approval) and **scheduled & published** (with
+YouTube links). The sidebar shows how many are ready.
+
+The whole studio also works on tablets and phones (☰ menu, stacked pages).
+
 ### 📺 The channel switcher
 
 At the top of the sidebar: **All channels**, or one channel profile. Choosing a profile makes the whole studio show

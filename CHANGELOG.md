@@ -2,6 +2,10 @@
 
 ## 2.4.0 — 30 Nov 2026 · A studio that plans, inspects, edits and learns
 
+- **Story scout**: unique, web-researched story ideas with a YouTube crowding check; click for the full brief (story, timeline, facts with sources, plan, impact, similar videos, our angle); approve to start the video.
+- **Length rules**: ≤ 15 min per video, never over 20; longer stories split into ≤ 15-min parts, published as self-contained episodes (own intro/ending, title, recap, teaser, kit) or joined.
+- **Publish page**: ready to publish / almost ready / scheduled & published, with inline upload.
+- **Responsive**: tablets and phones (slide-in menu, stacked layouts, full-screen BHIM panels).
 - **Channel switcher** (sidebar): the whole studio follows one channel profile - projects, counts, attention, New video, and Grow with that channel's own YouTube data, analysis, ideas and playbook (stored per channel).
 - **Upload to YouTube** from the Publish tab: private / unlisted / public / scheduled, made for kids, synthetic-content label, thumbnail, resumable chunks; Shorts too. Several YouTube channels can be connected; each channel profile picks the YouTube channel its videos go to.
 - **Strategist** plans every video before production (viewer intent, promise, angle, genre, length, voice, hooks,

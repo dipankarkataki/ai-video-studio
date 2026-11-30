@@ -40,12 +40,14 @@ SCHEMA = {"type": "object", "properties": {
         "title_hi": {"type": "string"}, "why": {"type": "string"}}, "required": ["title_hi", "why"]}},
     "thumbnail": {"type": "string", "description": "Thumbnail concept: one subject, one emotion, one contrast (English)."},
     "narration": {"type": "string", "description": "Narrator persona, pace and energy that suit this video."},
+    "narrator_gender": {"type": "string", "enum": ["male", "female", "any"],
+                        "description": "The narrator voice that will hold THIS audience best."},
     "visual_rules": {"type": "string", "description": "Look and setting rules that keep the pictures believable and consistent."},
     "avoid": {"type": "array", "items": {"type": "string"}, "description": "What would lose viewers or break trust."},
     "next_video": {"type": "string", "description": "A follow-up video idea to tease at the end."},
 }, "required": ["viewer_intent", "promise", "angle", "audience", "genre", "genre_mix", "genre_why", "minutes",
                 "minutes_why", "research", "hooks", "best_hook", "structure", "open_loops", "titles", "thumbnail",
-                "narration", "visual_rules", "avoid", "next_video"]}
+                "narration", "narrator_gender", "visual_rules", "avoid", "next_video"]}
 
 SYSTEM = """You are the head of content of a fast-growing Hindi YouTube channel. Before a video is made you study
 the request and decide how to make it a video people click, watch to the end and want more of.
@@ -83,6 +85,9 @@ def plan(topic: str, duration_min: Optional[float] = None, genre: str = "", note
     r["genre_id"] = genres.normalize("+".join([g, *mix])) or g
     r["best_hook"] = min(max(0, int(r.get("best_hook") or 0)), max(0, len(r.get("hooks") or []) - 1))
     r["minutes"] = round(min(120.0, max(0.5, float(r.get("minutes") or duration_min or 3))), 1)
+    from app.ai import voices          # the best Hindi voice for this genre and narrator
+    gender = r.get("narrator_gender") if r.get("narrator_gender") in ("male", "female") else None
+    r["voice"] = voices.best_for(r["genre_id"], gender) or genres.default_voice(r["genre_id"])
     return r
 
 

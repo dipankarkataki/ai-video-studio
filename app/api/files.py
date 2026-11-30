@@ -73,3 +73,17 @@ def download_zip(slug: str, background: BackgroundTasks, folder: Optional[str] =
     background.add_task(tmp.unlink, missing_ok=True)
     return FileResponse(tmp, media_type="application/zip",
                         filename=f"{slug}{'-' + folder if folder else ''}.zip")
+
+
+@router.post("/api/projects/{slug}/shorts")
+def make_shorts(slug: str):
+    """1-3 vertical Shorts cut from the finished video: no new pictures or voice."""
+    d = _load(slug)
+    _require_idle(d)
+    if not (d.get("final") or {}).get("video"):
+        raise HTTPException(409, "Make the video first - Shorts are cut from it")
+    if d.get("kind") == "series":
+        raise HTTPException(409, "Make Shorts from a part of the long video")
+    from app.pipeline import shorts
+    pipeline.submit(slug, "shorts", lambda: shorts.make_shorts(slug))
+    return {"ok": True}

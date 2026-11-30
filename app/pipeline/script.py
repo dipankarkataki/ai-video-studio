@@ -94,7 +94,7 @@ def review_script(slug: str) -> None:
     try:
         r = llm.review_script(d["script"], d["settings"].get("genre", ""), d["settings"],
                               None if (d.get("research") or {}).get("skipped") else d.get("research"),
-                              channel_brief=_channel_brief(d))
+                              channel_brief=_channel_brief(d) + _calibration())
     except QuotaExhausted:
         raise
     except Exception as e:  # noqa: BLE001 - a failed review must never cost the creator the draft
@@ -105,6 +105,20 @@ def review_script(slug: str) -> None:
                                                            "issues": r.get("issues", [])[:12],
                                                            "impact": r.get("impact") or {}}))
     _log(slug, f"Script reviewed: {len(r.get('issues', []))} suggestion(s)")
+
+
+def _calibration() -> str:
+    """How far off past impact predictions were, measured on YouTube - so predictions become honest."""
+    try:
+        from app.studio import growth
+        r = growth.report_card()
+    except Exception:  # noqa: BLE001
+        return ""
+    if not r.get("predictions_checked"):
+        return ""
+    b = r["prediction_bias"]
+    return (f"\n\nCALIBRATION: on this channel's last {r['predictions_checked']} published videos, the real average % "
+            f"watched was {abs(b)} points {'higher' if b > 0 else 'lower'} than predicted - adjust your prediction.")
 
 
 def _script_for_llm(script: dict) -> dict:

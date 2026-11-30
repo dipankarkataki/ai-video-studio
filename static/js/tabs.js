@@ -276,6 +276,7 @@ function tabPublish() {
         ${f.thumbnail_title ? `<div class="row" style="margin-top:12px"><input id="thumbText" class="hi grow" value="${esc(f.thumbnail_title_text || "")}" />
           <button id="redoThumb" ${busy() ? "disabled" : ""}>Redraw title</button></div>` : ""}` : `<div class="meta">No thumbnail.</div>`}
       <div style="margin-top:14px">${socialThumbs(f)}</div></div>
+      ${d.kind === "series" ? "" : shortsCard(f)}
     </div>
     <div class="side-col">
       ${f.thumbnail ? `<div class="card" style="padding:0;overflow:hidden"><img src="${file(f.thumbnail_title || f.thumbnail)}" style="width:100%;display:block">
@@ -288,7 +289,18 @@ function tabPublish() {
     </div></div>`;
 }
 
+function shortsCard(f) {
+  const s = f.shorts || [];
+  return `<div class="card"><div class="row"><h3 style="margin:0">📱 Shorts</h3><span class="meta grow">Vertical 9:16 moments cut from this video - no new pictures or voice, almost free. Shorts bring new viewers to the channel.</span>
+      <button class="small ${s.length ? "" : "primary"}" id="makeShorts" ${busy() ? "disabled" : ""}>${s.length ? "↻ Make again" : "✂️ Make Shorts"}</button></div>
+    ${s.length ? `<div class="shorts">${s.map((x) => `<div class="short"><video controls preload="metadata" src="${file(x.file)}"></video>
+      <b class="hi">${esc(x.title_hi)}</b><div class="meta">${x.seconds}s · scenes ${x.scenes.join(", ")}${x.captions ? " · captions" : ""}</div>
+      <div class="meta">${esc(x.why)}</div><a href="${file(x.file)}" download><button class="small">⬇️ Download</button></a></div>`).join("")}</div>` : ""}</div>`;
+}
+
 function bindPublish() {
+  const ms = $("#makeShorts");
+  if (ms) ms.onclick = () => act(() => api("POST", `/api/projects/${current}/shorts`), "Cutting Shorts from the video…");
   const ub = $("#useBestTitle");
   if (ub) ub.onclick = () => { $("#ytTitle").value = data.final.launch.best_title; $("#ytTitle").dispatchEvent(new Event("input")); toast("Title set - click Save"); };
   const tags = () => $$("#tagBox .tag").map((t) => t.firstChild.textContent.trim());

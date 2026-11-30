@@ -251,6 +251,7 @@ function renderNewVideo(tplId, fromSlug) {
         channel_id: chSel.value || null, duration_min: null, script_text: st.own || "" });
       st.brief = p;
       setGenre(p.genre_id);
+      if (p.voice) $("#nVoice").innerHTML = voiceOptions(p.voice, genreIds(p.genre_id)[0]);
       if (!st.own) { st.minutes = p.minutes; $("#nDur").value = LENGTHS.includes(p.minutes) ? "" : p.minutes; }
       $("#nResearch").checked = !!p.research && !st.own;
       const hook = (p.hooks || [])[p.best_hook || 0] || {};

@@ -26,11 +26,7 @@ BATCH_DISCOUNT = 0.5
 
 
 def _ref_part(path: Path) -> dict:
-    img = Image.open(path).convert("RGB")
-    img.thumbnail((1024, 1024))
-    buf = io.BytesIO()
-    img.save(buf, "JPEG", quality=88)
-    return {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(buf.getvalue()).decode()}}
+    return {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(gemini.ref_jpeg(path)).decode()}}
 
 
 def _request(prompt: str, refs: List[Tuple[str, Path]], aspect: str) -> dict:
@@ -38,15 +34,10 @@ def _request(prompt: str, refs: List[Tuple[str, Path]], aspect: str) -> dict:
     text = f"{prompt}\n\n{gemini.NO_TEXT}"
     real = [(lab, p) for lab, p in refs if p and Path(p).exists()]
     if real:
-        text = ("REFERENCE IMAGES are attached after this text. A CHARACTER SHEET shows ONE person from two angles side "
-                "by side: keep that person's face, build, hair, wardrobe and colours exactly, and draw them only ONCE. "
-                "The STYLE reference sets only the art style, rendering, colour grading and lighting quality: never copy "
-                "its composition, people, objects, props or light sources. Draw exactly the scene described below.\n\n" + text)
+        text = gemini.REF_INTRO + text
     parts.append({"text": text})
     for lab, p in real:
-        name = lab.split(":", 1)[1] if lab.startswith("character:") else ""
-        parts.append({"text": f"CHARACTER SHEET - {name} (one person, two angles)" if name else
-                      "STYLE reference (art style and colour grading only)" if lab == "style" else "Reference"})
+        parts.append({"text": gemini.ref_caption(lab)})
         parts.append(_ref_part(Path(p)))
     return {"contents": [{"role": "user", "parts": parts}],
             "generation_config": {"response_modalities": ["TEXT", "IMAGE"], "image_config": {"aspect_ratio": aspect}}}
@@ -63,7 +54,7 @@ def submit(items: List[dict], label: str) -> str:
         up = gemini._retry(lambda: gemini.client().files.upload(
             file=path, config=types.UploadFileConfig(display_name=f"{label}.jsonl", mime_type="jsonl")))
         job = gemini._retry(lambda: gemini.client().batches.create(
-            model=GEMINI_IMAGE_MODEL, src=up.name, config={"display_name": label[:120]}))
+            model=GEMINI_IMAGE_MODEL, src=up.name, config={"display_name": label[:120]}), idempotent=False)   # never two batches
     finally:
         Path(path).unlink(missing_ok=True)
     return job.name

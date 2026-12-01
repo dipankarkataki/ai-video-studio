@@ -41,6 +41,13 @@ SPEC: List[Dict[str, Any]] = [
      "default": "episodes", "help": "The default on New video when a story is longer than the target.", "apply": "new videos"},
     {"key": "STILL_SECONDS", "group": "video", "label": "Seconds each picture stays on screen", "type": "number", "min": 6, "max": 20, "step": 1,
      "help": "Used when the attention model has nothing better (it learns this per genre from your retention).", "apply": "new videos"},
+    {"key": "COLD_OPEN", "group": "video", "label": "Story starts at 0:00 (cold open)", "type": "bool", "default": True,
+     "help": "The first scene (the hook) plays before the channel intro and disclaimer, so viewers are inside the story "
+             "from the first second. Off = intro and disclaimer first.", "apply": "new videos", "snapshot": True},
+    {"key": "OPENING_PICTURE_SECONDS", "group": "video", "label": "Seconds per picture in the first 30 seconds", "type": "number",
+     "min": 3, "max": 14, "step": 0.5, "default": 4.5,
+     "help": "A new picture every few seconds while viewers decide whether to stay (about 4-5 extra pictures per video). "
+             "The rest of the video uses the normal picture time.", "apply": "new videos", "snapshot": True},
     {"key": "USE_ATTENTION_MODEL", "group": "video", "label": "Use the learned attention timing", "type": "bool", "default": True,
      "help": "Scene length, picture time and framing cuts from the attention model (Grow → Attention timing).", "apply": "new videos"},
     {"key": "DEFAULT_VOICE", "group": "video", "label": "Fallback narrator voice", "type": "text",
@@ -65,6 +72,8 @@ SPEC: List[Dict[str, Any]] = [
      "help": "One fast-model call per draft.", "apply": "new videos", "snapshot": True},
     {"key": "INSPECT_PICTURES", "group": "cost", "label": "Picture inspector (auto-redraw bad pictures once)", "type": "bool", "default": True,
      "help": "A fraction of a cent per picture; saves paid rejection rounds.", "apply": "new videos", "snapshot": True},
+    {"key": "EXPRESSION_SHEETS", "group": "cost", "label": "Expression sheet for each main character", "type": "bool", "default": True,
+     "help": "One extra picture per character (about 8 cents), drawn once and reused in every part. Faces keep the same look whatever the emotion.", "apply": "new videos", "snapshot": True},
     {"key": "IMAGE_CONCURRENCY", "group": "cost", "label": "Pictures drawn at the same time", "type": "number", "min": 1, "max": 8, "step": 1,
      "help": "Higher is faster but hits Google's rate limits sooner.", "apply": "live"},
     {"key": "GEMINI_MAX_PARALLEL", "group": "cost", "label": "AI calls at the same time (whole studio)", "type": "number", "min": 1, "max": 32, "step": 1,
@@ -87,6 +96,18 @@ SPEC: List[Dict[str, Any]] = [
     {"key": "VEO_RESOLUTION", "group": "engine", "label": "AI video resolution", "type": "select", "options": [["720p", "720p"], ["1080p", "1080p"]], "help": "", "apply": "live"},
     {"key": "VEO_CONCURRENCY", "group": "engine", "label": "AI clips made at the same time", "type": "number", "min": 1, "max": 6, "step": 1, "help": "", "apply": "live"},
     # ---------------- growth automation
+    {"key": "AGENT_TASK_BUDGET_USD", "group": "cost", "label": "Most one agent task may spend (US$)", "type": "number",
+     "min": 0.1, "max": 100, "step": 0.1, "default": 5.0,
+     "help": "A hard cap per task for BHIM's standing agents (writer, media, creator…): the agent stops when it is "
+             "reached and reports what it finished. Temporary agents have their own, smaller cap.", "apply": "live"},
+    {"key": "TEMP_AGENT_MAX_USD", "group": "cost", "label": "Most a temporary agent may spend (US$)", "type": "number",
+     "min": 0.05, "max": 20, "step": 0.05, "default": 0.5,
+     "help": "BHIM creates a temporary specialist only when no standing agent fits; it gets the smallest budget "
+             "that does the job, never more than this.", "apply": "live"},
+    {"key": "DOCTOR_AUTOFIX", "group": "growth", "label": "Studio Doctor fixes safe problems by itself", "type": "bool", "default": True,
+     "help": "Every 20 minutes the Doctor checks the studio (free - no AI calls). Safe, reversible fixes (a step left "
+             "'running' by a crash, economy pictures as the default, clearing expired trash) are applied by itself and "
+             "listed with Undo; anything else waits for you.", "apply": "live"},
     {"key": "AUTOPILOT", "group": "growth", "label": "Autopilot (sync, analysis, demand map in the background)", "type": "bool", "default": True,
      "help": "Needs a connected YouTube channel.", "apply": "live"},
     {"key": "SYNC_EVERY_HOURS", "group": "growth", "label": "Sync YouTube every (hours)", "type": "number", "min": 6, "max": 168, "step": 1, "default": 23, "help": "", "apply": "live"},

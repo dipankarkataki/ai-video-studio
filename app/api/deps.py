@@ -2,6 +2,7 @@
 
 from fastapi import HTTPException
 
+from app.pipeline import jobs
 from app.studio import storage
 
 
@@ -13,7 +14,9 @@ def _load(slug: str) -> dict:
 
 
 def _busy(d: dict) -> bool:
-    return (d.get("job") or {}).get("state") == "running" or bool(d.get("queue"))
+    """Running or queued, by the saved record or by the live queue (so a step about to start also counts)."""
+    return ((d.get("job") or {}).get("state") == "running" or bool(d.get("queue"))
+            or bool(d.get("slug") and jobs.busy(d["slug"])))
 
 
 def _require_idle(d: dict) -> None:

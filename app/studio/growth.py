@@ -15,13 +15,15 @@ import contextvars
 import difflib
 import json
 import re
+import threading
 import time
+import uuid
 from contextlib import contextmanager
 from typing import Dict, List, Optional
 
-from app.core import costs, logs
+from app.core import costs, logs, tasks
 from app.core.config import ROOT
-from app.studio import genres, playbook, storage, youtube
+from app.studio import genres, guidelines, playbook, storage, youtube
 
 DIR = ROOT / "workspace" / "growth"
 log = logs.get("growth")
@@ -34,9 +36,12 @@ def _read(name: str, default=None):
         return default
 
 
+_rw = threading.RLock()     # read-modify-write of shared files (fixes) by agents running side by side
+
+
 def _write(name: str, data) -> None:
     DIR.mkdir(parents=True, exist_ok=True)
-    tmp = DIR / (name + ".tmp")
+    tmp = DIR / f"{name}.{uuid.uuid4().hex[:8]}.tmp"     # unique: two agents may save at the same moment
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     tmp.replace(DIR / name)
 
@@ -155,12 +160,15 @@ def _watch_at(curve: List[list], ratio: float) -> Optional[float]:
 
 
 def scene_timeline(d: dict) -> List[dict]:
-    """Where each scene starts and ends in the published video (after the intro)."""
-    t = float((d.get("final") or {}).get("intro_seconds") or 0)
-    out = []
+    """Where each scene starts and ends in the published video: after the intro, except a cold open (the scenes
+    that play before it)."""
+    fin = d.get("final") or {}
+    intro, cold = float(fin.get("intro_seconds") or 0), float(fin.get("cold_open_seconds") or 0)
+    t, out = 0.0, []
     for sc in (d.get("script") or {}).get("scenes", []):
         dur = float(sc.get("scene_duration") or 0)
-        out.append({"id": sc["id"], "start": t, "end": t + dur, "text": (sc.get("narration_hi") or "")[:140],
+        s = t + (intro if t >= cold - 0.01 else 0.0)
+        out.append({"id": sc["id"], "start": s, "end": s + dur, "text": (sc.get("narration_hi") or "")[:140],
                     "part": sc.get("part")})
         t += dur
     return out
@@ -194,6 +202,34 @@ def scene_drops(video: dict, d: dict) -> List[dict]:
     return drops
 
 
+def video_features(d: Optional[dict]) -> dict:
+    """What a video was MADE like, counted from its own files (no AI call): how it opens, how fast it cuts, how
+    much sound and dialogue it has. The analyst sets these beside retention to learn which choices hold viewers."""
+    scenes = ((d or {}).get("script") or {}).get("scenes") or []
+    if not scenes:
+        return {}
+    total = sum(float(sc.get("scene_duration") or 0) for sc in scenes) or 0.0
+    mins = max(total / 60, 0.1)
+    beats = [b for sc in scenes for b in sc.get("beats") or []]
+    lines = [b for b in beats if b.get("kind") == "line"]
+    first = (scenes[0].get("beats") or [{}])[0]
+    shots = [x for sc in scenes for x in sc.get("shots") or []]
+    opening = [x for x in (scenes[0].get("shots") or [])]
+    out = {
+        "opens_with": "sound effect" if first.get("kind") == "sfx" else ("spoken line" if first else None),
+        "scenes": len(scenes),
+        "pictures_per_minute": round(len(shots) / mins, 1) if shots else None,
+        "opening_pictures": len(opening) or None,
+        "sound_effects_per_minute": round(sum(1 for b in beats if b.get("kind") == "sfx") / mins, 1),
+        "dialogue_share_pct": round(100 * sum(1 for b in lines if b.get("speaker") not in (None, "narrator")) / len(lines))
+        if lines else None,
+        "emotional_lines": sum(1 for b in lines if b.get("emotion")),
+        "characters": len((d["script"].get("characters") or [])),
+        "words_per_scene": round(sum(len((sc.get("narration_hi") or "").split()) for sc in scenes) / len(scenes)),
+    }
+    return {k: v for k, v in out.items() if v is not None}
+
+
 def video_rows() -> List[dict]:
     links = link_projects()
     rows = []
@@ -210,6 +246,7 @@ def video_rows() -> List[dict]:
             "ctr": reach.get("ctr"), "impressions": reach.get("impressions"),
             "retention": retention_story(v, d), "curve": [p[1] for p in (v.get("retention") or [])][::4],
             "slug": slug, "genre": ((d or {}).get("settings") or {}).get("genre"),
+            "made_like": video_features(d),
             "predicted": {"overall": imp.get("overall"), "avg_pct": imp.get("avg_view_percent"),
                           "at_30s": imp.get("retention_30s")} if imp else None,
             "postmortem": (d or {}).get("postmortem"),
@@ -288,7 +325,7 @@ def scout(genre_ids: List[str]) -> List[dict]:
     from app.ai import llm
     labels = ", ".join(genres.get(g)["label"] for g in genre_ids) or "stories, mythology, mystery, facts"
     today = time.strftime("%d %B %Y")
-    resp = llm._generate(f"Today is {today}. Genres: {labels}. Find 8-12 topics.", TREND_SYSTEM, "medium",
+    resp = llm._generate(f"Today is {today}. Genres: {labels}. Find 8-12 topics.", guidelines.get("growth.trend_scout"), "medium",
                          tools=[types.Tool(google_search=types.GoogleSearch())])
     res = llm._json("Turn these research notes into a list of trends. Keep only concrete topics with evidence.",
                     resp.text or "", TREND_SCHEMA, effort="low", max_tokens=8000)
@@ -299,6 +336,9 @@ def scout(genre_ids: List[str]) -> List[dict]:
 
 ANALYST_SYSTEM = """You are the head of growth for a Hindi YouTube channel made with an AI video studio (narrated
 stories and explainers made of still pictures with camera moves, voice-over, music and effects).
+Each video's `made_like` says how it was MADE (how it opens, pictures and sound effects per minute, dialogue
+share, scene length): compare it with that video's retention and look for production choices that repeat in
+the videos that hold viewers and are missing in those that lose them - only when several videos show it.
 Study the data like the best YouTube strategists: click-through (title + thumbnail), first-30-second retention (hook),
 average % watched (pacing, structure), where viewers leave (mapped to scenes when available), subscribers gained
 per view, what search terms bring viewers, which topics/genres/lengths outperform the channel's own average, what
@@ -313,7 +353,19 @@ few videos say so and mark low confidence. Use the YouTube demand map to see whi
 open, what is overdone, and which new genres/formats are worth exploring after a genre saturates. Lessons must be concrete instructions the script writer, storyboard artist, title
 writer or editor can follow in the next video. Suggest next videos that combine what works with real demand
 (search terms, trends) - specific topics, not themes. Honest, never flattering. If there is little data, say so and
-suggest experiments that will teach the most."""
+suggest experiments that will teach the most.
+MAKE EVERY FIX APPLICABLE (the studio applies it with one click): in `auto`, write the permanent rules every future
+video must follow (each a concrete instruction for the script writer, storyboard artist, title writer or editor),
+the studio settings to change (only the keys listed, only when the data supports it), the steps only a person can
+do (YouTube Studio, channel name, links), and - only if rules and settings can't enforce it - what must change in
+the studio's code. Each not_working item names the fix that addresses it in fix_title. RECENTLY_FIXED lists fixes
+already applied and how to verify them: judge from the data whether they worked; raise one again only with new
+evidence that it didn't.
+PLAYBOOK MEMORY: one lesson per idea. current_playbook gives each lesson as "<id> [area] text". A new lesson that
+restates, refines or contradicts existing ones lists their ids in `replaces` (they are retired); never add a
+paraphrase of a lesson that stays. In `duplicates`, group the current_playbook lessons that say the same thing in
+other words: keep the clearest, most specific one, retire the rest (only true repeats - lessons with different
+advice stay)."""
 
 EVIDENCE = {"type": "object", "description": "Why - the data and the reasoning. Never invent numbers.", "properties": {
     "reasoning": {"type": "string"},
@@ -324,6 +376,21 @@ EVIDENCE = {"type": "object", "description": "Why - the data and the reasoning. 
     "confidence": {"type": "string", "enum": ["high", "medium", "low"]}},
     "required": ["reasoning", "data", "confidence"]}
 
+# what a fix changes when the creator presses Fix (validated before use; Undo restores it exactly)
+FIX_SETTINGS = ("VIDEO_TARGET_MIN", "MAX_VIDEO_MIN", "LONG_VIDEO_MODE", "STILL_SECONDS", "OPENING_PICTURE_SECONDS",
+                "COLD_OPEN", "DISCLAIMER_VOICE", "IMAGE_MODE_DEFAULT", "INSPECT_PICTURES")
+AUTO_FIX = {"type": "object", "properties": {
+    "rules": {"type": "array", "items": {"type": "object", "properties": {
+        "area": {"type": "string", "enum": list(playbook.AREAS)},
+        "rule": {"type": "string", "description": "A permanent instruction every future video follows"}},
+        "required": ["area", "rule"]}},
+    "settings": {"type": "array", "items": {"type": "object", "properties": {
+        "key": {"type": "string", "enum": list(FIX_SETTINGS)}, "value": {"type": "string"}},
+        "required": ["key", "value"]}},
+    "manual": {"type": "array", "items": {"type": "string"}, "description": "Steps only a person can do, or []"},
+    "code": {"type": "string", "description": "What must change in the studio's code, only if rules/settings can't do it; else ''"}},
+    "required": ["rules", "settings", "manual", "code"]}
+
 ANALYST_SCHEMA = {"type": "object", "properties": {
     "health": {"type": "object", "properties": {
         "score": {"type": "integer", "description": "0-100"}, "trend": {"type": "string", "enum": ["up", "flat", "down", "new"]},
@@ -331,11 +398,20 @@ ANALYST_SCHEMA = {"type": "object", "properties": {
     "working": {"type": "array", "items": {"type": "object", "properties": {
         "insight": {"type": "string"}, "evidence": EVIDENCE}, "required": ["insight", "evidence"]}},
     "not_working": {"type": "array", "items": {"type": "object", "properties": {
-        "insight": {"type": "string"}, "evidence": EVIDENCE}, "required": ["insight", "evidence"]}},
+        "insight": {"type": "string"}, "evidence": EVIDENCE,
+        "fix_title": {"type": "string", "description": "The exact title of the fix (in fixes) that addresses it, or ''"}},
+        "required": ["insight", "evidence", "fix_title"]}},
     "lessons": {"type": "array", "items": {"type": "object", "properties": {
         "area": {"type": "string", "enum": list(playbook.AREAS)}, "lesson": {"type": "string"},
-        "evidence": {"type": "string"}, "confidence": {"type": "number"}},
-        "required": ["area", "lesson", "evidence", "confidence"]}},
+        "evidence": {"type": "string"}, "confidence": {"type": "number"},
+        "replaces": {"type": "array", "items": {"type": "string"},
+                     "description": "ids of current_playbook lessons this one restates, refines or contradicts"}},
+        "required": ["area", "lesson", "evidence", "confidence", "replaces"]}},
+    "duplicates": {"type": "array", "description": "current_playbook lessons that repeat each other", "items": {
+        "type": "object", "properties": {"keep": {"type": "string", "description": "id of the lesson to keep"},
+                                         "retire": {"type": "array", "items": {"type": "string"},
+                                                    "description": "ids of lessons that only repeat it"}},
+        "required": ["keep", "retire"]}},
     "next_videos": {"type": "array", "items": {"type": "object", "properties": {
         "topic_hi": {"type": "string"}, "title_hi": {"type": "string"},
         "title_hinglish": {"type": "string", "description": "The title in Roman letters"}, "genre": {"type": "string"},
@@ -349,12 +425,17 @@ ANALYST_SCHEMA = {"type": "object", "properties": {
         "priority": {"type": "string", "enum": ["now", "soon", "later"]},
         "steps": {"type": "array", "items": {"type": "string"}, "description": "Concrete steps, in order"},
         "expected_impact": {"type": "string"}, "how_to_verify": {"type": "string", "description": "Which number should move, by when"},
-        "evidence": EVIDENCE},
-        "required": ["title", "detail", "area", "priority", "steps", "expected_impact", "how_to_verify", "evidence"]}},
+        "evidence": EVIDENCE, "auto": AUTO_FIX},
+        "required": ["title", "detail", "area", "priority", "steps", "expected_impact", "how_to_verify", "evidence", "auto"]}},
     "experiments": {"type": "array", "items": {"type": "object", "properties": {
         "idea": {"type": "string"}, "measure": {"type": "string"}, "evidence": EVIDENCE},
         "required": ["idea", "measure", "evidence"]}},
-}, "required": ["health", "working", "not_working", "lessons", "next_videos", "fixes", "experiments"]}
+    "instruction_concerns": {"type": "array", "description": "Only when the data speaks against one of the studio's own "
+                             "instructions (instructions_the_studio_gives_its_AI): which one and why. Usually empty.",
+                             "items": {"type": "object", "properties": {
+                                 "id": {"type": "string"}, "concern": {"type": "string"}, "evidence": {"type": "string"}},
+                                 "required": ["id", "concern", "evidence"]}},
+}, "required": ["health", "working", "not_working", "lessons", "duplicates", "next_videos", "fixes", "experiments"]}
 
 
 def _dataset(rows: List[dict]) -> dict:
@@ -368,7 +449,7 @@ def _dataset(rows: List[dict]) -> dict:
             "title": r["title"], "published": r["published"], "minutes": round((r["duration"] or 0) / 60, 1),
             "short": r["short"], "views": r["views"], "avg_pct_watched": r["avg_pct"], "subs_gained": r["subs"],
             "ctr": r["ctr"], "impressions": r["impressions"], "likes": r["likes"], "comments": r["comments"],
-            "retention": r["retention"] or None, "genre": r.get("genre"),
+            "retention": r["retention"] or None, "genre": r.get("genre"), "made_like": r.get("made_like"),
             "hook_type": ((b.get("hooks") or [{}])[b.get("best_hook", 0)] or {}).get("type") if b else None,
             "predicted": r.get("predicted")}.items() if v not in (None, {}, [])})
     return {"channel": {k: ch.get(k) for k in ("title", "subscribers", "views", "videos", "since")},
@@ -401,20 +482,29 @@ def analyze(trend_genres: Optional[List[str]] = None) -> dict:
     except Exception as e:  # noqa: BLE001
         log.info("trend scout skipped: %s", e)
         trends = (_read("trends.json", {}) or {}).get("trends", [])
-    user = (channels.brief(channels.get(cid)) + "\n\n" if cid else "") + json.dumps({
+    payload = {
         "youtube": _dataset(rows) if rows else "not connected yet - use trends, the playbook and general best practice",
-        "current_playbook": [f"[{x['area']}] {x['lesson']}" for x in playbook.active(cid, 30)],
+        "current_playbook": [f"{x['id']} [{x['area']}] {x['lesson']}" for x in playbook.active(cid, 40)],
         "youtube_demand_map": _demand_text(),
         "open_fixes_already_listed": [f["title"] for f in fixes() if f["status"] == "open"],
+        "RECENTLY_FIXED": [{"title": f["title"], "fixed": time.strftime("%Y-%m-%d", time.localtime(f.get("closed_at") or 0)),
+                            "how_to_verify": f.get("how_to_verify", "")}
+                           for f in fixes() if f["status"] == "fixed" and time.time() - (f.get("closed_at") or 0) < 45 * 86400],
         "studio_report_card": report_card(), "trends_now": trends,
-        "genres_available": [g["id"] for g in genres.public()]}, ensure_ascii=False)[:120000]
-    res = llm._json(ANALYST_SYSTEM, user, ANALYST_SCHEMA, effort="high", max_tokens=24000)
+        "genres_available": [g["id"] for g in genres.public()],
+        "instructions_the_studio_gives_its_AI": guidelines.index_for_analysis()}
+    user = (channels.brief(channels.get(cid)) + "\n\n" if cid else "") + fit_json(payload, ANALYSIS_CHARS, ANALYSIS_TRIM)
+    res = llm._json(guidelines.get("growth.analyst"), user, ANALYST_SCHEMA, effort="high", max_tokens=24000)
+    for c in (res.get("instruction_concerns") or [])[:6]:    # an instruction the data speaks against (free to note)
+        if c.get("id") in guidelines.CATALOG and not guidelines.CATALOG[c["id"]].locked:
+            guidelines.add_concern(c["id"], c.get("concern", ""), c.get("evidence", ""), by="analysis")
     for les in res.get("lessons", [])[:12] if rows else []:   # lessons only from real results, never guesses
         try:
             playbook.add(cid, les["area"], les["lesson"], les.get("evidence", ""),
-                         float(les.get("confidence") or 0.5), source="youtube")
+                         float(les.get("confidence") or 0.5), source="youtube", replaces=les.get("replaces") or [])
         except ValueError:
             pass
+    res["lessons_merged"] = playbook.consolidate(cid, res.get("duplicates") or [])   # one lesson per idea
     for n in res.get("next_videos", []):
         n["genre"] = genres.normalize(n.get("genre") or "") or genres.DEFAULT_GENRE
     res.update(at=time.time(), videos_analyzed=len(rows), connected=bool(rows), trends=trends, studio_channel=cid)
@@ -431,6 +521,45 @@ PM_SCHEMA = {"type": "object", "properties": {
         "area": {"type": "string", "enum": list(playbook.AREAS)}, "lesson": {"type": "string"},
         "confidence": {"type": "number"}}, "required": ["area", "lesson", "confidence"]}}},
     "required": ["verdict", "hook", "biggest_drop", "lessons"]}
+
+
+# The analysis input is kept within a size budget by dropping the least useful items whole - never by cutting the
+# text (a cut leaves broken data the model may misread). Each rule halves one list, keeping its best part.
+ANALYSIS_CHARS = 120_000
+ANALYSIS_TRIM = (                          # (path, keep "head" or "tail", never fewer than)
+    (("youtube", "viewer_comments"), "head", 10),        # sorted by likes
+    (("youtube", "competitor_outliers"), "head", 5),
+    (("trends_now",), "head", 5),
+    (("youtube", "last_90_days"), "tail", 28),           # chronological: keep the most recent days
+    (("youtube", "videos"), "head", 12),                 # newest first
+    (("current_playbook",), "head", 15),
+)
+
+
+def fit_json(payload: dict, limit: int, rules=ANALYSIS_TRIM) -> str:
+    """JSON of `payload` within `limit` characters, trimming whole items by `rules` until it fits."""
+    import copy
+    data = copy.deepcopy(payload)
+    text = json.dumps(data, ensure_ascii=False)
+    progress = True
+    while len(text) > limit and progress:
+        progress = False
+        for path, keep, floor in rules:
+            parent = data
+            for k in path[:-1]:
+                parent = parent.get(k) if isinstance(parent, dict) else None
+            lst = parent.get(path[-1]) if isinstance(parent, dict) else None
+            if not isinstance(lst, list) or len(lst) <= floor:
+                continue
+            n = max(floor, len(lst) // 2)
+            parent[path[-1]] = lst[:n] if keep == "head" else lst[-n:]
+            progress = True
+            text = json.dumps(data, ensure_ascii=False)
+            if len(text) <= limit:
+                break
+    if len(text) > limit:
+        log.warning("analysis input still %d chars after trimming (limit %d)", len(text), limit)
+    return text
 
 
 def postmortem(slug: str, row: dict) -> dict:
@@ -478,13 +607,22 @@ def fixes() -> List[dict]:
     return (_read(_fix_name(), {}) or {}).get("fixes", [])
 
 
+def _fid(title: str) -> str:
+    import hashlib
+    return hashlib.sha256(_norm(title)[:80].encode()).hexdigest()[:10]
+
+
 def merge_fixes(new: List[dict]) -> List[dict]:
     """New fixes from an analysis join the list; the same fix (same title) keeps its id and status, so a fixed or
     dismissed one never comes back unless the analyst raises it again with new evidence."""
-    import hashlib
+    with _rw:
+        return _merge_fixes(new)
+
+
+def _merge_fixes(new: List[dict]) -> List[dict]:
     cur = {f["id"]: f for f in fixes()}
     for f in new:
-        fid = hashlib.sha256(_norm(f.get("title", ""))[:80].encode()).hexdigest()[:10]
+        fid = _fid(f.get("title", ""))
         old = cur.get(fid)
         if old and old["status"] in ("fixed", "dismissed"):
             continue
@@ -496,17 +634,178 @@ def merge_fixes(new: List[dict]) -> List[dict]:
 
 
 def set_fix(fid: str, status: str) -> dict:
-    items = fixes()
-    f = next((x for x in items if x["id"] == fid), None)
+    with _rw:
+        items = fixes()
+        f = next((x for x in items if x["id"] == fid), None)
+        if not f:
+            raise KeyError(fid)
+        f["status"], f["closed_at"] = status, time.time() if status != "open" else None
+        _write(_fix_name(), {"fixes": items})
+        return f
+
+
+# ------------------------------------------------------------------ Fix: apply a fix for good (free - no AI call)
+
+_AREA_RULE = {"packaging": "title", "hook": "hook", "pacing": "pacing", "topic": "topic", "production": "visuals"}
+_GUESS = (("hook", ("hook", "first 30", "30 s", "30-second", "opening", "intro")), ("title", ("title", "ctr", "click")),
+          ("thumbnail", ("thumbnail",)), ("length", ("minute", "length", "runtime", "long")),
+          ("pacing", ("pacing", "retention", "midpoint", "halfway", "drop", "middle")),
+          ("visuals", ("image", "picture", "visual", "still")), ("voice", ("voice", "narrat", "audio")),
+          ("topic", ("topic", "genre", "story", "theme")))
+
+
+def _guess_area(text: str) -> str:
+    t = (text or "").lower()
+    return next((a for a, words in _GUESS if any(w in t for w in words)), "structure")
+
+
+def _evidence_lines(ev) -> List[str]:
+    if isinstance(ev, str):
+        return [ev]
+    if not isinstance(ev, dict):
+        return []
+    return ([ev["reasoning"]] if ev.get("reasoning") else []) + \
+        [f"{d.get('metric')}: {d.get('value')} ({d.get('source')})" for d in ev.get("data") or []]
+
+
+def fix_plan(f: dict) -> dict:
+    """What pressing Fix does: permanent playbook rules (every script, picture, title and edit reads them), validated
+    setting changes, the steps only a person can do, and a brief for Claude Code when the code must change."""
+    from app.studio import doctor, prefs
+    auto = f.get("auto") if isinstance(f.get("auto"), dict) else None
+    steps = [s for s in f.get("steps") or [] if s]
+    if auto:
+        rules = [{"area": r["area"] if r.get("area") in playbook.AREAS else _guess_area(r.get("rule", "")),
+                  "rule": r["rule"]} for r in auto.get("rules") or [] if (r.get("rule") or "").strip()]
+        raw = {s["key"]: s.get("value") for s in auto.get("settings") or [] if s.get("key") in FIX_SETTINGS}
+        manual, code = list(auto.get("manual") or []), (auto.get("code") or "").strip()
+    else:   # a fix from an older analysis: its steps become rules when they are about making videos
+        area = _AREA_RULE.get(f.get("area") or "")
+        rules = [{"area": area, "rule": s} for s in steps[:5]] if area else []
+        raw, manual, code = {}, ([] if area else steps), ""
+    settings = {}
+    for k, v in raw.items():
+        if prefs.BY_KEY[k]["type"] == "bool" and isinstance(v, str):     # the analysis writes values as text
+            v = v.strip().lower() in ("true", "1", "yes", "on")
+        try:
+            settings[k] = prefs._clean(k, v)
+        except (ValueError, TypeError):
+            continue
+    settings = {k: v for k, v in settings.items() if prefs.value(k) != v}
+    brief = (f"Fix from the Grow page of the Hindi video studio (this repository) - '{f.get('title', '')}'\n\n"
+             f"{f.get('detail', '')}\n\nWhat to do:\n" + "\n".join(f"- {s}" for s in steps)
+             + (f"\n\nCode change needed: {code}" if code else "")
+             + (f"\n\nExpected impact: {f['expected_impact']}" if f.get("expected_impact") else "")
+             + (f"\nHow we'll know it worked: {f['how_to_verify']}" if f.get("how_to_verify") else "")
+             + "\n\nEvidence:\n" + "\n".join(f"- {e}" for e in _evidence_lines(f.get("evidence")))
+             + "\n\nBuild it into the studio so every future video follows it (prompts in app/ai/llm.py, genres in "
+               "app/studio/genres.py, editing in app/pipeline/, settings in app/studio/prefs.py).\n" + doctor.RULE)
+    return {"rules": rules, "settings": settings, "settings_now": {k: prefs.value(k) for k in settings},
+            "manual": manual, "code": code, "brief": brief, "auto_fixable": bool(rules or settings),
+            "needs_code": bool(code) or not (rules or settings or manual)}
+
+
+def _find_fix(fid: str) -> dict:
+    f = next((x for x in fixes() if x["id"] == fid), None)
     if not f:
         raise KeyError(fid)
-    f["status"], f["closed_at"] = status, time.time() if status != "open" else None
-    _write(_fix_name(), {"fixes": items})
     return f
+
+
+def apply_fix(fid: str, rules: bool = True, settings: bool = True) -> dict:
+    """Fix it for good: add the rules to this channel's playbook and change the settings; marks the fix fixed and
+    remembers exactly what changed, so Undo can put it back."""
+    from app.studio import prefs
+    cid = studio_channel()
+    with _rw:
+        f = _find_fix(fid)
+        plan = fix_plan(f)
+        if not ((rules and plan["rules"]) or (settings and plan["settings"])):
+            raise ValueError("This fix can't be applied automatically - copy it for Claude Code, or follow its steps.")
+        before = {x["id"] for x in playbook.load(cid)["lessons"]}
+        added = []
+        for r in plan["rules"] if rules else []:
+            item = playbook.add(cid, r["area"], r["rule"], evidence=f"Fix: {f['title']}"[:600], confidence=0.85,
+                                source="fix")
+            if item["id"] not in before:
+                added.append(item["id"])
+        changed = {}
+        if settings and plan["settings"]:
+            changed = {k: [plan["settings_now"][k], v] for k, v in plan["settings"].items()}
+            prefs.save(dict(plan["settings"]))
+        items = fixes()
+        cur = next(x for x in items if x["id"] == fid)
+        cur.update(status="fixed", closed_at=time.time(),
+                   applied={"at": time.time(), "rules": added, "settings": changed, "manual": plan["manual"]})
+        _write(_fix_name(), {"fixes": items})
+    log.info("fix applied: %s (%d rules, %d settings)", f["title"][:80], len(added), len(changed))
+    return cur
+
+
+def undo_fix(fid: str) -> dict:
+    from app.studio import prefs
+    cid = studio_channel()
+    with _rw:
+        items = fixes()
+        f = next((x for x in items if x["id"] == fid), None)
+        if not f:
+            raise KeyError(fid)
+        ap = f.get("applied") or {}
+        for lid in ap.get("rules") or []:
+            playbook.remove(cid, lid)
+        if ap.get("settings"):
+            prefs.save({k: old for k, (old, _new) in ap["settings"].items()})
+        f.update(status="open", closed_at=None, applied=None, undone_at=time.time())
+        _write(_fix_name(), {"fixes": items})
+        return f
+
+
+def health_fix(kind: str, i: int) -> dict:
+    """The fix for a Channel health point: the one the analysis linked to it, else the closest open fix by wording,
+    else a new fix that makes it a playbook rule."""
+    ins = insights()
+    lst = ins.get("working" if kind == "w" else "not_working") or []
+    if not 0 <= i < len(lst):
+        raise KeyError(i)
+    x = lst[i]
+    with _rw:
+        items = fixes()
+        if x.get("fix_title"):
+            f = next((y for y in items if y["id"] == _fid(x["fix_title"])), None)
+            if f:
+                return f
+        words = set(_norm(x["insight"]).split())
+        best, score = None, 0.0
+        for y in items:
+            if y["status"] != "open":
+                continue
+            other = set(_norm(y["title"] + " " + y.get("detail", "")).split())
+            s = len(words & other) / max(1, len(words))
+            if s > score:
+                best, score = y, s
+        if best and score >= 0.35:
+            return best
+        rule = ("Avoid what the data shows isn't working: " if kind == "n" else "Keep doing what works: ") + x["insight"]
+        f = {"title": cut_title(x["insight"]), "detail": x["insight"], "area": "production", "priority": "soon",
+             "steps": [rule], "expected_impact": "", "how_to_verify": "", "evidence": x.get("evidence"),
+             "auto": {"rules": [{"area": _guess_area(x["insight"]), "rule": rule}], "settings": [], "manual": [], "code": ""},
+             "from_health": True}
+    merge_fixes([f])
+    return _find_fix(_fid(f["title"]))
+
+
+def cut_title(t: str, n: int = 100) -> str:
+    t = " ".join((t or "").split())
+    return t if len(t) <= n else t[:n - 1].rsplit(" ", 1)[0] + "…"
 
 
 def insights() -> dict:
     return _read(_ins_name(), {}) or {}
+
+
+def insights_for(cid: Optional[str]) -> dict:
+    """A given channel's latest analysis (the studio-wide one for None), whatever profile is in scope."""
+    return _read(f"insights-{cid}.json" if cid else "insights.json", {}) or {}
 
 
 # ------------------------------------------------------------------ autopilot (runs in the background)
@@ -521,12 +820,12 @@ def autopilot_tick() -> Optional[str]:
     from app.studio import trends
     accs = youtube.accounts()
     if accs and time.time() - (trends.demand().get("at") or 0) > float(prefs.value("DEMAND_EVERY_DAYS")) * 86400:
-        with youtube.use(accs[0]["id"]):
+        with youtube.use(accs[0]["id"]), tasks.hold("demand"):
             trends.scan()
         did.append("demand map")
     profiles = [c["id"] for c in channels.list_all() if yt_for(c["id"])] or [None]
     for cid in profiles:
-        with scope(cid):
+        with scope(cid), tasks.hold(f"yt:{cid or 'all'}"):   # never at the same time as a manual sync
             r = _tick_one()
         if r:
             did.append(f"{(channels.get(cid) or {}).get('name', 'all')}: {r}")

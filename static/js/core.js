@@ -47,6 +47,20 @@ async function api(method, path, body) {
   return json;
 }
 
+// Errors the page hits are reported to the studio itself (this computer only) so the Studio Doctor can point out
+// what breaks on screen. At most 20 reports per page load, each distinct error once.
+const _reported = new Set();
+function reportError(kind, message, where) {
+  const key = `${kind}|${message}|${where}`;
+  if (_reported.has(key) || _reported.size >= 20) return;
+  _reported.add(key);
+  fetch("/api/telemetry/error", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ kind, message: String(message).slice(0, 300), where: String(where || "").slice(0, 200), page: location.hash.split("/")[0] || "#" }) })
+    .catch(() => {});
+}
+window.addEventListener("error", (e) => reportError("js", e.message, `${(e.filename || "").split("/").pop()}:${e.lineno}`));
+window.addEventListener("unhandledrejection", (e) => reportError("promise", e.reason?.message || e.reason, (e.reason?.stack || "").split("\n")[1] || ""));
+
 function toast(msg) {
   const t = $("#toast");
   t.textContent = msg;

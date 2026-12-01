@@ -1,5 +1,4 @@
 """Grow: YouTube connection, channel analytics, the growth agents' insights, ideas and the playbook."""
-import threading
 import time
 from typing import Optional
 
@@ -7,44 +6,35 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
-from app.core import logs
+from app.core import logs, tasks
 from app.studio import channels, growth, playbook, storage, youtube
 from app.studio import ideas as story_ideas
 
 router = APIRouter()
 log = logs.get("grow")
-JOB = {"state": "idle", "message": "", "error": "", "at": 0.0}
-_job_lock = threading.Lock()
+GROW_AGENTS = ("sync", "analyze", "stories", "demand", "selfcheck", "attention", "autopilot", "story")
 
 
-def _run(name: str, fn) -> dict:
-    """One growth job at a time, in the background (sync, analysis), for the active channel profile."""
-    profile = growth.studio_channel()
-    with _job_lock:
-        if JOB["state"] == "running":
-            raise HTTPException(409, "BHIM is already working on the analytics - wait a moment")
-        JOB.update(state="running", message=name, error="", at=time.time())
-
-    def work():
-        try:
-            with growth.scope(profile):
-                fn(lambda m: JOB.update(message=m))
-            JOB.update(state="done", message="Up to date")
-        except youtube.NotConnected as e:
-            JOB.update(state="error", error=str(e))
-        except Exception as e:  # noqa: BLE001
-            JOB.update(state="error", error=str(e)[:300])
-            log.warning("growth job failed: %s", e)
-    threading.Thread(target=work, daemon=True).start()
-    return {"ok": True}
+def _run(kind: str) -> dict:
+    """Start (or join) a studio agent for the active channel profile - defined once in app/studio/hub.py."""
+    from app.studio import hub
+    try:
+        return {"ok": True, "task": hub.start(kind, growth.studio_channel())}
+    except hub.NotConnected as e:
+        raise HTTPException(400, str(e))
 
 
-def _sync_and_analyze(say):
-    youtube.sync(say)
-    say("Saving the history and updating the attention model…")
-    _learn()
-    say("BHIM is studying your channel: what works, what to make next…")
-    growth.analyze()
+def _job_view(cid) -> dict:
+    """The Grow page's activity: every agent task for this profile (and studio-wide ones), plus a summary."""
+    rows = [t for t in tasks.listing(cid, GROW_AGENTS)][:12]
+    active = [t for t in rows if t["state"] in tasks.ACTIVE]
+    recent_err = next((t for t in rows if t["state"] == "error" and time.time() - (t["finished"] or 0) < 900), None)
+    if active:
+        return {"state": "running", "message": " · ".join(f"{t['title']}: {t['message']}" for t in active[:3]),
+                "error": "", "tasks": rows}
+    if recent_err:
+        return {"state": "error", "message": "", "error": f"{recent_err['title']}: {recent_err['error']}", "tasks": rows}
+    return {"state": "idle", "message": "", "error": "", "tasks": rows}
 
 
 def _demand_summary() -> dict:
@@ -53,16 +43,6 @@ def _demand_summary() -> dict:
     return {"at": d.get("at"), "analysis": d.get("analysis"),
             "genres": {g: {k: v for k, v in s.items()} for g, s in (d.get("genres") or {}).items()},
             "formats": d.get("formats") or {}}
-
-
-def _learn() -> None:
-    """Warehouse + attention model for the profile in scope (never fails a sync)."""
-    from app.studio import attention, warehouse
-    try:
-        warehouse.sync_all()
-        attention.model(save=True)
-    except Exception as e:  # noqa: BLE001
-        log.warning("learning step skipped: %s", e)
 
 
 @router.get("/api/attention")
@@ -78,7 +58,7 @@ def attention_get(genre: str = "", channel_id: str = ""):
 
 @router.post("/api/attention/recompute")
 def attention_recompute():
-    return _run("Updating the attention model from your data…", lambda say: _learn())
+    return _run("attention")
 
 
 @router.get("/api/active-channel")
@@ -113,7 +93,7 @@ def _overview(cid):
     st = youtube.status()
     linked = growth.yt_for(cid)
     prof = channels.get(cid) if cid else None
-    return {"youtube": st, "job": JOB, "insights": growth.insights(), "videos": growth.video_rows() if st["connected"] else [],
+    return {"youtube": st, "job": _job_view(cid), "insights": growth.insights(), "videos": growth.video_rows() if st["connected"] else [],
             "channel": youtube.data().get("channel") if st["connected"] else None,
             "daily": youtube.data().get("daily", [])[-28:] if st["connected"] else [],
             "report": growth.report_card(), "studio_channel": cid,
@@ -121,8 +101,10 @@ def _overview(cid):
                         "needs_link": bool(cid and not linked and youtube.accounts())},
             "channels": [{"id": c["id"], "name": c["name"]} for c in channels.list_all()],
             "playbook": playbook.load(cid)["lessons"], "studio_rules": playbook.load(None)["lessons"],
+            "lesson_use": _lesson_use(cid),
             "stories": story_ideas.load(cid),
-            "fixes": [f for f in growth.fixes() if f["status"] == "open"],
+            "fixes": [{**f, "plan": _plan_flags(f)} for f in growth.fixes() if f["status"] == "open"],
+            "fixed_recent": [f for f in growth.fixes() if f["status"] == "fixed" and f.get("applied")][:8],
             "demand": _demand_summary(),
             "competitors": youtube.competitors(), "market": youtube.data().get("market", [])[:12] if st["connected"] else []}
 
@@ -171,8 +153,8 @@ def callback(code: str = "", state: str = "", error: str = ""):
     except Exception as e:  # noqa: BLE001
         return HTMLResponse(f"<p>YouTube wasn't connected: {str(e)[:300]}</p><p><a href='/#grow'>Back to the studio</a></p>")
     try:
-        _run("Connected - pulling your channel's data…", _sync_and_analyze)
-    except HTTPException:
+        _run("sync")
+    except HTTPException:            # this profile isn't linked to the new channel yet: the page says how
         pass
     return RedirectResponse("/#grow")
 
@@ -261,17 +243,13 @@ def upload(slug: str, body: UploadBody):
 
 @router.post("/api/grow/sync")
 def sync():
-    with growth.scope(growth.studio_channel()):
-        ok = youtube.connected()
-    if not ok:
-        raise HTTPException(400, "Connect this channel's YouTube first (or link the profile to a connected channel)")
-    return _run("Pulling your channel's data…", _sync_and_analyze)
+    return _run("sync")
 
 
 @router.post("/api/grow/analyze")
 def analyze():
     """Without YouTube it still works: trends + playbook + best practice → what to make next."""
-    return _run("BHIM is studying trends and your channel…", lambda say: growth.analyze())
+    return _run("analyze")    # joins a running sync (it already ends with the analysis)
 
 
 class LinkBody(BaseModel):
@@ -348,8 +326,7 @@ def delete_lesson(lid: str, scope: str = "channel"):
 
 @router.post("/api/stories/discover")
 def stories_discover():
-    from app.studio import ideas
-    return _run("Searching the web for little-known stories…", lambda say: ideas.discover(say))
+    return _run("stories")
 
 
 @router.get("/api/stories/{iid}")
@@ -415,10 +392,79 @@ def fix_status(fid: str, body: FixStatus):
             raise HTTPException(404, "Fix not found")
 
 
+def _lesson_use(cid) -> dict:
+    """Which lessons reach the AI (id → "used") and which wait, with the reason (id → why)."""
+    sel = playbook.selection(cid)
+    return {**{x["id"]: "used" for x in sel["used"]}, **{x["id"]: x["why"] for x in sel["left_out"]}}
+
+
+def _plan_flags(f: dict) -> dict:
+    p = growth.fix_plan(f)
+    return {"auto_fixable": p["auto_fixable"], "needs_code": p["needs_code"], "rules": len(p["rules"]),
+            "settings": len(p["settings"])}
+
+
+@router.get("/api/fixes/{fid}/plan")
+def fix_plan(fid: str):
+    """Exactly what Fix will do (rules, settings with their current values, manual steps, the Claude Code brief)."""
+    with growth.scope(growth.studio_channel()):
+        try:
+            return growth.fix_plan(growth._find_fix(fid))
+        except KeyError:
+            raise HTTPException(404, "Fix not found - rescan")
+
+
+class FixApply(BaseModel):
+    rules: bool = True
+    settings: bool = True
+
+
+@router.post("/api/fixes/{fid}/apply")
+def fix_apply(fid: str, body: FixApply):
+    with growth.scope(growth.studio_channel()):
+        try:
+            return growth.apply_fix(fid, rules=body.rules, settings=body.settings)
+        except KeyError:
+            raise HTTPException(404, "Fix not found - rescan")
+        except ValueError as e:
+            raise HTTPException(409, str(e))
+
+
+@router.post("/api/fixes/{fid}/undo")
+def fix_undo(fid: str):
+    with growth.scope(growth.studio_channel()):
+        try:
+            return growth.undo_fix(fid)
+        except KeyError:
+            raise HTTPException(404, "Fix not found")
+
+
+@router.post("/api/health/{kind}/{i}/fix")
+def health_fix(kind: str, i: int):
+    """The fix for a Channel health point (the linked one, the closest open one, or a new rule)."""
+    if kind not in ("w", "n"):
+        raise HTTPException(400, "Unknown point")
+    with growth.scope(growth.studio_channel()):
+        try:
+            f = growth.health_fix(kind, i)
+        except KeyError:
+            raise HTTPException(404, "That point is gone - rescan")
+        return {**f, "plan": growth.fix_plan(f)}
+
+
+@router.post("/api/grow/rescan")
+def rescan():
+    """Fresh data and a fresh analysis: Fix next and Channel health are rebuilt (sync first when YouTube is linked)."""
+    with growth.scope(growth.studio_channel()):
+        ok = youtube.connected()
+    if ok:
+        return _run("sync")
+    return analyze()
+
+
 @router.post("/api/demand/scan")
 def demand_scan():
-    from app.studio import trends
-    return _run("Reading YouTube: what Hindi viewers watch right now…", lambda say: trends.scan(say))
+    return _run("demand")
 
 
 # ------------------------------------------------------------------ how BHIM gets smarter (self-check)
@@ -432,5 +478,4 @@ def selfcheck_get():
 
 @router.post("/api/selfcheck/run")
 def selfcheck_run():
-    from app.studio import selfcheck
-    return _run("BHIM is checking how to get smarter…", lambda say: selfcheck.coach())
+    return _run("selfcheck")

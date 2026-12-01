@@ -28,10 +28,14 @@ def _beat(d: dict, g: dict) -> float:
         return 5.5 if g["kb"] <= 0.08 else 4.5
 
 
+PICTURE_LEAD = 0.2      # the new picture arrives a moment BEFORE its words (editors cut ahead of the voice)
+
+
 def shot_spans(sc: dict) -> List[float]:
     """How long each picture of a scene stays on screen, so it shows WHILE its own words are spoken.
     Each shot's share follows the length of its narration_part; the cut points then snap to the nearest real pause
-    between recorded lines (when the scene has a line timeline). The scene's trailing pause goes to the last shot."""
+    between recorded lines (when the scene has a line timeline), then move a fifth of a second earlier so the
+    picture leads the voice. The scene's trailing pause goes to the last shot."""
     shots = sc.get("shots") or []
     n = len(shots)
     total = float(sc.get("scene_duration") or 0)
@@ -47,7 +51,7 @@ def shot_spans(sc: dict) -> List[float]:
         acc += w
         t = speech * acc / sum(weights)
         near = min(ends, key=lambda e: abs(e - t)) if ends else None
-        cuts.append(near if near is not None and abs(near - t) <= 1.5 else t)
+        cuts.append((near if near is not None and abs(near - t) <= 1.5 else t) - PICTURE_LEAD)
     edges, out = [0.0], []
     for c in cuts:                                   # keep cuts in order and every shot at least 1.2 s
         edges.append(min(max(c, edges[-1] + 1.2), total - 1.2 * (n - len(edges))))
@@ -104,7 +108,8 @@ def assemble(slug: str, preview: bool = False) -> None:
         fx = pdir / sc["sfx_audio"] if sc.get("sfx_audio") and (pdir / sc["sfx_audio"]).exists() else None
         media.build_scene(parts, pdir / sc["audio"], sc["scene_duration"], scene_out, fade=g["fade"],
                           bed=bed, bed_volume=bed_volume, sfx=fx,
-                          sfx_volume=float(d["settings"].get("sfx_volume", 1.0)))
+                          sfx_volume=float(d["settings"].get("sfx_volume", 1.0)),
+                          fade_in=0.0 if i == 0 else None)    # the story starts at 0:00 - no fade from black
         if i == 0 and d["settings"].get("title_card", True):  # cinematic title over the opening, then it fades
             _progress(slug, i, total, "Adding the cinematic title…")
             sc_ = d["script"]
@@ -149,12 +154,16 @@ def assemble(slug: str, preview: bool = False) -> None:
         except Exception as e:  # noqa: BLE001
             _log(slug, f"Disclaimer clip skipped: {str(e)[:150]}")
     intro_s = round((media.duration(intro) if intro else 0.0) + (media.duration(disc) if disc else 0.0), 3)
+    # cold open: the hook (scene 1) plays before the intro and disclaimer - viewers are in the story at 0:00
+    from app.studio import prefs as _prefs
+    cold = (round(float(scenes[0]["scene_duration"]), 3)
+            if intro_s and len(scenes) > 1 and _prefs.for_video(d, "COLD_OPEN") else 0.0)
     outro_s = round(media.duration(outro), 3) if outro else 0.0
 
     main_srt = work / f"main{suffix}.hi.srt"  # timed for the generated part (burned into it)
     media.make_srt(srt_scenes, main_srt)
     srt = out_dir / f"{name}.hi.srt"           # timed for the full video (for YouTube captions)
-    media.make_srt(srt_scenes, srt, offset=intro_s)
+    media.make_srt(srt_scenes, srt, offset=intro_s, offset_from=cold)
     final = out_dir / f"{name}{suffix}.mp4"
     main_out = work / f"main{suffix}.mp4" if (intro or outro or disc) else final
     burned = False
@@ -165,12 +174,12 @@ def assemble(slug: str, preview: bool = False) -> None:
         shutil.copyfile(current, main_out)
     if intro or outro or disc:
         _progress(slug, total, total, "Adding intro, disclaimer and ending…")
-        media.join_with_bumpers(intro, main_out, outro, final, after_intro=disc)
+        media.join_with_bumpers(intro, main_out, outro, final, after_intro=disc, cold_open=cold)
 
     result = {"video": storage.rel(final, slug), "srt": storage.rel(srt, slug, bust=False),
               "duration": round(media.duration(final), 1), "subtitles_burned": burned,
               "music": music.name if music else None, "fallback_shots": fallbacks,
-              "intro": intro.name if intro else None, "intro_seconds": intro_s,
+              "intro": intro.name if intro else None, "intro_seconds": intro_s, "cold_open_seconds": cold,
               "outro": outro.name if outro else None, "outro_seconds": outro_s}
 
     if not preview:
@@ -189,7 +198,8 @@ def assemble(slug: str, preview: bool = False) -> None:
                        "detail": "generated directly from the approved script text"
                                  + (f"; .srt shifted {intro_s:.1f}s for the intro" if intro_s else "")})
         checks.append({"name": "Intro / ending", "ok": True,
-                       "detail": (f"intro {intro.name} ({intro_s:.1f}s)" if intro else "no intro") + " · "
+                       "detail": (f"cold open: the story's first {cold:.0f}s play before the intro · " if cold else "")
+                                 + (f"intro {intro.name} ({intro_s:.1f}s)" if intro else "no intro") + " · "
                                  + (f"ending {outro.name} ({outro_s:.1f}s)" if outro else "no ending")})
         result["checks"] = checks
         _write_quality_report(slug, checks, result)

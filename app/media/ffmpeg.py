@@ -144,15 +144,16 @@ DUCK = "sidechaincompress=threshold=0.06:ratio=2:attack=80:release=700"   # ~3 d
 
 def build_scene(clips: List[Path], audio: Path, total: float, dst: Path, fade: float = 0.35,
                 bed: Optional[Path] = None, bed_volume: float = 0.2, sfx: Optional[Path] = None,
-                sfx_volume: float = 1.0) -> None:
+                sfx_volume: float = 1.0, fade_in: Optional[float] = None) -> None:
     """Join a scene's clips, then trim/extend the picture to exactly match its narration (+pad).
     `bed` (background sounds for this scene) is mixed under the narration and ducks while someone speaks.
     `sfx` (this scene's sound effects track) sits on top, not ducked."""
     list_file = dst.with_suffix(".txt")
     _concat_list(clips, list_file)
     out_fade = max(0.0, total - fade)
+    fin = fade if fade_in is None else fade_in
     vf = (f"[0:v]tpad=stop_mode=clone:stop_duration={total + 2:.2f},trim=duration={total:.3f},"
-          f"setpts=PTS-STARTPTS,fade=t=in:st=0:d={fade},fade=t=out:st={out_fade:.3f}:d={fade}[v];"
+          f"setpts=PTS-STARTPTS,{f'fade=t=in:st=0:d={fin},' if fin > 0 else ''}fade=t=out:st={out_fade:.3f}:d={fade}[v];"
           f"[1:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I={VOICE_LUFS}:TP=-1.5:LRA=11,"
           f"aresample=48000,apad,atrim=duration={total:.3f},asetpts=PTS-STARTPTS")
     inputs = ["-f", "concat", "-safe", "0", "-i", str(list_file), "-i", str(audio)]
@@ -275,14 +276,14 @@ def _ts(t: float) -> str:
     return f"{h:02}:{m:02}:{s:02},{ms:03}"
 
 
-def make_srt(scenes: List[dict], dst: Path, offset: float = 0.0) -> None:
+def make_srt(scenes: List[dict], dst: Path, offset: float = 0.0, offset_from: float = 0.0) -> None:
     """scenes: [{narration_hi, start, speech}] - timing is spread by character count within each scene.
-    offset shifts every cue (e.g. by the intro video's length)."""
+    offset shifts the cues from `offset_from` on (e.g. by the intro's length; a cold open before it stays put)."""
     lines, idx = [], 1
     for sc in scenes:
         chunks = _split_chunks(sc["narration_hi"])
         total_chars = sum(len(c) for c in chunks) or 1
-        t = sc["start"] + offset
+        t = sc["start"] + (offset if sc["start"] >= offset_from - 0.01 else 0.0)
         for c in chunks:
             d = sc["speech"] * len(c) / total_chars
             lines.append(f"{idx}\n{_ts(t)} --> {_ts(t + d)}\n{c}\n")
@@ -416,19 +417,29 @@ def check_video(path: Path) -> float:
 
 
 def join_with_bumpers(intro: Optional[Path], main: Path, outro: Optional[Path], dst: Path,
-                      after_intro: Optional[Path] = None) -> None:
+                      after_intro: Optional[Path] = None, cold_open: float = 0.0) -> None:
     """intro + (disclaimer) + main + outro → one 1920x1080/30fps file. Any size/fps/aspect is letterboxed to 16:9;
-    a part without sound gets silence so the audio track stays continuous."""
-    parts = [p for p in (intro, after_intro, main, outro) if p]
+    a part without sound gets silence so the audio track stays continuous.
+    cold_open > 0: the first `cold_open` seconds of main (the hook) play BEFORE the intro, the rest after it."""
+    cut = cold_open if cold_open > 0 and (intro or after_intro) else 0.0
+    segs = ([(main, (0.0, cut)), (intro, None), (after_intro, None), (main, (cut, None)), (outro, None)] if cut else
+            [(intro, None), (after_intro, None), (main, None), (outro, None)])
+    segs = [(p, tr) for p, tr in segs if p]
     args, chains = [], []
-    for p in parts:
+    for p, _ in segs:
         args += ["-i", str(p)]
-    n = len(parts)
-    for i, p in enumerate(parts):
-        chains.append(f"[{i}:v]scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=decrease,"
+    n = len(segs)
+    for i, (p, tr) in enumerate(segs):
+        vtrim = atrim = ""
+        if tr:   # a piece of main: the hook (ends with a short sound fade) or the rest (starts with one)
+            a, b = tr
+            vtrim = f"trim=start={a:.3f}" + (f":end={b:.3f}" if b else "") + ",setpts=PTS-STARTPTS,"
+            atrim = (f"atrim=start={a:.3f}" + (f":end={b:.3f}" if b else "") + ",asetpts=PTS-STARTPTS,"
+                     + (f"afade=t=out:st={max(0.0, b - a - 0.25):.3f}:d=0.25," if b else "afade=t=in:d=0.25,"))
+        chains.append(f"[{i}:v]{vtrim}scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=decrease,"
                       f"pad={WIDTH}:{HEIGHT}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={FPS},format=yuv420p[v{i}]")
         if has_audio(p):
-            chains.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo[a{i}]")
+            chains.append(f"[{i}:a]{atrim}aresample=48000,aformat=channel_layouts=stereo[a{i}]")
         else:
             dur = duration(p)
             chains.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={dur:.3f}[a{i}]")

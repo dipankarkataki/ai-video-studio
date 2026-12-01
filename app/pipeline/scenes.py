@@ -18,6 +18,16 @@ from app.pipeline.voice import record_voice
 EDITABLE_STAGES = ("voice", "images", "clips", "review")
 
 
+def _scene_start(d: dict, scene_id: int) -> float:
+    """Where a scene begins in the story (seconds)."""
+    t = 0.0
+    for x in d["script"]["scenes"]:
+        if x["id"] == scene_id:
+            break
+        t += float(x.get("scene_duration") or 0)
+    return t
+
+
 def _keep_style_ref(slug: str, sc: dict) -> None:
     """The approved test image is the style reference for every image. If it belongs to a scene that is being
     removed or redrawn, keep a copy so new images still match the look."""
@@ -61,7 +71,7 @@ def _replan_scene(slug: str, scene_id: int) -> None:
     d = storage.load(slug)
     sc = next(x for x in d["script"]["scenes"] if x["id"] == scene_id)
     _delete_scene_media(slug, sc, "scene re-planned", audio=False)
-    n, clip_len = shots_for(sc["scene_duration"], d["settings"])
+    n, clip_len = shots_for(sc["scene_duration"], d["settings"], start=_scene_start(d, scene_id))
     spec = {"scene_id": sc["id"], "narration_hi": sc["narration_hi"], "visual_en": sc["visual_en"],
             "characters": sc.get("characters", []), "duration_seconds": round(sc["audio_duration"], 1), "n_shots": n}
     _set_job(slug, message=f"Planning the shots for scene {scene_id}…")
@@ -79,7 +89,7 @@ def _replan_scene(slug: str, scene_id: int) -> None:
             "id": f"{scene_id}{chr(97 + j)}", "scene": scene_id, "part": j + 1,
             "image_prompt_en": sh["image_prompt_en"], "motion_prompt_en": sh["motion_prompt_en"],
             "narration_part": sh.get("narration_part", ""), "continuity": sh.get("continuity", ""),
-            **framing_fields(sh, x["script"]), "duration": clip_len, "image": None, "image_status": "pending", "clip": None, "clip_status": "pending",
+            "ledger": sh.get("ledger"), **framing_fields(sh, x["script"]), "duration": clip_len, "image": None, "image_status": "pending", "clip": None, "clip_status": "pending",
             "error": None} for j, sh in enumerate(planned)]
         s["sound"] = snd or s.get("sound") or {"layers": [], "mood": ""}
     storage.update(slug, fn)
@@ -139,7 +149,7 @@ def edit_scene(slug: str, scene_id: int, narration_hi: Optional[str], visual_en:
     sc = next(x for x in d["script"]["scenes"] if x["id"] == scene_id)
     if d["stage"] != "voice":
         # the AI-video path needs the right number of clips for the new length; stills just stretch to fit
-        n_needed = shots_for(sc["scene_duration"], d["settings"])[0]
+        n_needed = shots_for(sc["scene_duration"], d["settings"], start=_scene_start(d, scene_id))[0]
         if redraw_images or new_visual or not sc.get("shots") or (not STILLS_MODE and n_needed != len(sc["shots"])):
             _replan_scene(slug, scene_id)
     _after_scene_change(slug)

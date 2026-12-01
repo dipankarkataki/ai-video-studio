@@ -89,3 +89,32 @@ def test_delete_goes_to_trash_and_restores(studio):
     assert trash.restore(r["trash_id"]) == slug
     assert storage.load(slug)["topic"]
     assert trash.items() == []
+
+
+def test_skip_landing_while_research_saves_is_never_lost(studio, monkeypatch):
+    """The Skip arrives in the moment between research finishing and its result being saved."""
+    from app.pipeline import research
+    real = research._progress
+
+    def progress(slug, done, total, message):
+        real(slug, done, total, message)
+        if message.startswith("Saving"):                 # the creator presses Skip right now
+            storage.update(slug, lambda x: x.update(research_skip=True, research={"skipped": True}))
+    monkeypatch.setattr(research, "_progress", progress)
+    slug = new(research=True, genre="educational")
+    d = studio.wait(slug)
+    assert d["research"] == {"skipped": True}
+    assert not (project_dir(slug) / "research" / "sources.md").exists()
+
+
+def test_final_approval_keeps_every_file(studio):
+    """Files are deleted only when the project is deleted - never on approval."""
+    slug = new()
+    studio.to_review(slug)
+    before = {p.relative_to(project_dir(slug)) for p in project_dir(slug).rglob("*")
+              if p.is_file() and p.suffix in (".png", ".jpg", ".wav", ".mp3", ".mp4")}
+    assert any(p.suffix == ".png" for p in before) and any(p.suffix == ".wav" for p in before)
+    d = studio.finish(slug)
+    assert d["stage"] == "done" and not d.get("cleaned")
+    after = {p.relative_to(project_dir(slug)) for p in project_dir(slug).rglob("*") if p.is_file()}
+    assert before <= after, sorted(map(str, before - after))[:5]

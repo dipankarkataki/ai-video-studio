@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_every_creator_facing_agent_writes_english():
-    assert english.RULE in strategist.SYSTEM and english.RULE in orchestrator.BHIM_SYSTEM
+    assert english.RULE in strategist.system() and english.RULE in orchestrator.bhim_system()
     assert "clear English" in growth.ANALYST_SYSTEM and "English" in ideas.DIVE_SYSTEM
     assert "English" in selfcheck.COACH_SYSTEM and "English" in Path(trends.__file__).read_text()
     assert "title_hinglish" in ideas.CAND_SCHEMA["properties"]["ideas"]["items"]["properties"]

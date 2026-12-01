@@ -141,5 +141,18 @@ def runs(project_cards: List[dict], chats: List[dict]) -> dict:
         elif st == "awaiting_user":
             rows.append({"type": "chat", "id": ch["id"], "title": ch["title"], "status": "waiting", "step": "BHIM",
                          "message": "BHIM needs your answer", "progress": None})
+    from app.core import tasks             # the agents (sync, analysis, story scout, Doctor…) run side by side
+    agents = tasks.listing("*")
+    for t in agents:
+        if t["state"] in tasks.ACTIVE or (t["state"] == "error" and time.time() - (t["finished"] or 0) < 86400):
+            rows.append({"type": "agent", "id": t["id"], "title": t["title"], "kind": t["kind"], "link": t["link"],
+                         "status": {"queued": "queued", "running": "running"}.get(t["state"], "failed"),
+                         "step": AGENT_NAMES.get(t["kind"], t["kind"]), "message": t["error"] or t["message"],
+                         "progress": None, "started": t["started"]})
     count = {k: sum(1 for r in rows if r["status"] == k) for k in ("running", "waiting", "queued", "failed", "paused", "stopped")}
-    return {"rows": rows, "count": count, "today": today}
+    return {"rows": rows, "count": count, "today": today, "agents": agents[:25]}
+
+
+AGENT_NAMES = {"sync": "YouTube sync", "analyze": "Growth analysis", "stories": "Story scout", "story": "Story research",
+               "demand": "Demand map", "selfcheck": "Self-check", "attention": "Attention model", "autopilot": "Autopilot",
+               "doctor": "Studio Doctor"}

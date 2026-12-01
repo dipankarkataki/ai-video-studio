@@ -52,6 +52,7 @@ def test_long_video_in_parts(studio, monkeypatch):
     studio.wait(p1)
     assert storage.load(main)["series"]["parts"][1]["slug"] is None  # nothing starts by itself
     p2 = projects.start_part(main, 2)["slug"]
+    assert (p1, p2) == (f"{main}-part-1", f"{main}-part-2")   # parts are named after their main project
     d2 = studio.wait(p2)
     assert not d2["settings"]["title_card"] and "Continue directly" in d2["settings"]["notes"]
     assert d2["script"]["style_bible"] == "style from part 1"

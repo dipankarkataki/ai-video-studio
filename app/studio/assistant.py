@@ -19,7 +19,7 @@ from google.genai import types
 from PIL import Image
 
 from app.core import config
-from app.studio import dialogue
+from app.studio import dialogue, guidelines
 from app.studio import genres
 from app.media import sounds
 from app.studio import storage
@@ -553,7 +553,7 @@ def chat(slug: str, message: str, upload_ids: List[str], from_bhim: bool = False
 
     applied, proposals = [], []
     cfg = types.GenerateContentConfig(
-        system_instruction=SYSTEM + "\n\nCURRENT PROJECT STATE (JSON):\n" + json.dumps(_state(d), ensure_ascii=False),
+        system_instruction=guidelines.get("studio.assistant") + "\n\nCURRENT PROJECT STATE (JSON):\n" + json.dumps(_state(d), ensure_ascii=False),
         tools=TOOLS_FROM_BHIM if from_bhim else TOOLS, automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True))
     reply = ""
     for _ in range(MAX_TOOL_ROUNDS):

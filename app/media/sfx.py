@@ -220,9 +220,12 @@ def _fetch(desc: str, keywords: str, broad: str = "") -> Optional[dict]:
 
 # ================================================================ public
 
-def resolve_many(descs: List[str], log=lambda s: None) -> Dict[str, Optional[dict]]:
+def resolve_many(descs: List[str], log=lambda s: None, similar_first: bool = False) -> Dict[str, Optional[dict]]:
     """{description: {"path", "licence", "credit"...} or None}. One AI call matches the library; missing effects
-    are searched online in parallel."""
+    are searched online in parallel.
+    similar_first: for sounds already searched without success - a similar library sound is accepted outright
+    (the library grows as other videos find sounds), and online only the broader search is tried (the exact one
+    already failed, so repeating it would only cost)."""
     from app.ai import llm
     wanted = list(dict.fromkeys(d.strip() for d in descs if d and d.strip()))
     if not wanted:
@@ -234,11 +237,13 @@ def resolve_many(descs: List[str], log=lambda s: None) -> Dict[str, Optional[dic
         "broad_keywords": {"type": "string", "description": "1-2 broader words for a similar sound (e.g. 'metal creak')"},
         "similar": {"type": "string", "description": "library id of the closest SIMILAR sound usable in its place, or ''"}},
         "required": ["sound", "match", "keywords", "broad_keywords", "similar"]}}}, "required": ["items"]}
+    rule = ("pick a library item if it is the same kind of sound OR a similar sound that would work in its place "
+            "(same feel and use - e.g. 'metal creak' for 'iron gate creak'); leave match empty only if nothing is close"
+            if similar_first else "pick a library item only if it is clearly the same kind of sound")
     res = llm._json(
-        "You are a film sound editor. For each needed sound effect, pick a library item only if it is clearly the "
-        "same kind of sound; otherwise leave match empty and give short search keywords (e.g. 'thunder clap', "
-        "'wooden door creak', 'sword clash metal'), broader words for a similar sound, and the closest similar "
-        "library item that could stand in for it (or '').",
+        f"You are a film sound editor. For each needed sound effect, {rule}; otherwise leave match empty and give "
+        "short search keywords (e.g. 'thunder clap', 'wooden door creak', 'sword clash metal'), broader words for a "
+        "similar sound, and the closest similar library item that could stand in for it (or '').",
         "Needed:\n" + "\n".join(f"- {d}" for d in wanted)
         + "\n\nLibrary:\n" + ("\n".join(f"- {i['id']}: {i['desc']}" for i in lib) or "(empty)"),
         schema, effort="low", max_tokens=4000)
@@ -250,14 +255,14 @@ def resolve_many(descs: List[str], log=lambda s: None) -> Dict[str, Optional[dic
         it = plan.get(d) or {"match": "", "keywords": d}
         hit = by_id.get(it.get("match") or "")
         if hit:
-            out[d] = _entry(hit)
+            out[d] = {**_entry(hit), "similar": True} if similar_first else _entry(hit)
         else:
             todo.append((d, it.get("keywords") or d, it.get("broad_keywords") or "", it.get("similar") or ""))
 
     def work(item):
         d, kw, broad, similar = item
         try:
-            e = _fetch(d, kw, broad)
+            e = _fetch(d, broad or kw) if similar_first else _fetch(d, kw, broad)
         except Exception as ex:  # noqa: BLE001
             log(f"Sound effect '{d}': search failed ({str(ex)[:80]})")
             return d, None

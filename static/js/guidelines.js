@@ -1,0 +1,94 @@
+// 📜 Guidelines: every instruction the studio gives to an AI. Read it, amend it, undo it, flag a concern, or ask for a
+// drafted change (one AI call, only when you click). Each change is a new version; every new video is stamped with the
+// versions it was made under, so a result can be tied to the wording that produced it. Hard rules need a confirmation.
+
+const GL_AREA = { craft: "🎬 Craft - how videos are written, drawn and edited", strategy: "🧭 Strategy - what to make",
+  studio: "🏗 How the studio works", "hard rules": "🔒 Hard rules - law and YouTube policy" };
+let GL = null;
+
+async function renderGuidelinesPage(id) {
+  setTop([["📜 Guidelines"]], "");
+  $("#main").innerHTML = waiting("Loading the guidelines…");
+  try { GL = await api("GET", "/api/guidelines"); } catch (e) { $("#main").innerHTML = `<div class="empty">⚠️ ${esc(e.message)}</div>`; return; }
+  if (id) return openGuideline(id);
+  drawGuidelines();
+}
+
+function drawGuidelines() {
+  const by = (a) => GL.items.filter((x) => x.area === a);
+  $("#main").innerHTML = `<div class="ph"><div><h1>Guidelines</h1><div class="sub">Every instruction the studio gives to an AI, in one place.
+      The built-in text always stays as the fallback. Amending one saves a new version you can undo; each new video records the versions it was made under.
+      The studio's analysis and its agents can flag an instruction they think is wrong - you decide. Hard rules (law and YouTube policy) are locked and need a confirmation.</div></div></div>
+    ${GL.areas.map((a) => by(a).length ? `<h2>${GL_AREA[a] || esc(a)}</h2><div class="card flush">${by(a).map((x) => `<a class="trow gl-row" href="#guidelines/${esc(x.id)}">
+      <div class="grow"><b>${esc(x.title)}</b> ${x.locked ? `<span class="pill bad">locked</span>` : ""}${x.version ? `<span class="pill wait">edited · v${x.version}</span>` : `<span class="pill ok">built-in</span>`}
+        ${x.concerns ? `<span class="pill bad">${x.concerns} concern${x.concerns > 1 ? "s" : ""}</span>` : ""}
+        <div class="meta">${esc(x.purpose)}</div><div class="meta">${esc(x.where)}</div></div><span class="meta">Open ›</span></a>`).join("")}</div>` : "").join("")}`;
+}
+
+async function openGuideline(id) {
+  let g;
+  try { g = await api("GET", `/api/guidelines/${encodeURIComponent(id)}`); } catch (e) { $("#main").innerHTML = `<div class="empty">⚠️ ${esc(e.message)}</div>`; return; }
+  const when = (t) => new Date(t * 1000).toLocaleString();
+  const perf = (g.performance || []).filter((p) => p.videos);
+  $("#main").innerHTML = `<div class="ph"><div><a href="#guidelines" class="meta">‹ All guidelines</a><h1>${esc(g.title)}</h1>
+      <div class="sub">${esc(g.purpose)}<br><span class="meta">${esc(g.where)} · ${g.version ? `edited, version ${g.version}` : "built-in text"}</span></div></div></div>
+    ${g.locked ? `<div class="card warn"><b>🔒 Hard rule.</b> It keeps the studio inside the law and YouTube's guidelines and is added to every AI step that plans or writes content.
+      Saving a change asks for a confirmation. The AI never drafts it. ${esc(g.notes || "")}</div>` : ""}
+    ${g.notes && !g.locked ? `<div class="meta">${esc(g.notes)}</div>` : ""}
+    <div class="card"><textarea id="glText" rows="22" style="width:100%;font-family:ui-monospace,Menlo,monospace;font-size:12px">${esc(g.text)}</textarea>
+      <div class="row" style="margin-top:8px"><input id="glReason" class="grow" placeholder="Why this change? (kept in the history)" maxlength="400">
+        <input id="glExpect" class="grow" placeholder="What should improve? (optional)" maxlength="300"></div>
+      <div class="row" style="margin-top:8px"><button class="primary" id="glSave">Save as a new version</button>
+        <button class="small" id="glUndo" ${g.version ? "" : "disabled"}>↶ Undo last change</button>
+        <button class="small" id="glReset" ${g.version ? "" : "disabled"}>Back to the built-in text</button>
+        <span class="grow"></span><span class="meta" id="glMsg"></span></div></div>
+    <h2>Concerns <span class="meta">${g.concerns.length}</span></h2>
+    <div class="card">${g.concerns.length ? g.concerns.map((c) => `<div class="row"><div class="grow"><b>${esc(c.concern)}</b>
+        <div class="meta">${esc(c.by)} · ${when(c.at)}${c.count > 1 ? ` · raised ${c.count}×` : ""}${c.evidence ? " · " + esc(c.evidence) : ""}</div></div>
+        ${g.locked ? "" : `<button class="small" data-draft="${esc(c.id)}">✨ Draft a change</button>`}
+        <button class="small ghost" data-close="${esc(c.id)}">Dismiss</button></div>`).join("")
+      : `<div class="meta">None. The growth analysis and the agents add one here when the data or their work speaks against this instruction.</div>`}
+      <div class="row" style="margin-top:8px"><input id="glConcern" class="grow" placeholder="Something wrong, missing or limiting? Say it in a sentence" maxlength="600">
+        <button class="small" id="glAdd">Add a concern</button></div>
+      <div class="meta" style="margin-top:6px">✨ Draft a change is one AI call, only when you click it. It fills the box above so you can read, edit and save it.</div></div>
+    <h2>History</h2>
+    <div class="card flush">${g.history.length ? g.history.map((h) => `<div class="trow"><div class="grow"><b>Version ${h.v}</b> ${h.builtin ? `<span class="pill">built-in text</span>` : ""}
+        <div class="meta">${when(h.at)} · ${esc(h.by)}${h.reason ? " · " + esc(h.reason) : ""}</div>
+        ${h.expected ? `<div class="meta">Should improve: ${esc(h.expected)}</div>` : ""}</div>
+        ${h.text ? `<button class="small ghost" data-view="${h.v}">Load into the box</button>` : ""}</div>`).join("")
+      : `<div class="trow meta">Never amended: the built-in text is in use.</div>`}</div>
+    ${perf.length ? `<h2>Videos made with each version</h2><div class="card flush">${perf.map((p) => `<div class="trow"><b>${p.version ? "Version " + p.version : "Built-in text"}</b>
+      <span class="grow meta">${p.videos} video${p.videos > 1 ? "s" : ""} · ${p.on_youtube ? `${p.on_youtube} on YouTube · average watched ${p.avg_pct ?? "?"}%` : "none on YouTube yet"}${p.at_30s != null ? ` · ${p.at_30s}% still watching at 30 s` : ""}</span></div>`).join("")}
+      <div class="trow meta">Few videos can only suggest a difference. Compare after several.</div></div>` : ""}`;
+  const msg = (t, bad) => { const m = $("#glMsg"); m.textContent = t; m.style.color = bad ? "var(--bad, #c0392b)" : ""; };
+  const done = (what) => { toast(what); openGuideline(id); };
+  const confirmLocked = (what) => !g.locked || (confirm(`${what}\n\nThis is a hard rule: it keeps the studio inside the law and YouTube's guidelines. Change it anyway?`)
+    && prompt('Type CHANGE to confirm') === "CHANGE");
+  $("#glSave").onclick = async () => {
+    if (!confirmLocked("Save this version of the hard rule?")) return;
+    try { await api("PUT", `/api/guidelines/${encodeURIComponent(id)}`, { text: $("#glText").value, reason: $("#glReason").value, expected: $("#glExpect").value, confirm: g.locked }); done("Saved as a new version"); }
+    catch (e) { msg(e.message, true); }
+  };
+  $("#glUndo").onclick = async () => {
+    if (!confirmLocked("Undo the last change?")) return;
+    try { await api("POST", `/api/guidelines/${encodeURIComponent(id)}/undo`, { confirm: g.locked }); done("Went back one version"); } catch (e) { msg(e.message, true); }
+  };
+  $("#glReset").onclick = async () => {
+    if (!confirm("Go back to the built-in text? The history keeps every version.") || !confirmLocked("Return to the built-in text?")) return;
+    try { await api("POST", `/api/guidelines/${encodeURIComponent(id)}/reset`, { confirm: g.locked }); done("Back to the built-in text"); } catch (e) { msg(e.message, true); }
+  };
+  $("#glAdd").onclick = async () => {
+    try { await api("POST", `/api/guidelines/${encodeURIComponent(id)}/concerns`, { concern: $("#glConcern").value }); done("Concern added"); } catch (e) { msg(e.message, true); }
+  };
+  $$("[data-close]").forEach((b) => (b.onclick = async () => { await api("DELETE", `/api/guidelines/${encodeURIComponent(id)}/concerns/${b.dataset.close}`); openGuideline(id); }));
+  $$("[data-view]").forEach((b) => (b.onclick = () => { const h = g.history.find((x) => String(x.v) === b.dataset.view); if (h) { $("#glText").value = h.text; msg(`Version ${h.v} loaded - Save to use it again`); } }));
+  $$("[data-draft]").forEach((b) => (b.onclick = async () => {
+    const c = g.concerns.find((x) => x.id === b.dataset.draft);
+    b.disabled = true; msg("Drafting…");
+    try {
+      const r = await api("POST", `/api/guidelines/${encodeURIComponent(id)}/draft`, { concern: c.concern });
+      $("#glText").value = r.text; $("#glReason").value = (c.concern + " - " + r.what_changed).slice(0, 400);
+      msg("Drafted: " + r.what_changed + " Read it, then Save.");
+    } catch (e) { msg(e.message, true); } finally { b.disabled = false; }
+  }));
+}

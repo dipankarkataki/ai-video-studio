@@ -2,10 +2,16 @@
 
 Every tool has a clear contract: name, description, JSON-schema parameters, which agents may use it, and
 returns a dict {"ok": bool, "result"/"error": ..., "files": [paths relative to the session files folder]}.
+
+Dynamic tools have a lifecycle, recorded in their manifest: owner (the agent it was made for), uses, last_used,
+used_by. A tool made for a temporary agent is retired with that agent unless another agent used it; the Studio
+Doctor retires tools nobody used for a long time and failed ones. Retired = unregistered and archived (status
+"retired"), never deleted - restore() brings it back.
 """
 import json
 import re
 import shutil
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -80,6 +86,88 @@ def tool(name, description, params, agents, required=()):
         REGISTRY[name] = Tool(name, description, params, set(agents), fn, list(required))
         return fn
     return deco
+
+
+_manifest_lock = threading.Lock()
+
+
+def _manifest(name: str) -> Optional[dict]:
+    try:
+        return json.loads(_manifest_path(name).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _write_manifest(name: str, m: dict) -> None:
+    mp = _manifest_path(name)
+    tmp = mp.with_suffix(".tmp")
+    tmp.write_text(json.dumps(m, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(mp)
+
+
+def _touch(name: str, agent: str) -> None:
+    """Record a use of a dynamic tool (for its lifecycle)."""
+    with _manifest_lock:
+        m = _manifest(name)
+        if not m:
+            return
+        m["uses"] = int(m.get("uses", 0)) + 1
+        m["last_used"] = time.time()
+        m["used_by"] = sorted(set(m.get("used_by", [])) | {agent})
+        _write_manifest(name, m)
+
+
+def set_owner(name: str, agent: str) -> None:
+    with _manifest_lock:
+        m = _manifest(name)
+        if m and not m.get("owner"):
+            m["owner"] = agent
+            _write_manifest(name, m)
+
+
+def owned_by(agent: str) -> List[str]:
+    return [mp.parent.name for mp in TOOLS_DIR.glob("*/manifest.json")
+            if (_manifest(mp.parent.name) or {}).get("owner") == agent]
+
+
+def retire(name: str, why: str) -> bool:
+    with _manifest_lock:
+        m = _manifest(name)
+        if not m or m.get("status") == "retired":
+            return False
+        m.update(status="retired", retired_at=time.time(), retired_why=why, was=m.get("status"))
+        _write_manifest(name, m)
+    REGISTRY.pop(name, None)
+    return True
+
+
+def restore(name: str) -> bool:
+    with _manifest_lock:
+        m = _manifest(name)
+        if not m or m.get("status") != "retired":
+            return False
+        m.update(status=m.get("was") or "ready", restored_at=time.time())
+        _write_manifest(name, m)
+    if m["status"] == "ready":
+        REGISTRY[name] = Tool(name, m["description"], m.get("params", {}), set(m.get("agents") or ALL), None,
+                              m.get("required", []), dynamic=True)
+    return True
+
+
+def retire_if_unshared(name: str, owner: str) -> bool:
+    """Retire a tool made for a temporary agent unless another (non-builder) agent used it."""
+    m = _manifest(name) or {}
+    others = set(m.get("used_by", [])) - {owner, TOOLS_MGR}
+    return False if others else retire(name, f"made for temporary agent {owner}, used by no one else")
+
+
+def lifecycle() -> List[dict]:
+    out = []
+    for mp in sorted(TOOLS_DIR.glob("*/manifest.json")):
+        m = _manifest(mp.parent.name) or {}
+        out.append({k: m.get(k) for k in ("name", "description", "status", "version", "owner", "uses", "last_used",
+                                          "used_by", "created", "retired_at", "retired_why")})
+    return out
 
 
 S = {"type": "string"}
@@ -643,6 +731,8 @@ def execute(ctx: Ctx, name: str, args: dict) -> dict:
     if ctx.cancelled():
         raise Cancelled()
     ctx.tools_used.append(name)
+    if t.dynamic:
+        _touch(name, ctx.agent)
     try:
         return run_dynamic(ctx, name, args) if t.dynamic else t.fn(ctx, **args)
     except Cancelled:

@@ -18,3 +18,9 @@ DEVANAGARI = re.compile(r"[ऀ-ॿ]")
 
 def has_hindi(t) -> bool:
     return isinstance(t, str) and bool(DEVANAGARI.search(t))
+
+
+def rule() -> str:
+    """The language rule as it is now (the built-in text, or your amended version)."""
+    from app.studio import guidelines
+    return guidelines.get("language.rule")

@@ -63,8 +63,33 @@ def client() -> genai.Client:
 _slots = threading.BoundedSemaphore(GEMINI_MAX_PARALLEL)  # across ALL projects and BHIM
 
 
-def _retry(fn, attempts: int = 4, base_delay: float = 8.0, stoppable: bool = True):
-    """Retry transient API errors (rate limits, 5xx) with backoff and jitter. Safety blocks are not retried.
+RETRY_STATUS = {408, 429, 500, 502, 503, 504}
+
+
+def _transient(e: BaseException, idempotent: bool = True) -> bool:
+    """Worth trying again: the connection dropped or timed out (no answer came back, e.g. "Broken pipe" after a
+    long idle), or Google answered "busy / try later". Decided by the error's type first; the message check only
+    covers errors that carry no type or status. Bad requests, safety blocks and auth errors are never retried.
+    idempotent=False (a call that creates something billed, like a picture batch): only retried when the request
+    surely never arrived (couldn't connect) or Google answered - a drop mid-request might have created it already."""
+    import httpx2 as httpx
+    from google.genai import errors
+    if isinstance(e, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)):
+        return True
+    if isinstance(e, (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError,
+                      ConnectionError, TimeoutError)):
+        return idempotent
+    if isinstance(e, errors.APIError):
+        return getattr(e, "code", None) in RETRY_STATUS
+    msg = str(e)
+    if not idempotent:
+        return any(k in msg for k in ("429", "RESOURCE_EXHAUSTED", "503", "UNAVAILABLE"))
+    return any(k in msg for k in ("429", "RESOURCE_EXHAUSTED", "500", "502", "503", "504",
+                                  "UNAVAILABLE", "DEADLINE", "timed out", "Timeout"))
+
+
+def _retry(fn, attempts: int = 4, base_delay: float = 8.0, stoppable: bool = True, idempotent: bool = True):
+    """Retry transient errors (dropped connections, timeouts, rate limits, 5xx) with backoff and jitter. Safety blocks are not retried.
     At most GEMINI_MAX_PARALLEL calls run at once in the whole app, so several projects working together don't
     trip Google's rate limits (which would pause them all)."""
     for i in range(attempts):
@@ -79,9 +104,7 @@ def _retry(fn, attempts: int = 4, base_delay: float = 8.0, stoppable: bool = Tru
             raise
         except Exception as e:  # noqa: BLE001
             msg = str(e)
-            transient = any(k in msg for k in ("429", "RESOURCE_EXHAUSTED", "500", "502", "503", "504",
-                                                "UNAVAILABLE", "DEADLINE", "timed out", "Timeout"))
-            if not transient:
+            if not _transient(e, idempotent):
                 raise
             if i == attempts - 1:
                 if any(k in msg for k in ("429", "RESOURCE_EXHAUSTED", "quota")):
@@ -130,6 +153,26 @@ def tts(text_hi: str, voice: str, out_path: Path) -> None:
 
 # ---------------------------------------------------------------- images
 
+REF_MAX_SIDE = 1024     # px: the model works from inputs at about this size; larger only adds bytes
+REF_QUALITY = 88
+
+
+def ref_jpeg(path) -> bytes:
+    """A reference image as sent to the model: at most REF_MAX_SIDE px, JPEG - ~0.2-0.4 MB instead of a ~3 MB PNG.
+    Same look to the model, and a picture with several characters stays far below the request size limit (a
+    too-large request is refused as INVALID_ARGUMENT or cut off mid-upload as "Broken pipe"). Used by both
+    Draw now and Economy, so both modes send identical references."""
+    img = Image.open(path).convert("RGB")
+    img.thumbnail((REF_MAX_SIDE, REF_MAX_SIDE))
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=REF_QUALITY)
+    return buf.getvalue()
+
+
+def _ref(path) -> types.Part:
+    return types.Part.from_bytes(data=ref_jpeg(path), mime_type="image/jpeg")
+
+
 def _fit_16x9(img: Image.Image) -> Image.Image:
     img = img.convert("RGB")
     target = WIDTH / HEIGHT
@@ -145,26 +188,50 @@ def _fit_16x9(img: Image.Image) -> Image.Image:
 
 
 def image(prompt: str, out_path: Path, refs: Optional[List[Path]] = None, aspect: str = "16:9",
-          edit: Optional[Path] = None) -> None:
-    """Draw an image. With `edit`, the given image is changed as the prompt says (text allowed)."""
+          edit: Optional[Path] = None, fresh: bool = False) -> None:
+    """Draw an image. With `edit`, the given image is changed as the prompt says (text allowed).
+    The same request as before is reused from the picture memory for free; fresh=True asks for a new take."""
+    from app.ai import picture_memory
+    mem = None if edit else picture_memory.key(GEMINI_IMAGE_MODEL, prompt, aspect, refs)
+    if mem and not fresh and picture_memory.recall(mem, out_path):
+        picture_memory.count_saving(picture_memory.one_picture_price())
+        return
+    _draw_image(prompt, out_path, refs, aspect, edit)
+    if mem:
+        picture_memory.remember(mem, out_path)
+
+
+REF_INTRO = ("REFERENCE IMAGES are attached after this text. A CHARACTER SHEET shows ONE person from several angles "
+             "side by side: keep that person's face, build, hair, wardrobe and colours exactly, and draw them only ONCE. "
+             "An EXPRESSION SHEET shows the same person's face with different emotions: use it only to keep the face "
+             "identical and to pick the expression the scene needs. The STYLE reference sets only the art style, "
+             "rendering, colour grading and lighting quality: never copy its composition, people, objects, props or "
+             "light sources. Draw exactly the scene described below.\n\n")
+
+
+def ref_caption(lab: str) -> str:
+    """The words placed before each reference picture (one wording for the live and the batch request)."""
+    kind, _, name = lab.partition(":")
+    if kind == "character":
+        return f"CHARACTER SHEET - {name} (one person, several angles)"
+    if kind == "expressions":
+        return f"EXPRESSION SHEET - {name} (the same person's face, different emotions)"
+    return "STYLE reference (art style and colour grading only)" if lab == "style" else "Reference"
+
+
+def _draw_image(prompt: str, out_path: Path, refs: Optional[List[Path]], aspect: str, edit: Optional[Path]) -> None:
     if edit:
-        contents: list = [prompt, Image.open(edit)]
+        contents: list = [prompt, Image.open(edit)]   # the picture being changed: kept at full size
         ref_imgs = []
     else:
         contents = [f"{prompt}\n\n{NO_TEXT}"]
         # a ref is a path, or (label, path): "character:Reema" (a design sheet) or "style" (the approved look)
         labelled = [(r if isinstance(r, tuple) else ("reference", r)) for r in (refs or [])]
-        ref_imgs = [(lab, Image.open(p)) for lab, p in labelled if p and Path(p).exists()]
+        ref_imgs = [(lab, _ref(p)) for lab, p in labelled if p and Path(p).exists()]
     if ref_imgs:
-        contents[0] = ("REFERENCE IMAGES are attached after this text. A CHARACTER SHEET shows ONE person from two "
-                       "angles side by side: keep that person's face, build, hair, wardrobe and colours exactly, and "
-                       "draw them only ONCE. The STYLE reference sets only the art style, rendering, colour grading "
-                       "and lighting quality: never copy its composition, people, objects, props or light sources. "
-                       "Draw exactly the scene described below.\n\n" + contents[0])
+        contents[0] = REF_INTRO + contents[0]
         for lab, im in ref_imgs:
-            name = lab.split(":", 1)[1] if lab.startswith("character:") else ""
-            contents += [f"CHARACTER SHEET - {name} (one person, two angles)" if name else
-                         "STYLE reference (art style and colour grading only)" if lab == "style" else "Reference", im]
+            contents += [ref_caption(lab), im]
 
     def call():
         try:

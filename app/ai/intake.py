@@ -90,7 +90,8 @@ def _ai_labels(lines: List[str]) -> Dict[int, dict]:
     for start in range(0, len(lines), LINES_PER_CALL):
         block = lines[start:start + LINES_PER_CALL]
         text = "\n".join(f"{start + i + 1}: {ln}" for i, ln in enumerate(block))
-        res = llm._json(SYSTEM, text, SCHEMA, effort="low", max_tokens=16000)
+        from app.studio import guidelines
+        res = llm._json(guidelines.get("script.intake"), text, SCHEMA, effort="low", max_tokens=16000)
         for it in res.get("items", []):
             n = int(it.get("n", 0)) - 1
             if 0 <= n < len(lines):

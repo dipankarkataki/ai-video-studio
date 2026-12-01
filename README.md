@@ -21,6 +21,17 @@ The app opens on the **BHIM dashboard**. **BHIM**, the Studio Manager, is the si
 - **Safety:** AI-written code is checked (no subprocess, sockets, eval…), then runs in a macOS sandbox. It has no internet, can't read your files or `.env`, can only write in the chat's folder, gets no API keys and has a 3-minute limit. **Where no OS sandbox exists, code is not run at all.** Text from web pages, files and tool results is treated as data: BHIM won't follow instructions hidden in it.
 - **Storage:** chats and files live in `workspace/bhim/sessions/`, agent-made tools in `workspace/bhim/tools/`.
 
+#### How BHIM runs the agents
+
+- **Agents are specs, permissions are one source of truth.** An agent is a declarative spec (role, tools, rounds, model tier `main`/`fast`, budget). What an agent may call is exactly what it is shown: a tool's permission set.
+- **Budgets are hard caps.** Every agent task runs under a spending meter (`costs.meter`), its spend tagged `agent: <name>` on the Spend page. It stops before the next paid call once the task's budget is reached (*Settings → Cost*: per standing-agent task, and the cap for temporary agents); a budget stop is never retried.
+- **Agent Factory** (`app/bhim/factory.py`). When no standing agent fits, BHIM designs a temporary specialist in the planning call it already makes. The factory validates it (only allowed tools - never the studio's own controls; the fast model unless needed; the smallest budget), creates it, runs the task and **always destroys it** (also on failure or Stop). Every agent is recorded in `workspace/bhim/agent-history.jsonl`. Tools made for it are retired with it unless another agent used them. A design that recurs and succeeds can be made permanent (Doctor / Runs & queue). Temporary agents can't create further agents, and no agent changes the studio's own code - that becomes a reviewed brief for Claude Code.
+- **Skills and guidelines** (`app/bhim/skillbook.py`, skills in `app/bhim/skills/`). Each agent sees an index of the skills that fit it and opens one with `use_skill` (free). Lessons learned from BHIM's reviews wait as proposals and are used once seen in 2 tasks or approved on the Agents & tools page; they are advice only and linted (no links, code or overrides).
+- **Guidelines** (`app/studio/guidelines.py`, page `#guidelines`). Every instruction the studio gives to an AI is listed, readable, amendable as a numbered version, undoable and stamped on each new video; the built-in text is always the fallback and the hard rule is locked. See [docs/GUIDELINES.md](docs/GUIDELINES.md).
+- **Tools lifecycle.** Agent-built tools record owner, uses and last use; failed and long-unused tools are retired by the Doctor (archived; Restore brings them back).
+- **Studio agents** (sync, analysis, story scout, demand map, self-check, attention, Doctor) are defined once in `app/studio/hub.py` and run on the task runner (`app/core/tasks.py`): side by side, same-data agents take turns, a repeated request joins the running one, history survives restarts. BHIM sees them and starts them with `studio_status` / `run_studio_agent`.
+- **Queues leave nothing behind.** Video steps and chat turns run on keyed serial executors (`app/core/executors.py`): one video's steps in order, videos in parallel, on a bounded pool - no thread kept per video or chat.
+
 ---
 
 # Video Studio (Hindi videos)

@@ -24,7 +24,7 @@ def test_blend_keeps_main_numbers_and_mixes_text():
     assert h["script"] in g["script"] and genres.GENRES["comedy"]["script"] in g["script"]
     assert genres.GENRES["comedy"]["visual"] in g["visual"]
     assert "+" in g["label"]
-    assert genres.get("horror") == {**h, "id": "horror"}       # single genre unchanged
+    assert genres.get("horror") == {**h, "id": "horror", "about": genres._about("horror")}   # single genre + its description
     assert genres.get("bogus")["id"] == genres.DEFAULT_GENRE
     assert genres.has("horror+kids", "kids") and genres.main("kids+horror") == "kids"
 

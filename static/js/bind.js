@@ -17,6 +17,7 @@ function bind() {
 
   // script
   on("#saveScript", () => act(() => saveScript()));
+  on("#sTitleNew", () => newTitles("script", $("#sTitleNew"), $("#sTitleIdeas"), $("#sTitle")));
   on("#addScene", () => {
     data.script = collectScript();
     data.script.scenes.push({ narration_hi: "", visual_en: "", characters: [], fact_ids: [] });
@@ -131,8 +132,8 @@ function bind() {
   on("#retryImgs", () => act(() => api("POST", `${P}/images/retry-failed`), "Retrying…"));
   on("#makePending", () => act(() => api("POST", `${P}/clips/make-pending`), "Making missing clips…"));
   on("#assembleBtn", () => act(async () => { if ($("#voiceSel")) await saveSettings(); return api("POST", `${P}/assemble`); }, "Assembling…"));
-  on("#approveFinal", () => confirm("Approve the final video?\n\nThe YouTube kit is written, then all intermediate images, clips, voice files and test files are DELETED. This cannot be undone.")
-    && act(() => api("POST", `${P}/final/approve`), "Approved! Writing YouTube kit & cleaning up…"));
+  on("#approveFinal", () => confirm("Approve the final video?\n\nThe YouTube kit is written. Every file is kept - you can re-open and edit this video later. Files are deleted only when you delete the project.")
+    && act(() => api("POST", `${P}/final/approve`), "Approved! Writing the YouTube kit…"));
 
   $$(".shot").forEach((el) => {
     const id = el.dataset.shot;

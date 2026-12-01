@@ -13,10 +13,10 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.ai import voices
-from app.api import (approvals, grow, publish_page, assistant, bhim, branding as branding_api, channels as channels_api, editing, files,
-                     health, projects, sounds, spend, system, workspace)
+from app.api import (approvals, grow, publish_page, assistant, bhim, branding as branding_api, channels as channels_api, doctor as doctor_api, agents as agents_api, guidelines as guidelines_api,
+                     editing, files, health, projects, sounds, spend, system, workspace)
 from app.bhim import store as bstore
-from app.core import config, instance, logs
+from app.core import config, instance, logs, metrics
 from app.core.security import local_only
 from app.studio import branding, channels, storage
 
@@ -72,13 +72,10 @@ def _start_autopilot() -> None:
 
     def loop():
         _t.sleep(120)                       # let the studio start first
-        while True:
-            try:
-                did = growth.autopilot_tick()
-                if did:
-                    logs.get("growth").info("autopilot: %s", did)
-            except Exception as e:  # noqa: BLE001 - never stop the loop
-                logs.get("growth").warning("autopilot: %s", str(e)[:200])
+        from app.core import tasks
+        while True:      # a background task (listed on Runs & queue while it works; quiet when nothing was due)
+            tasks.submit("autopilot", "Growth autopilot: sync, analysis, demand map", lambda say: growth.autopilot_tick(),
+                         key="autopilot", link="#grow", quiet=True)
             _t.sleep(3 * 3600)
     threading.Thread(target=loop, daemon=True, name="growth-autopilot").start()
 
@@ -90,11 +87,17 @@ async def lifespan(_app: FastAPI):
     from app.bhim import orchestrator
     orchestrator.recover_on_startup()
     recover_interrupted_jobs()
+    from app.core import tasks
+    tasks.restore()                      # the agents' history (interrupted ones marked)
+    from app.bhim import factory
+    factory.load_custom()                # agents promoted from the Agent Factory
     from app.studio import backup, trash
     trash.purge_expired()
     backup.start_daily()
     _start_autopilot()
     _start_db()
+    from app.studio import doctor
+    doctor.start_background()            # the Studio Doctor audits in the background (free: local data only)
     logs.get("app").info("AI Video Studio started")
     yield
     instance.release()
@@ -103,6 +106,7 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="AI Video Studio", lifespan=lifespan)
 app.middleware("http")(local_only)
 app.middleware("http")(logs.request_errors)
+app.middleware("http")(metrics.middleware)      # local timings for the Doctor's UX audit
 
 
 @app.middleware("http")
@@ -114,7 +118,7 @@ async def fresh_ui(request, call_next):
     return resp
 
 for r in (system, health, workspace, projects, approvals, editing, assistant, sounds, channels_api, branding_api, files, spend,
-          bhim, grow, publish_page):
+          bhim, grow, publish_page, doctor_api, agents_api, guidelines_api):
     app.include_router(r.router)
 
 # ---------------------------------------------------------------- files + UI

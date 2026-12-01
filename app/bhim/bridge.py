@@ -230,3 +230,35 @@ def control_video_project(ctx: Ctx, action: str, project: str = "", part: int = 
     except HTTPException as e:
         raise ValueError(str(e.detail))
     raise ValueError(f"Unknown action {action}")
+
+
+# ================================================================ the studio's own agents (BHIM orchestrates them)
+
+@tool("studio_status", "What the studio's background agents are doing: YouTube sync, growth analysis, story scout, "
+      "demand map, self-check, attention model, Studio Doctor - running, queued and recent results.",
+      {}, {BHIM, CREATOR})
+def studio_status(ctx: Ctx):
+    from app.studio import hub
+    rows = hub.status("*")[:15]
+    return {"ok": True, "result": {"agents": hub.catalog(), "tasks": [
+        {k: t.get(k) for k in ("kind", "title", "state", "message", "error", "scope")} for t in rows]}}
+
+
+@tool("run_studio_agent", "Start one of the studio's background agents: sync (YouTube data + analysis), analyze, "
+      "stories (story scout), demand (demand map), selfcheck, attention, doctor. If it is already running, this "
+      "joins it (nothing is paid twice). channel = a channel profile name or id (default: the active profile).",
+      {"agent": S, "channel": S}, {BHIM}, required=("agent",))
+def run_studio_agent(ctx: Ctx, agent: str, channel: str = ""):
+    from app.studio import channels, growth, hub
+    if agent not in hub.AGENTS:
+        return {"ok": False, "error": f"Unknown studio agent '{agent}'. Choose: {', '.join(hub.AGENTS)}"}
+    ch = next((c for c in channels.list_all() if channel and channel.lower() in (c["id"], c["name"].lower())), None)
+    if channel and not ch:
+        return {"ok": False, "error": f"No channel profile called '{channel}'"}
+    try:
+        t = hub.start(agent, ch["id"] if ch else growth.active())
+    except hub.NotConnected as e:
+        return {"ok": False, "error": str(e)}
+    return {"ok": True, "result": {"task": t["id"], "state": t["state"], "title": t["title"],
+                                   "note": "It runs in the background; Runs & queue shows its progress."}}
+

@@ -1,13 +1,20 @@
 """The specialised agents. Each runs its own Gemini tool loop on one task and returns the standard response:
 {task_id, status, summary, output_text, files, tools_used, validation, errors, pending}.
-Agents never talk to each other directly - delegation goes through BHIM (the orchestrator)."""
+Agents never talk to each other directly - delegation goes through BHIM (the orchestrator).
+
+An agent is a declarative spec: name, role, tools (an allow-list), rounds, model tier ("main" | "fast") and a
+budget. The standing agents are below; BHIM's Agent Factory (factory.py) adds temporary ones at run time and
+removes them when their task is done. Every task runs under a spending meter: spend is tagged with the agent, and
+the agent stops the moment its budget is reached (a hard cap, checked every round)."""
 import json
+import threading
 import time
-from typing import Dict, List
+from typing import Dict, List, Union
 
 from google.genai import types
 
-from app.core import config
+from app.core import config, costs
+from app.studio import guidelines
 from app.core.errors import QuotaExhausted
 from app.ai.gemini import _retry, client
 from app.bhim import store, tools
@@ -85,7 +92,8 @@ videos, e-books, courses, reports, presentations, campaigns…) by assembling wo
         "name": "BHIM (direct)", "emoji": "🧠", "rounds": 14,
         "tools": ["run_python", "web_research", "fact_check", "create_document", "create_spreadsheet", "save_svg",
                   "convert_file", "read_file", "save_text", "list_files", "inspect_file",
-                  "video_project_info", "import_from_video_project", "apply_to_video_project"],
+                  "video_project_info", "import_from_video_project", "apply_to_video_project",
+                  "studio_status", "run_studio_agent"],
         "extra": ["install_package"],
         "role": """You are BHIM, the studio manager, executing a technical task yourself: code, calculations, data
 processing, file transformations, small utilities. Use run_python (sandboxed) and inspect the output; fix
@@ -93,7 +101,50 @@ errors and re-run. Never claim code ran if it didn't; return the files you produ
     },
 }
 
-COMMON_EXTRA = ["request_tool"]
+COMMON_EXTRA = ["request_tool", "use_skill", "propose_lesson", "flag_guideline"]
+_registry_lock = threading.RLock()   # AGENTS gains/loses temporary agents while others run
+
+
+def grant(agent_id: str, names) -> None:
+    """Permission is ONE source of truth - the tool's `agents` set: what an agent may call is exactly what it is
+    shown. A spec's "tools" list is turned into grants here."""
+    for n in names:
+        if n in tools.REGISTRY:
+            tools.REGISTRY[n].agents.add(agent_id)
+
+
+for _aid, _spec in AGENTS.items():          # the standing agents' grants
+    grant(_aid, _spec["tools"])
+
+
+def get(agent: Union[str, dict]) -> dict:
+    """The spec of a standing or temporary agent (or the spec itself)."""
+    if isinstance(agent, dict):
+        return agent
+    with _registry_lock:
+        return AGENTS[agent]
+
+
+def register(agent_id: str, spec: dict) -> None:
+    with _registry_lock:
+        AGENTS[agent_id] = spec
+
+
+def unregister(agent_id: str) -> None:
+    with _registry_lock:
+        AGENTS.pop(agent_id, None)
+
+
+def budget_of(spec: dict) -> float:
+    """The hard spending cap of one task by this agent."""
+    from app.studio import prefs
+    if spec.get("temporary"):
+        return min(float(spec.get("budget_usd") or prefs.value("TEMP_AGENT_MAX_USD")), float(prefs.value("TEMP_AGENT_MAX_USD")))
+    return float(spec.get("budget_usd") or prefs.value("AGENT_TASK_BUDGET_USD"))
+
+
+def model_of(spec: dict) -> str:
+    return config.GEMINI_FAST_MODEL if spec.get("model") == "fast" else config.GEMINI_TEXT_MODEL
 
 FINISH = types.FunctionDeclaration(name="finish", description="Finish the task and report the result to BHIM.",
                                    parameters_json_schema={"type": "object", "properties": {
@@ -106,6 +157,28 @@ FINISH = types.FunctionDeclaration(name="finish", description="Finish the task a
                                        "required": ["status", "summary"]})
 
 EXTRA_DECLS = {
+    "use_skill": types.FunctionDeclaration(
+        name="use_skill", description="Load the full instructions of one of your skills (see the SKILLS list in your "
+                                       "instructions). Free. Do it before starting work the skill covers.",
+        parameters_json_schema={"type": "object", "properties": {
+            "name": {"type": "string", "description": "the skill's name, exactly as listed"}}, "required": ["name"]}),
+    "propose_lesson": types.FunctionDeclaration(
+        name="propose_lesson", description="Note ONE general, reusable instruction that would make your future work "
+                                           "better (a repeatable mistake you noticed). It is only a proposal: it "
+                                           "reaches prompts once it is seen again or the creator approves it. Never put "
+                                           "task content, links or permissions in it. At most 3 per task.",
+        parameters_json_schema={"type": "object", "properties": {
+            "lesson": {"type": "string", "description": "one imperative sentence, 20-300 characters"},
+            "why": {"type": "string", "description": "what went wrong that it prevents"}}, "required": ["lesson"]}),
+    "flag_guideline": types.FunctionDeclaration(
+        name="flag_guideline", description="Flag an instruction the studio gives to an AI that looks wrong, missing, "
+                                           "contradictory or limiting, with evidence. It only adds a concern to the "
+                                           "Guidelines page; the creator decides. Never include links or code. At most "
+                                           "2 per task.",
+        parameters_json_schema={"type": "object", "properties": {
+            "id": {"type": "string", "description": "the guideline id, e.g. script.writer"},
+            "concern": {"type": "string", "description": "what is wrong or missing, 15-600 characters"},
+            "evidence": {"type": "string", "description": "what you saw that shows it"}}, "required": ["id", "concern"]}),
     "request_tool": types.FunctionDeclaration(
         name="request_tool", description="Ask BHIM for a capability you don't have (the Tools Manager will find or "
                                          "build a tool and register it for you; it then appears in your tools).",
@@ -142,6 +215,16 @@ EXTRA_DECLS = {
                                                              "used word for word (length is measured from it; leave "
                                                              "duration_min 0)"}},
             "required": ["topic", "genre"]}),
+    "request_specialist": types.FunctionDeclaration(
+        name="request_specialist", description="Ask BHIM to create a temporary specialist agent for a part of your "
+                                               "task that none of the standing agents does well. It is created, does "
+                                               "that part, and is removed. Use it rarely - only for real gaps.",
+        parameters_json_schema={"type": "object", "properties": {
+            "objective": {"type": "string"}, "instructions": {"type": "string"}, "expected_output": {"type": "string"},
+            "input_files": {"type": "array", "items": {"type": "string"}},
+            "specialist": {"type": "object", "description": "name, purpose, role, tools (registered names), model "
+                                                            "(fast|main), budget_usd, rounds"}},
+            "required": ["objective", "instructions", "expected_output", "specialist"]}),
     "install_package": types.FunctionDeclaration(
         name="install_package", description="Install a proven Python package (pip name) so tools can import it. "
                                             "Vetted packages install immediately; others ask the user to approve.",
@@ -171,11 +254,11 @@ def _decl(t: tools.Tool) -> types.FunctionDeclaration:
 
 
 def _declarations(agent: str) -> List[types.FunctionDeclaration]:
-    spec = AGENTS[agent]
-    decls = [_decl(tools.REGISTRY[n]) for n in spec["tools"] if n in tools.REGISTRY]
-    decls += [_decl(t) for t in tools.REGISTRY.values() if t.dynamic and agent in t.agents]
-    decls += [EXTRA_DECLS[n] for n in spec.get("extra", []) + COMMON_EXTRA if n in EXTRA_DECLS and not
-              (agent == TOOLS_MGR and n == "request_tool")]
+    spec = get(agent)
+    decls = [_decl(t) for t in list(tools.REGISTRY.values()) if agent in t.agents]   # granted = shown
+    extra = spec.get("extra", []) + COMMON_EXTRA + ([] if spec.get("temporary") else ["request_specialist"])
+    decls += [EXTRA_DECLS[n] for n in extra if n in EXTRA_DECLS and not
+              (agent == TOOLS_MGR and n in ("request_tool", "request_specialist"))]
     return decls + [FINISH]
 
 
@@ -199,19 +282,50 @@ def brief(task: dict, files: List[dict], dep_results: List[dict]) -> str:
     return "\n".join(lines)
 
 
-def run(agent: str, task: dict, ctx: Ctx, dep_results: List[dict]) -> dict:
-    spec = AGENTS[agent]
+def run(agent: str, task: dict, ctx: Ctx, dep_results: List[dict], spent_before: float = 0.0) -> dict:
+    """Run one task with one agent, inside its spending meter (spend tagged 'agent: <name>'). The budget covers
+    the whole task: spent_before = what earlier attempts of the same task already spent."""
+    spec = get(agent)
+    token = costs.step.set(f"agent: {spec['name']}")
+    try:
+        with costs.meter(agent) as m:
+            out = _run(agent, spec, task, ctx, dep_results, m, spent_before)
+        out["usd"] = round(m.usd, 4)
+        return out
+    finally:
+        costs.step.reset(token)
+
+
+def _skills_text(agent: str, spec: dict) -> str:
+    """The skill index and the guidelines this agent has learned (empty if none)."""
+    from app.bhim import skillbook
+    try:
+        t = skillbook.prompt_for(agent, temporary=bool(spec.get("temporary")))
+    except Exception:  # noqa: BLE001 - a damaged notebook must never stop an agent
+        return ""
+    return "\n\n" + t if t else ""
+
+
+def _run(agent: str, spec: dict, task: dict, ctx: Ctx, dep_results: List[dict], spent: "costs.Meter",
+         spent_before: float = 0.0) -> dict:
+    budget = budget_of(spec)
     d = store.load(ctx.sid)
     contents = [types.Content(role="user", parts=[types.Part(text=brief(task, d["files"], dep_results))])]
     seen_notes = len(d.get("notes", []))
-    system = (spec["role"] + "\n\nNEVER re-implement standard file formats or algorithms by hand (QR/barcodes, PPTX/DOCX/XLSX internals, PDF parsing, image/audio codecs, compression, encryption, charts…). If a library you need is missing, get it with install_package (or request_tool) - proven packages, not home-made code.\n\nRules: work only on your task; never invent results; never claim a file or "
+    system = (guidelines.get(f"agent.{agent}", spec["role"]) + _skills_text(agent, spec) + "\n\nNEVER re-implement standard file formats or algorithms by hand (QR/barcodes, PPTX/DOCX/XLSX internals, PDF parsing, image/audio codecs, compression, encryption, charts…). If a library you need is missing, get it with install_package (or request_tool) - proven packages, not home-made code.\n\nRules: work only on your task; never invent results; never claim a file or "
               "action exists unless a tool returned it; if something can't be done, finish with status failed "
               "and explain. Language of deliverables (documents, voice-overs, scripts): match the user's request. "
               "Your own messages, summaries and explanations to the user are always in English (Hinglish only to quote "
               "Hindi content).")
-    for rnd in range(spec["rounds"]):
+    for rnd in range(int(spec["rounds"])):
         if ctx.cancelled():
             raise Cancelled()
+        if spent_before + spent.usd >= budget:   # hard cap for the whole task: stop before the next paid call
+            ctx.log(f"💰 budget reached (${spent_before + spent.usd:.2f} of ${budget:.2f}) - stopping")
+            out = _result(task, ctx, "failed", f"Stopped at its budget (${budget:.2f}) after {rnd} rounds.", "",
+                          [], f"budget of ${budget:.2f} reached", "raise the budget or split the task")
+            out["budget_stop"] = True
+            return out
         notes = store.load(ctx.sid).get("notes", [])
         if len(notes) > seen_notes:  # the user added instructions while we were working
             new = [n["text"] for n in notes[seen_notes:]]
@@ -221,7 +335,7 @@ def run(agent: str, task: dict, ctx: Ctx, dep_results: List[dict]) -> dict:
         cfg = types.GenerateContentConfig(
             system_instruction=system, tools=[types.Tool(function_declarations=_declarations(agent))],
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True))
-        resp = _retry(lambda: client().models.generate_content(model=config.GEMINI_TEXT_MODEL, contents=contents,
+        resp = _retry(lambda: client().models.generate_content(model=model_of(spec), contents=contents,
                                                                config=cfg))
         calls = resp.function_calls or []
         if not calls:
@@ -252,12 +366,45 @@ def run(agent: str, task: dict, ctx: Ctx, dep_results: List[dict]) -> dict:
 
 def _call(name: str, args: dict, ctx: Ctx, task: dict) -> dict:
     orch = ctx.orchestrator
+    if name == "use_skill":
+        from app.bhim import skillbook
+        text = skillbook.read(str(args.get("name", "")), ctx.agent)
+        if text is None:
+            return {"ok": False, "error": "No such skill for you. Names: " + ", ".join(
+                x["name"] for x in skillbook.catalog(ctx.agent))}
+        ctx.tools_used.append(f"skill:{args['name']}")
+        return {"ok": True, "result": text}
+    if name == "propose_lesson":
+        from app.bhim import skillbook
+        if ctx.tools_used.count("propose_lesson") >= 3:
+            return {"ok": False, "error": "Enough proposals for this task."}
+        ctx.tools_used.append("propose_lesson")
+        item = skillbook.learn(skillbook.key_for(get(ctx.agent), ctx.agent), str(args.get("lesson", "")),
+                               str(args.get("why", "")), source="agent", task=task["id"])
+        return {"ok": True, "result": "noted (a proposal - it is used once confirmed)"} if item else \
+            {"ok": False, "error": "Not accepted: one clear sentence of 20-300 characters, no links, code or permissions."}
+    if name == "flag_guideline":
+        from app.studio import guidelines as _g
+        if ctx.tools_used.count("flag_guideline") >= 2:
+            return {"ok": False, "error": "Enough flags for this task."}
+        gid = str(args.get("id", ""))
+        if gid not in _g.CATALOG or _g.CATALOG[gid].locked:
+            return {"ok": False, "error": "No such instruction. Ids: " + ", ".join(
+                k for k, v in _g.CATALOG.items() if not v.locked)}
+        ctx.tools_used.append("flag_guideline")
+        item = _g.add_concern(gid, str(args.get("concern", "")), str(args.get("evidence", "")), by=f"agent: {ctx.agent}")
+        return {"ok": True, "result": "noted on the Guidelines page"} if item else \
+            {"ok": False, "error": "Not accepted: 15-600 characters, no links, code or orders."}
     if name == "request_tool":
         return orch.request_tool(ctx, task, args.get("capability", ""), args.get("inputs_and_outputs", ""))
     if name == "delegate_to_content_writer":
         return orch.subtask(ctx, task, CONTENT, args)
     if name == "delegate_to_media":
         return orch.subtask(ctx, task, MEDIA, args)
+    if name == "request_specialist":
+        if get(ctx.agent).get("temporary"):
+            return {"ok": False, "error": "A temporary agent can't create further agents - finish your part."}
+        return orch.subtask(ctx, task, "new", args)
     if name == "start_video_project":
         return orch.start_video_project(ctx, args)
     if name == "install_package":

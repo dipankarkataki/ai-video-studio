@@ -11,11 +11,15 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from app.core import config, costs
+import tempfile
+
+from app.core import config, costs, logs
 from app.ai import gemini, llm
 from app.studio import dialogue, storage
 from app.media import sfx
 from app.pipeline import voice as pipeline_voice
+
+logs.LOG_DIR = Path(tempfile.mkdtemp(prefix="studio-test-logs-"))   # tests never write into the studio's real log
 
 TTS_CALLS: list = []
 IMAGE_CALLS: list = []
@@ -33,8 +37,8 @@ def fake_tts(text, voice, out):
        str(out))
 
 
-def fake_image(prompt, out, refs=None, aspect="16:9", edit=None):
-    IMAGE_CALLS.append({"prompt": prompt, "refs": [str(r) for r in (refs or [])]})
+def fake_image(prompt, out, refs=None, aspect="16:9", edit=None, fresh=False):
+    IMAGE_CALLS.append({"prompt": prompt, "refs": [str(r) for r in (refs or [])], "fresh": fresh})
     out.parent.mkdir(parents=True, exist_ok=True)
     Image.new("RGB", (1920, 1080), tuple(random.randint(40, 220) for _ in range(3))).save(out)
 
@@ -122,6 +126,15 @@ def studio(tmp_path, monkeypatch):
     from app.ai import intake
     monkeypatch.setattr(intake, "_ai_labels", lambda lines: {})   # tests never call the real AI
     monkeypatch.setattr(costs, "DIR", tmp_path / "_costs")
+    from app.ai import picture_memory
+    monkeypatch.setattr(picture_memory, "DIR", tmp_path / "_picture_memory")
+    from app.studio import doctor
+    monkeypatch.setattr(doctor, "FILE", tmp_path / "_doctor.json")
+    monkeypatch.setattr(doctor, "start_background", lambda: None)
+    import app.main as _main               # no background autopilot/backup loops from the app's start-up in tests
+    monkeypatch.setattr(_main, "_start_autopilot", lambda: None)
+    from app.studio import backup as _backup
+    monkeypatch.setattr(_backup, "start_daily", lambda: None)
     monkeypatch.setattr(config, "BACKUP_DIR", str(tmp_path / "_backups"))
     from app.studio import prefs
     monkeypatch.setattr(prefs, "FILE", tmp_path / "_settings.json")
@@ -189,6 +202,20 @@ def _isolated_settings_and_db(tmp_path, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "")
     db.reset()
     monkeypatch.setattr(prefs, "FILE", tmp_path / "_settings.json")
+    from app.core import tasks
+    monkeypatch.setattr(tasks, "FILE", tmp_path / "_agent_tasks.json")
+    from app.core import metrics
+    monkeypatch.setattr(metrics, "FILE", tmp_path / "_metrics.json")
+    metrics.reset()
+    from app.bhim import factory, skillbook, tools as btools
+    from app.studio import guidelines
+    monkeypatch.setattr(guidelines, "DIR", tmp_path / "_guidelines")
+    guidelines._cache.clear()
+    monkeypatch.setattr(skillbook, "FILE", tmp_path / "_skillbook.json")
+    monkeypatch.setattr(factory, "HISTORY", tmp_path / "_agent_history.jsonl")
+    monkeypatch.setattr(factory, "CUSTOM_DIR", tmp_path / "_custom_agents")
+    monkeypatch.setattr(btools, "TOOLS_DIR", tmp_path / "_tools")
+    (tmp_path / "_tools").mkdir(exist_ok=True)
     from app.media import disclaimer
     monkeypatch.setattr(disclaimer, "CACHE", tmp_path / "_disclaimers")
     yield

@@ -103,7 +103,7 @@ COACH_SCHEMA = {"type": "object", "properties": {
         "title": {"type": "string"}, "kind": {"type": "string", "enum": ["data", "learning", "quality", "cost", "system", "workflow"]},
         "priority": {"type": "string", "enum": ["now", "soon", "later"]},
         "steps": {"type": "array", "items": {"type": "string"}},
-        "needs": {"type": "array", "items": {"type": "string"}, "description": "data / a setting / money / hardware / your time"},
+        "needs": {"type": "array", "items": {"type": "string"}, "description": "data / a setting / money / hardware / your time / code change (the studio itself must be built or changed)"},
         "expected_impact": {"type": "string"}, "evidence": EVIDENCE},
         "required": ["title", "kind", "priority", "steps", "needs", "expected_impact", "evidence"]}}},
     "required": ["stage", "recommendations"]}
@@ -126,7 +126,8 @@ def coach(cid: Optional[str] = None) -> dict:
     costs.project.set("other")
     costs.step.set("self-check")
     f = facts()
-    res = llm._json(COACH_SYSTEM, json.dumps(f, ensure_ascii=False), COACH_SCHEMA, effort="medium", max_tokens=12000)
+    from app.studio import guidelines
+    res = llm._json(guidelines.get("selfcheck.coach"), json.dumps(f, ensure_ascii=False), COACH_SCHEMA, effort="medium", max_tokens=12000)
     out = {"at": time.time(), "facts": f, **res}
     name = f"selfcheck-{f['profile']}.json" if f["profile"] else "selfcheck.json"
     growth._write(name, out)

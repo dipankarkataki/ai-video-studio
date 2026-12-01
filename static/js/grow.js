@@ -31,7 +31,10 @@ function spark(points, w = 120, h = 28) {
 
 function growRender() {
   const g = GROW, yt = g.youtube, ins = g.insights || {};
-  const job = g.job.state === "running" ? `<div class="banner">⏳ <span class="grow">${esc(g.job.message)}</span></div>`
+  const active = (g.job.tasks || []).filter((t) => ["queued", "running"].includes(t.state));
+  const job = active.length ? `<div class="banner agents">${active.map((t) => `<div class="row"><span>${t.state === "queued" ? "⏳" : "▶"}</span>
+      <b>${esc(t.title)}</b><span class="meta grow">${esc(t.message)}</span></div>`).join("")}
+      <div class="meta">Agents work side by side - you can start others meanwhile. <a href="#runs">Runs &amp; queue ›</a></div></div>`
     : g.job.state === "error" ? `<div class="banner bad">⚠️ <span class="grow">${esc(g.job.error)}</span></div>` : "";
   $("#growJob").textContent = yt.synced_at ? `synced ${new Date(yt.synced_at * 1000).toLocaleString()}` : "";
   $("#main").innerHTML = `<div class="ph"><div><h1>Grow</h1><div class="sub">BHIM studies what really happens on YouTube and makes every next video better.</div></div></div>
@@ -78,7 +81,7 @@ function growKpis(g) {
   const tile = (n, l, extra = "") => `<div class="kpi"><div class="n">${n}</div><div class="l">${l}</div>${extra}</div>`;
   return `<div class="card"><div class="row"><b>📺 ${esc(ch.title || "")}</b>
       <span class="meta">${g.profile?.name ? `profile: ${esc(g.profile.name)}` : "all channels - pick one in the switcher (top left) to see its own data"}</span>
-      <span class="grow"></span><button class="small" id="growSync" ${g.job.state === "running" ? "disabled" : ""}>↻ Sync now</button></div>
+      <span class="grow"></span><button class="small" id="growSync" ${growBusy("sync") ? "disabled" : ""}>↻ Sync now</button></div>
     <div class="yt-accounts">${(g.youtube.accounts || []).map((a) => `<span class="yt-acc"><img src="${esc(a.thumb || "")}" alt="">${esc(a.title)}
         ${a.id === g.profile?.youtube ? `<span class="pill">shown</span>` : ""}
         ${a.can_upload ? `<span class="pill ok">can upload</span>` : `<a href="/api/youtube/connect"><button class="small">Reconnect to upload</button></a>`}
@@ -121,7 +124,7 @@ function growNext(ins) {
         <div class="meta" title="${esc(n.why + (n.signal ? " - " + n.signal : ""))}">${esc(cut(n.why, 130))}</div></div>
         <button class="small primary" data-make="${i}">Make →</button></div>`).join("")
       : `<div class="meta">Ideas appear after the first analysis.</div>`}
-    <button class="small" id="growRefresh" ${GROW.job.state === "running" ? "disabled" : ""} style="margin-top:8px">✨ New ideas</button></div>`;
+    <button class="small" id="growRefresh" ${growBusy("analyze", "sync") ? "disabled" : ""} style="margin-top:8px">✨ New ideas</button></div>`;
 }
 
 function growFix(ins) {
@@ -155,12 +158,18 @@ function growVideos(g) {
 }
 
 function growPlaybook(g) {
-  const row = (x, scope) => `<div class="lesson ${x.active === false ? "off" : ""}"><span class="tag">${esc(x.area)}</span>
-    <div class="grow">${esc(x.lesson)}<div class="meta">${esc(x.source)} · confidence ${Math.round((x.confidence || 0) * 100)}%${x.evidence ? " · " + esc(x.evidence.slice(0, 120)) : ""}</div></div>
+  const use = g.lesson_use || {};
+  const state = (x) => x.superseded_by ? `<span class="pill" title="A newer lesson says it better">replaced</span>`
+    : x.active === false ? "" : use[x.id] === "used" ? `<span class="pill ok" title="Sent to the AI on every script, picture and title">in use</span>`
+    : use[x.id] ? `<span class="pill wait" title="${esc(use[x.id])}">waiting</span>` : "";
+  const row = (x, scope) => `<div class="lesson ${x.active === false || x.superseded_by ? "off" : ""}"><span class="tag">${esc(x.area)}</span>
+    <div class="grow">${esc(x.lesson)} ${state(x)}${x.pinned || ["creator", "fix", "inspector"].includes(x.source) ? ` <span class="pill" title="Always used">📌 rule</span>` : ""}
+      <div class="meta">${esc(x.source)} · confidence ${Math.round((x.confidence || 0) * 100)}%${x.evidence ? " · " + esc(x.evidence.slice(0, 120)) : ""}${use[x.id] && use[x.id] !== "used" ? " · waiting: " + esc(use[x.id]) : ""}</div></div>
     <button class="small ghost" data-ltoggle="${esc(x.id)}" data-scope="${scope}" data-on="${x.active === false ? 0 : 1}" title="Switch on/off">${x.active === false ? "Off" : "On"}</button>
     <button class="small ghost" data-ldel="${esc(x.id)}" data-scope="${scope}" title="Delete">✕</button></div>`;
   return `<div class="card"><h3>📘 Playbook - what BHIM has learned</h3>
-    <div class="meta">Every script, picture, title and edit follows these. Switch off anything you disagree with, or add your own rule.</div>
+    <div class="meta">Every script, picture, title and edit follows the lessons <b>in use</b>: your rules always, then the strongest per area.
+      Repeated lessons are merged and older wordings replaced by each analysis. Switch off anything you disagree with, or add your own rule.</div>
     ${(g.playbook || []).map((x) => row(x, "channel")).join("") || `<div class="meta" style="margin:8px 0">No channel lessons yet - they come from your YouTube results.</div>`}
     ${(g.studio_rules || []).length ? `<div class="meta" style="margin-top:10px"><b>Studio-wide rules</b> (learned by the picture inspector and others)</div>${g.studio_rules.map((x) => row(x, "studio")).join("")}` : ""}
     <div class="row" style="margin-top:10px"><select id="lArea" class="small">${["hook", "pacing", "structure", "topic", "title", "thumbnail", "visuals", "voice", "length", "audience"].map((a) => `<option>${a}</option>`).join("")}</select>

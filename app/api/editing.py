@@ -12,6 +12,8 @@ from app.media import titlecard
 from app.ai import voices
 from fastapi import APIRouter
 from app.api.deps import _load, _require_idle, _require_stage
+from app.core import costs
+from app.core.errors import QuotaExhausted
 
 router = APIRouter()
 
@@ -145,3 +147,41 @@ def assemble(slug: str):
         raise HTTPException(409, "Some shots have no image yet - wait for them or redraw the failed ones")
     pipeline.submit(slug, "assemble", lambda: pipeline.assemble(slug))
     return {"ok": True}
+
+
+class TitlesBody(BaseModel):
+    target: str = Field("script", pattern="^(script|youtube)$")   # the Hindi title, or the YouTube upload title
+
+
+@router.post("/api/projects/{slug}/titles")
+def new_titles(slug: str, body: TitlesBody):
+    """Fresh title options (one light AI call, only on request). For YouTube they're also added to the kit's
+    alternatives, so they stay on the page; nothing is changed until the creator picks one and saves."""
+    from app.ai import llm
+    from app.pipeline.jobs import _channel_brief
+    from app.pipeline.publish import YT_TITLE_MAX, _cut
+    d = _load(slug)
+    if not d.get("script"):
+        raise HTTPException(409, "This video has no script yet")
+    yt = (d.get("final") or {}).get("youtube")
+    if body.target == "youtube" and not yt:
+        raise HTTPException(409, "The upload kit isn't ready yet")
+    shown = [d["script"].get("title_hi", "")] + ([yt.get("title", ""), *(yt.get("title_options") or [])] if yt else [])
+    costs.project.set(slug)
+    costs.step.set("titles")
+    try:
+        titles = llm.title_ideas(d["script"], _channel_brief(d), (d.get("brief") or {}).get("promise", ""),
+                                 [t for t in shown if t], max_chars=YT_TITLE_MAX if body.target == "youtube" else 70)
+    except QuotaExhausted as e:
+        raise HTTPException(429, str(e))
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"Couldn't write new titles right now: {str(e)[:150]}")
+    if body.target == "youtube":
+        new = [_cut(t["title_hi"], YT_TITLE_MAX) for t in titles]
+
+        def fn(x):
+            k = x["final"]["youtube"]
+            k["title_options"] = list(dict.fromkeys([*new, *(k.get("title_options") or [])]))[:12]
+        storage.update(slug, fn)
+    storage.log(slug, f"New title options written ({body.target}): {len(titles)}")
+    return {"titles": titles}

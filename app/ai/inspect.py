@@ -10,9 +10,12 @@ automatically, so the creator doesn't pay for a rejection round later.
 """
 import json
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
-SERIOUS = {"duplicate_person", "wrong_people_count", "out_of_place", "text_in_image", "anatomy", "wrong_subject"}
+SERIOUS = {"duplicate_person", "wrong_people_count", "character_mismatch", "out_of_place", "text_in_image", "anatomy",
+           "wrong_subject"}
+# Background people and props only create the mood: if the picture fits the moment, it is kept - a redraw for
+# them is never worth paying for. Only the MAIN characters and what the shot is about must be exact.
 
 SCHEMA = {"type": "object", "properties": {
     "people_seen": {"type": "integer", "description": "How many distinct people are visible"},
@@ -30,42 +33,60 @@ PROMPT = """You are the picture editor of a professional YouTube studio. Inspect
 
 What the shot should show: {prompt}
 Place and its real light sources: {setting}
-People who should be visible: {people}
+Main characters who should be visible: {people}
+{sheets}
+The MAIN characters must be exact. Background people and background objects are only atmosphere: their number,
+looks and details never matter - report them as minor at most.
 
 Report only real problems a viewer would notice:
-- duplicate_person: the same person appears twice (two copies, a twin, a mirror double).
-- wrong_people_count: clearly more or fewer people than expected.
-- out_of_place: a prop, light source, clothing or action that makes no sense for the place, era or moment
-  (e.g. a lantern or candle inside a car, fog indoors, modern objects in an old period).
+- duplicate_person: a MAIN character appears twice (two copies, a twin, a mirror double).
+- wrong_people_count: a MAIN character is missing, or an extra person looks like a main character.
+  Never for the number of background or unnamed people.
+- character_mismatch: a MAIN character clearly doesn't look like their character sheet (another face, hair,
+  build, age or wardrobe).
+- out_of_place: a prominent prop, light source, clothing or action that makes no sense for the place, era or
+  moment (e.g. a lantern or candle inside a car, fog indoors, modern objects in an old period). Small background
+  details are minor.
 - text_in_image: letters, words, captions, signs or logos.
-- anatomy: broken hands, faces or bodies.
+- anatomy: broken hands, faces or bodies of the main characters or anyone in clear focus.
 - wrong_subject: the picture doesn't show what the shot is about.
-- minor: small things that don't need a redraw.
+- minor: everything else - small things that don't need a redraw.
 Then give up to 3 focal points (the faces and the key object), as boxes with x, y, w, h from 0 to 1 of the
 picture width/height."""
 
 
-def check(image: Path, prompt: str, setting: str, people: List[str], extra: int) -> dict:
-    """{ok, problems, fix, focus, people_seen}. Never raises: if the check itself fails the picture is kept."""
+def check(image: Path, prompt: str, setting: str, people: List[str], extra: int, sheets: Optional[list] = None) -> dict:
+    """{ok, problems, fix, focus, people_seen}. Never raises: if the check itself fails the picture is kept.
+    sheets: [(name, path)] - the main characters' sheets, attached small so the look is compared in the same call."""
     from google.genai import types
     from PIL import Image
 
     from app.ai import gemini
     from app.core.config import GEMINI_FAST_MODEL
-    who = ", ".join(people) if people else "no named characters"
+    who = ", ".join(people) if people else "none"
     if extra:
-        who += f" + {extra} other people"
+        who += " (plus some background people - any number is fine)"
     try:
         img = Image.open(image)
         img.thumbnail((1024, 1024))          # plenty to judge; keeps the check cheap
+        contents: list = [img]
+        for name, path in sheets or []:
+            sh = Image.open(path)
+            sh.thumbnail((512, 512))         # small: only the look is compared
+            contents += [f"Character sheet of {name}:", sh]
+        note = "The first image is the picture to inspect; the character sheets follow it." if sheets else ""
+        from app.studio import guidelines
+        contents.append(guidelines.get("picture.inspector").format(prompt=prompt[:1200], setting=setting or "as described", people=who, sheets=note))
         resp = gemini._retry(lambda: gemini.client().models.generate_content(
             model=GEMINI_FAST_MODEL,
-            contents=[img, PROMPT.format(prompt=prompt[:1200], setting=setting or "as described", people=who)],
+            contents=contents,
             config=types.GenerateContentConfig(response_mime_type="application/json", response_json_schema=SCHEMA)))
         r = json.loads(resp.text)
     except Exception as e:  # noqa: BLE001 - a failed check never blocks the picture
         return {"ok": True, "problems": [], "fix": "", "focus": [], "skipped": str(e)[:120]}
     probs = [p for p in r.get("problems", []) if p.get("kind") in SERIOUS]
+    if not people:   # no main character in this shot: a people count is only about background → never a redraw
+        probs = [p for p in probs if p["kind"] not in ("wrong_people_count", "duplicate_person", "character_mismatch")]
     focus = []
     for f in r.get("focus", [])[:3]:
         try:

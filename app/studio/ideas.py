@@ -12,13 +12,12 @@ workspace/growth/ideas-<profile>.json and workspace/growth/idea-<id>.json (the d
 """
 import json
 import re
-import threading
 import time
 import uuid
 from typing import Optional
 
 from app.core import costs, logs
-from app.studio import genres, growth, playbook, policy, storage, youtube
+from app.studio import genres, growth, guidelines, playbook, policy, storage, youtube
 
 log = logs.get("ideas")
 _running: dict = {}
@@ -53,9 +52,9 @@ forests; rarely told episodes and side characters of the Puranas, epics and regi
 accounts, colonial-era records, memoirs; strange but documented phenomena. Every story must be specific: a named
 place, time and people. Skip the famous ones that have hundreds of videos (for example Bhangarh, Kuldhara, Dumas
 beach, Shaniwarwada, the most-told Ramayana/Mahabharata episodes) unless you have a genuinely new angle.
-""" + policy.SAFETY_RULE + """
-Skip anything sensitive: no politics, no communal/caste/religious conflict, no recent or under-investigation crimes,
-no tragedies of identifiable real people that are still raw, nothing that could hurt sentiments.
+Never choose anything in Tier 1 (NEVER) of the hard rule. Tier 2 (TAKE CARE) stories are allowed: write exactly how
+to handle them in `sensitivity`. Prefer stories that need little care, and skip tragedies of identifiable real people
+that are still raw.
 Use the YouTube demand map when given: prefer genres and formats that are rising or open, avoid what is
 overdone, and give saturated genres a fresh angle.
 For each story, note what happened, where and when, and which sources you found. Write your notes in English."""
@@ -71,7 +70,7 @@ CAND_SCHEMA = {"type": "object", "properties": {"ideas": {"type": "array", "item
     "region": {"type": "string"},
     "why_unique": {"type": "string"},
     "sources": {"type": "array", "items": {"type": "string"}, "description": "URLs found"},
-    "safe": {"type": "boolean", "description": "true only if it breaks none of the hard rules and hurts no sentiments"},
+    "safe": {"type": "boolean", "description": "false only if it breaks Tier 1 of the hard rule; true otherwise (describe the care a Tier 2 story needs in sensitivity)"},
     "sensitivity": {"type": "string", "description": "Anything to handle with care (English)"}},
     "required": ["safe", "sensitivity", "title_hi", "title_hinglish", "topic_en", "search_hi", "logline", "genre", "kind", "region", "why_unique", "sources"]}}},
     "required": ["ideas"]}
@@ -118,7 +117,7 @@ def discover(say=None) -> dict:
         "already_made_or_planned": made[:40] + yt_titles[:40]}, ensure_ascii=False)
     say("Searching the web for little-known stories that fit your channel…")
     resp = llm._generate(f"{context}\n\nToday is {time.strftime('%d %B %Y')}. Find 10-12 candidate stories.",
-                         SCOUT_SYSTEM, "medium", tools=[types.Tool(google_search=types.GoogleSearch())])
+                         guidelines.get("ideas.story_scout") + "\n\n" + policy.safety_rule(), "medium", tools=[types.Tool(google_search=types.GoogleSearch())])
     gm = resp.candidates[0].grounding_metadata if resp.candidates else None
     urls = [llm._resolve(c.web.uri) for c in (getattr(gm, "grounding_chunks", None) or []) if getattr(c, "web", None)]
     say("Picking the strongest, most specific stories…")
@@ -192,11 +191,14 @@ attention (hook in the first line, re-hooks, payoff, one video of at most 15 min
 the story truly needs them), predict its impact honestly, and explain how it will differ from the similar videos
 already on YouTube. Never present legend as fact. No real living private persons in a harmful way.
 STORY TYPE: devotional/scripture stories are fact-checked against the texts; real incidents are told ~60% true /
-~40% dramatised with private names changed; or the idea becomes 100% fiction. Judge safety honestly: refuse what the
-hard rule forbids (politics, communal topics, recent or under-investigation crimes, identifiable victims…).
-""" + policy.SAFETY_RULE + """
+~40% dramatised with private names changed; or the idea becomes 100% fiction. Judge safety honestly with the two tiers
+of the hard rule: refuse only Tier 1 (NEVER); a Tier 2 (TAKE CARE) story is allowed - say exactly how to handle it.
 LANGUAGE: the timeline, facts, setting, people, plan, impact, risks and angle are written in clear English; Hindi
 names and quoted lines in Hinglish (Roman letters). Only summary_hi, titles_hi and hook_hi are Devanagari."""
+
+
+def dive_system() -> str:
+    return guidelines.get("ideas.deep_dive") + "\n\n" + policy.safety_rule()
 
 
 def deep_dive(iid: str, cid: Optional[str], say=None) -> dict:
@@ -212,7 +214,7 @@ def deep_dive(iid: str, cid: Optional[str], say=None) -> dict:
     say("Researching the story on the web…")
     q = (f"Story: {idea['title_hi']} - {idea['topic_en']}\nLogline: {idea['logline']}\nRegion: {idea['region']}\n"
          f"Known sources: {', '.join(idea.get('sources', [])[:8])}")
-    resp = llm._generate(q, DIVE_SYSTEM, "high", tools=[types.Tool(google_search=types.GoogleSearch())])
+    resp = llm._generate(q, dive_system(), "high", tools=[types.Tool(google_search=types.GoogleSearch())])
     gm = resp.candidates[0].grounding_metadata if resp.candidates else None
     found = []
     for c in (getattr(gm, "grounding_chunks", None) or []):
@@ -221,7 +223,7 @@ def deep_dive(iid: str, cid: Optional[str], say=None) -> dict:
             found.append({"title": w.title or w.domain or "", "url": llm._resolve(w.uri)})
     say("Writing the brief: story, plan, impact, similar videos…")
     similar = (idea.get("crowding") or {}).get("similar", [])[:8]
-    d = llm._json(DIVE_SYSTEM, f"{q}\n\nRESEARCH NOTES:\n{resp.text or ''}\n\nSIMILAR VIDEOS ON YOUTUBE:\n"
+    d = llm._json(dive_system(), f"{q}\n\nRESEARCH NOTES:\n{resp.text or ''}\n\nSIMILAR VIDEOS ON YOUTUBE:\n"
                   + json.dumps([{k: s[k] for k in ("title", "channel", "views", "published")} for s in similar],
                                ensure_ascii=False)
                   + "\n\nChannel lessons:\n" + "\n".join(x["lesson"] for x in playbook.active(cid, 10)),
@@ -245,16 +247,22 @@ def start_deep_dive(iid: str, cid: Optional[str]) -> dict:
     _save_detail(iid, {"id": iid, "state": "researching", "message": "Starting the research…", "profile": cid,
                        "idea": next((x for x in load(cid)["ideas"] if x["id"] == iid), None)})
 
-    def work():
+    def work(say):
+        def tell(m):
+            say(m)
+            _save_detail(iid, {**(get(iid) or {}), "message": m})
         try:
             with growth.scope(cid):
-                deep_dive(iid, cid, say=lambda m: _save_detail(iid, {**(get(iid) or {}), "message": m}))
+                deep_dive(iid, cid, say=tell)
         except Exception as e:  # noqa: BLE001
             _save_detail(iid, {**(get(iid) or {}), "state": "error", "message": str(e)[:300]})
-            log.warning("deep dive %s failed: %s", iid, e)
+            raise
         finally:
             _running.pop(iid, None)
-    threading.Thread(target=work, daemon=True).start()
+    from app.core import tasks
+    title = ((get(iid) or {}).get("idea") or {}).get("title_hinglish") or "a story"
+    tasks.submit("story", f"Researching the story: {title}"[:120], work, key=f"story:{iid}", scope=cid,
+                 link=f"#story/{iid}")
     return {"state": "researching"}
 
 

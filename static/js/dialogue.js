@@ -14,7 +14,7 @@ function beatRow(b) {
   const tools = `<span class="b-tools"><button type="button" class="small b-up" title="Move up">↑</button><button type="button" class="small b-down" title="Move down">↓</button><button type="button" class="small b-del" title="Remove">✕</button></span>`;
   if (isFx) {
     const r = b.resolved || {};
-    const st = r.missing ? `<span class="badge failed" title="No clean match in your library or the free libraries - try other words, or put a file in assets/sfx/">not found</span>`
+    const st = r.missing ? `<a class="badge failed" href="#library/sounds" target="_blank" rel="noopener" title="No clean match yet - Library → Sounds → Sounds not found: find a similar one or upload your recording">not found ›</a>`
       : r.path && r.similar ? `<span class="badge running" title="The exact sound wasn't available - a similar one is used: ${esc(r.heard || r.title || "")}">≈ similar</span>`
       : r.path ? `<span class="badge done" title="${esc(r.title || "")} · ${esc(r.licence || "")}">✓ ${esc(r.source || "found")}</span>` : "";
     return `<div class="beat sfx" data-res='${esc(JSON.stringify(b.resolved || null))}'>${sel}

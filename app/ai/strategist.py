@@ -9,7 +9,7 @@ import json
 from typing import Optional
 
 from app.ai import english
-from app.studio import genres, policy
+from app.studio import genres, policy, guidelines
 
 HOOK_TYPES = ["question", "shocking_fact", "mystery", "cold_open", "stakes", "contradiction", "promise"]
 
@@ -70,10 +70,15 @@ Think like the best YouTube strategists:
 - Respect the creator's choices (genre, length, notes) unless they are clearly wrong for the goal - then say why.
 Use the channel's brief and the lessons learned from its past videos when given.
 
-""" + english.RULE + "\n\n" + policy.SAFETY_RULE + """
 Decide the story type: scripture (devotional / mythology - fact-checked), inspired (a real incident: ~60% real,
-~40% dramatised, private names changed), fiction (100% original) or factual (explainer). Then judge safety honestly:
-refuse topics the hard rule forbids; 'adjust' when a safe version exists (say how)."""
+~40% dramatised, private names changed), fiction (100% original) or factual (explainer). Then judge safety honestly
+with the hard rule's two tiers: 'refuse' ONLY for Tier 1 (NEVER) topics; for a Tier 2 (TAKE CARE) topic use 'adjust'
+and say exactly how to make the video well and safely - never refuse a topic just because it is sensitive."""
+
+
+def system() -> str:
+    """The head of content's instructions as they are now (built-in or amended), the language rule and the hard rule."""
+    return guidelines.get("strategy.head_of_content") + "\n\n" + english.rule() + "\n\n" + policy.safety_rule()
 
 
 def plan(topic: str, duration_min: Optional[float] = None, genre: str = "", notes: str = "", channel_brief: str = "",
@@ -89,7 +94,7 @@ def plan(topic: str, duration_min: Optional[float] = None, genre: str = "", note
         + (f"\nTHE CREATOR'S OWN SCRIPT (their words are kept; plan hooks, titles and structure around it):\n"
            f"{own_script[:6000]}\n" if own_script else "")
         + f"\nGenre ids you can use:\n{catalogue}\n")
-    r = llm._json(SYSTEM, user, SCHEMA, effort="medium", max_tokens=16000)
+    r = llm._json(system(), user, SCHEMA, effort="medium", max_tokens=16000)
     g = r.get("genre") if genres.is_valid(r.get("genre") or "") else (genre or genres.DEFAULT_GENRE)
     mix = [m for m in r.get("genre_mix") or [] if genres.is_valid(m) and m != g][:2]
     r["genre_id"] = genres.normalize("+".join([g, *mix])) or g

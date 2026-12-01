@@ -10,7 +10,7 @@ from typing import Dict, List, Optional
 
 from google.genai import types
 
-from app.studio import genres, policy
+from app.studio import genres, policy, guidelines
 from app.studio.dialogue import EMOTIONS
 from app.core.config import GEMINI_FAST_MODEL, GEMINI_TEXT_MODEL
 from app.ai.gemini import _retry, client
@@ -161,7 +161,7 @@ def research(topic: str, duration_min: float, audience: str, notes: str = "",
                  + f"\n\nThe creator asked for this extra research or correction:\n{feedback}\n")
 
     # step 1: grounded research with Google Search
-    resp = _generate(user, RESEARCH_SYSTEM, "high", tools=[types.Tool(google_search=types.GoogleSearch())])
+    resp = _generate(user, guidelines.get("research.fact_checker"), "high", tools=[types.Tool(google_search=types.GoogleSearch())])
     notes_text = resp.text or ""
     gm = resp.candidates[0].grounding_metadata if resp.candidates else None
     chunks = [c.web for c in (getattr(gm, "grounding_chunks", None) or []) if getattr(c, "web", None)]
@@ -287,12 +287,25 @@ Rules for every spoken text_hi (it goes straight to a Hindi text-to-speech engin
 - Write acronyms phonetically (NASA → नासा, AI → ए आई) unless the style says to keep English words in Latin script.
 - No stage directions, emojis, brackets, markdown or speaker labels inside text_hi (speaker and emotion are
   separate fields; sounds are sfx beats).
+- Spoken Hindi, not written Hindi: short sentences with one idea each, a rhythm that varies, no line too long to say
+  in one breath, no run of sentences that all start or end the same way.
+- A new video must differ from the channel's earlier ones in its opening, structure and wording (the lessons and
+  the content plan say what was already done) - template-like repeats are not paid for by YouTube.
 - Let the story/topic END properly first; then put the light call to like/subscribe in its OWN final narrator
   line, after an sfx beat or a pause (never in the same breath as the climax).
 
 ATTENTION - written for YouTube, where viewers leave in seconds (follow THE CONTENT PLAN when one is given):
-- The first line IS the hook: the most intriguing moment, question, fact or danger. No greeting, no channel intro,
-  no "दोस्तों आज हम बात करेंगे", no summary of what's coming. Within 10 seconds the viewer must know why to stay.
+- COLD OPEN - the video starts at 0:00 INSIDE the story (the channel intro plays after scene 1):
+  * a story's scene 1 begins with an sfx beat (pause 0.3-1) - a sudden, real sound from inside the story (a bicycle
+    chain creaking, knocking from inside a well, a car door slamming), never ambience or music;
+  * its first line, within the first 5 seconds, puts the listener inside the threat through the senses - what is
+    heard, felt or seen right now (first person, or 'आप'). A factual video's first line is its most surprising
+    fact or question instead (an sfx only if it fits);
+  * NEVER open with weather, scenery or atmosphere ("एक अंधेरी, तूफ़ानी रात थी…"), a time-setting, a greeting, a
+    channel intro, "दोस्तों आज हम बात करेंगे", or a summary of what's coming. Within 10 seconds the viewer must
+    know why to stay;
+  * scene 1 is short (15-25 seconds) and ends on an open question - the channel intro plays right after it.
+- Follow THE BEAT SHEET when one is given: each marker is a real turn in the story at about that time.
 - Plant open loops early ("लेकिन उस रात जो हुआ, वो किसी ने नहीं सोचा था…") and pay them off later.
 - Every 45-90 seconds a re-hook: a reveal, twist, new question or raised stakes. No scene without a reason to
   continue to the next one; end scenes on a small cliffhanger or question.
@@ -305,9 +318,55 @@ ATTENTION - written for YouTube, where viewers leave in seconds (follow THE CONT
 Rules for visuals (these feed AI image/video models, so they are ENGLISH):
 - Concrete, filmable descriptions: subject, setting, action, composition. Accurate to history/science.
 - Never ask for any written text, letters, signs, captions or logos in the image.
-- No real celebrities or copyrighted characters. Characters must look consistent; reuse character ids.
+- No real celebrities or copyrighted characters. Characters must look consistent; reuse character ids."""
 
-""" + policy.SAFETY_RULE
+
+def script_system() -> str:
+    """The script writer's instructions as they are now (built-in or amended) plus the hard rule."""
+    return guidelines.get("script.writer") + "\n\n" + policy.safety_rule()
+
+
+def _mmss(t: float) -> str:
+    return f"{int(t // 60)}:{int(t % 60):02}"
+
+
+def beat_sheet(duration_min: float, genre: str = "") -> str:
+    """Mandatory turns at fixed times (no AI call): from the channel's retention data, viewers leave when a story
+    coasts - a concrete clue by 0:45, the easy explanation shattered by 1:30, the climax around the middle, a final
+    twist near the end. Longer videos get an escalation every 45-60 s in between. Empty for Shorts."""
+    g = genres.get(genre)
+    total = float(duration_min or 0) * 60
+    if total < 100:
+        return ""
+    story = g["fiction"] or g["id"] in ("devotional", "kids")
+    lab = ({"clue": "FIRST PHYSICAL CLUE - something concrete is found, seen or heard that proves this is real",
+            "break": "THE EASY EXPLANATION SHATTERS - the reassuring, logical explanation is proven wrong",
+            "up": "ESCALATION - the stakes rise: a new threat, a new victim, or no way back",
+            "climax": "CLIMAX CONFRONTATION - face to face with the truth / the threat",
+            "after": "AFTERSHOCK - the danger isn't over: a new complication or a question the climax opened",
+            "twist": "FINAL TWIST - the last reveal that changes the meaning of everything"} if story else
+           {"clue": "FIRST SURPRISE - a concrete, surprising fact the viewer didn't know",
+            "break": "THE COMMON BELIEF BREAKS - what most people think turns out to be wrong",
+            "up": "A BIGGER REVEAL - a new question or a higher-stakes fact",
+            "climax": "THE BIGGEST REVEAL - the answer the video promised",
+            "after": "WHAT IT MEANS - a consequence or follow-up the viewer won't expect",
+            "twist": "THE FINAL TWIST - one last fact that changes how the viewer sees it"})
+    climax = max(135.0, 0.54 * total)
+    marks, t = [(45.0, "clue"), (90.0, "break")], 135.0
+    while t < climax - 25:
+        marks.append((t, "up"))
+        t += 45 if t < 180 else 60
+    marks.append((climax, "climax"))
+    t = climax + 60
+    while t < total - 30 - 40:        # long videos: no long coast between the climax and the final twist
+        marks.append((t, "after"))
+        t += 60
+    if total - 30 > climax + 30:
+        marks.append((total - 30, "twist"))
+    wpm = g["wpm"]
+    lines = [f"- by {_mmss(x)} (≈ word {int(x * wpm / 60)}): {lab[k]}" for x, k in marks if x < total - 15]
+    return ("THE BEAT SHEET - mandatory turns (times from the start of the story; put each in the scene spoken at "
+            "that moment, never let the story coast between them):\n" + "\n".join(lines))
 
 
 def generate_script(topic: str, duration_min: float, language_style: str, audience: str,
@@ -339,6 +398,9 @@ def generate_script(topic: str, duration_min: float, language_style: str, audien
     if g["fiction"]:
         user += ("This is an ORIGINAL FICTIONAL story/script for this genre. Invent characters and events freely, "
                  "but don't present fiction as real news or history, and never use real living people.\n")
+    sheet = beat_sheet(duration_min, genre)
+    if sheet:
+        user += sheet + "\n"
     if notes:
         user += f"Extra notes from the creator: {notes}\n"
     if research_brief:
@@ -356,7 +418,7 @@ def generate_script(topic: str, duration_min: float, language_style: str, audien
             + f"\n\nRevise it according to this feedback from the creator:\n{feedback}\n"
             "Keep what works; change what the feedback asks for."
         )
-    return _json(SCRIPT_SYSTEM, user, SCRIPT_SCHEMA, effort="high")
+    return _json(script_system(), user, SCRIPT_SCHEMA, effort="high")
 
 
 # ================================================================ the creator's own script
@@ -452,7 +514,7 @@ def adapt_script(source: str, language_style: str, genre: str = "", notes: str =
            + (f"Creator's feedback for this version (apply it WITHOUT changing their words): {feedback}\n" if feedback else ""))
     if on_progress:
         on_progress("Reading your script: title, look and characters…")
-    setup = _json(ADAPT_SYSTEM + "\n\nNow set up the production: title (the creator's own title if the script has "
+    setup = _json(guidelines.get("script.adapter") + "\n\nNow set up the production: title (the creator's own title if the script has "
                   "one), visual style and the recurring characters (only characters who appear or speak).",
                   ctx + "\nTHE CREATOR'S SCRIPT:\n" + source, SETUP_SCHEMA, effort="medium", max_tokens=16000)
     chars = "\n".join(f"- {c['id']}: {c['name']} ({c.get('gender')}, {c.get('age')}) - {c['description_en']}"
@@ -470,7 +532,7 @@ def adapt_script(source: str, language_style: str, genre: str = "", notes: str =
                 + chunk)
         best = None
         for _attempt in range(2):
-            res = _json(ADAPT_SYSTEM, user, PART_SCHEMA, effort="medium", max_tokens=32000)
+            res = _json(guidelines.get("script.adapter"), user, PART_SCHEMA, effort="medium", max_tokens=32000)
             kept = words_kept(chunk, res.get("scenes", []))
             if best is None or kept > best[1]:
                 best = (res.get("scenes", []), kept)
@@ -515,6 +577,16 @@ SHOTS_SCHEMA = {
                 "type": "object",
                 "properties": {
                     "scene_id": {"type": "integer"},
+                    "ledger": {"type": "object", "description": "The continuity ledger of this scene: what must look the same in every shot of it, and the same as in the earlier scenes where it is the same place or person.",
+                               "properties": {
+                                   "location": {"type": "string", "description": "The exact place, e.g. 'the village well at the edge of the field'."},
+                                   "time_of_day": {"type": "string", "description": "Time and light, e.g. 'night, moonlight only'."},
+                                   "props": {"type": "array", "items": {"type": "string"}, "description": "Objects that are in the scene and must stay (and in the same place) in every shot."},
+                                   "wardrobe": {"type": "array", "items": {"type": "object", "properties": {
+                                       "character": {"type": "string", "description": "Character id"},
+                                       "outfit": {"type": "string", "description": "What they wear and carry in this scene, in the same words as in the earlier scenes unless the story changes it."}},
+                                       "required": ["character", "outfit"]}}},
+                               "required": ["location", "time_of_day", "props", "wardrobe"]},
                     "shots": {
                         "type": "array",
                         "items": {
@@ -525,7 +597,7 @@ SHOTS_SCHEMA = {
                                 "narration_part": {"type": "string", "description": "The part of the scene's Hindi narration this shot covers (copied exactly)."},
                                 "continuity": {"type": "string", "description": "Continuity notes with the previous/next shot (same props, lighting, screen direction)."},
                                 "people_in_frame": {"type": "array", "items": {"type": "string"}, "description": "Ids of the named characters VISIBLE in this picture, each once. Empty if none is visible."},
-                                "extra_people": {"type": "integer", "description": "How many other, unnamed people are visible (0 if none)."},
+                                "extra_people": {"type": "integer", "description": "Roughly how many unnamed background people (0 if none) - ambience only, never exact."},
                                 "setting": {"type": "string", "description": "Exact place, time and the light sources that really exist there (e.g. 'inside a moving 1960s car at night: dashboard glow, headlights, moonlight')."},
                             },
                             "required": ["image_prompt_en", "motion_prompt_en", "narration_part", "continuity",
@@ -533,7 +605,7 @@ SHOTS_SCHEMA = {
                         },
                     },
                 },
-                "required": ["scene_id", "shots"],
+                "required": ["scene_id", "ledger", "shots"],
             },
         }
     },
@@ -550,11 +622,14 @@ PICTURE = WORDS. narration_part is exactly the words spoken while this picture i
 order; together the shots cover the whole narration). The picture must show what those words are about at that
 moment: the thing being described, the speaker when someone talks (or the listener reacting), the object named.
 
-PEOPLE - get this exactly right:
-- people_in_frame lists the named characters VISIBLE in the picture. Each person appears ONCE - never two copies
-  of the same person, never a mirror twin. extra_people counts any unnamed people (crowd, villagers).
-- image_prompt_en states the exact count, e.g. "Exactly two people: Reema (…) on the left and Bimal (…) on the right."
-  or "No people in the frame." Re-describe each visible character with their exact description every time.
+PEOPLE - the MAIN characters exact, the background loose:
+- people_in_frame lists the named characters VISIBLE in the picture. Each appears ONCE - never two copies of the
+  same person, never a mirror twin. Re-describe each visible main character with their exact description every
+  time, so they look the same in every picture whatever they are doing.
+- Unnamed people (crowd, villagers, workers) are only atmosphere: describe them loosely ("a few villagers in the
+  background", "a busy crowd") - NEVER an exact number. extra_people is a rough count (0 if none).
+- image_prompt_en names where the main characters are, e.g. "Reema (…) on the left and Bimal (…) on the right,
+  a few villagers far behind them", or "No people in the frame."
 - Don't put a character in the frame unless the words need them; one or two people per picture reads best.
 
 LOGIC OF THE PLACE - setting names the exact place, time and the light sources that really exist there. Props,
@@ -568,12 +643,19 @@ EDITING FOR ATTENTION (still pictures must never feel static):
   close-up of an object or eyes), angle (low, high, over-the-shoulder, POV) or subject. No two similar pictures in a row.
 - Strong, simple composition with one clear focal point (a face, a hand, an object) - it is what the editor
   punches in on. Faces show clear emotion. Leave depth: foreground, subject, background.
-- The very first shot of the video is the hook: the most striking, intriguing picture of the story.
+- The very first shot of the video is the hook: the most striking, intriguing picture of the story - the
+  threat or the sound's source up close, never a slow establishing, weather or landscape shot.
+- THE OPENING (first 30 seconds) has many short pictures: make each a clearly different framing (the sound's
+  source in extreme close-up, POV, a face reacting, a reveal) so something new appears every few seconds.
 - image_prompt_en: a complete, self-contained description (subject, action, setting, time, lighting from the
   real light sources, composition, framing). Do NOT repeat the global style - it is added automatically.
 - motion_prompt_en: simple, physically plausible motion plus a camera move (slow push-in, pan left, static…) and
   the end state. Characters must NOT talk or lip-sync.
 - Keep characters, wardrobe, props, location, colour and screen direction consistent across shots.
+- CONTINUITY LEDGER: for every scene fill the ledger (place, time of day and light, the props that stay, and what
+  each character wears and carries). Reuse the SAME words for the same place, person or prop in every scene where
+  they appear again, and change an outfit or prop only when the story changes it - the ledger is what keeps a
+  coat, a lantern or a door from changing between pictures.
 - Never include text, letters, captions, subtitles, signs or logos."""
 
 
@@ -589,8 +671,9 @@ def plan_shots(script: dict, scene_specs: List[dict], genre: str = "", channel_b
         f"Characters:\n{chars or '- none'}\n\nScenes:\n"
         + json.dumps(scene_specs, ensure_ascii=False, indent=1)
     )
-    result = _json(SHOTS_SYSTEM, user, SHOTS_SCHEMA, effort="medium")
+    result = _json(guidelines.get("shots.planner"), user, SHOTS_SCHEMA, effort="medium")
     by_id = {int(s["scene_id"]): s["shots"] for s in result.get("scenes", [])}
+    ledgers = {int(s["scene_id"]): s.get("ledger") for s in result.get("scenes", [])}
     out: Dict[int, List[dict]] = {}
     for spec in scene_specs:
         shots = list(by_id.get(spec["scene_id"], []))
@@ -603,6 +686,10 @@ def plan_shots(script: dict, scene_specs: List[dict], genre: str = "", channel_b
             last = dict(shots[-1])
             last["motion_prompt_en"] += ", camera slowly pans to reveal more of the scene"
             shots.append(last)
+        led = ledgers.get(spec["scene_id"])
+        if led:
+            for sh in shots:
+                sh.setdefault("ledger", led)     # every shot of the scene carries the same ledger
         out[spec["scene_id"]] = shots[:n]
     return out
 
@@ -722,6 +809,32 @@ def youtube_metadata(script: dict, scene_starts: List[str], research_brief: Opti
     )
 
 
+TITLES_SCHEMA = {"type": "object", "properties": {"titles": {"type": "array", "items": {"type": "object", "properties": {
+    "title_hi": {"type": "string", "description": "The title in natural Hindi (Devanagari; a well-known English word may stay in Latin letters)."},
+    "title_hinglish": {"type": "string", "description": "The same title in Roman letters."},
+    "why": {"type": "string", "description": "One short English sentence: why viewers would click it."}},
+    "required": ["title_hi", "title_hinglish", "why"]}}}, "required": ["titles"]}
+
+
+def title_ideas(script: dict, channel_brief: str = "", promise: str = "", avoid: Optional[List[str]] = None,
+                max_chars: int = 70, n: int = 5) -> List[dict]:
+    """Fresh title options for one video (one light text call, only when the creator asks): specific, curiosity-
+    driving and true to the story. The channel brief carries its title lessons from the playbook."""
+    scenes = script.get("scenes", [])
+    story = "\n".join(f"- {(sc.get('narration_hi') or '')[:220]}" for sc in scenes[:4])
+    res = _json(
+        "You write YouTube titles for a Hindi channel. Each title is specific (a person, place, object or question "
+        "from the story), curiosity-driving and honest - it promises only what the video delivers. No misleading "
+        f"clickbait, no ALL CAPS, at most {max_chars} characters. Every option takes a clearly different angle.",
+        (channel_brief + "\n\n" if channel_brief else "")
+        + f"Current title: {script.get('title_hi', '')} ({script.get('title_en', '')})\n"
+        + (f"The video's promise: {promise}\n" if promise else "")
+        + f"How the story opens:\n{story}\n\nTitles already offered (write different ones): "
+        + ("; ".join(avoid or []) or "none") + f"\n\nWrite {n} title options.",
+        TITLES_SCHEMA, effort="low", max_tokens=3000)
+    return [t for t in res.get("titles", []) if (t.get("title_hi") or "").strip()][:n]
+
+
 # ================================================================ script review (the Advisor's AI check)
 
 REVIEW_SCHEMA = {
@@ -766,6 +879,10 @@ def review_script(script: dict, genre: str, settings: dict, research: Optional[d
     facts = "\n".join(f"{f['id']}: {f['claim']}" for f in (research or {}).get("facts", [])) or "(no research)"
     scenes = [{"id": s["id"], "text": s.get("narration_hi", ""), "visual": s.get("visual_en", "")}
               for s in script.get("scenes", [])]
+    if scenes:   # how the video opens: the first beats of scene 1 (sound or line)
+        scenes[0]["opens_with"] = [(b.get("sound_en") and f"[sfx] {b['sound_en']}") or b.get("text_hi", "")[:120]
+                                   for b in (script["scenes"][0].get("beats") or [])[:3]]
+    sheet = beat_sheet(float(settings.get("duration_min") or 0), genre)
     return _json(
         "You are a senior Hindi YouTube script editor and standards reviewer. Review the draft and list only real, "
         "specific problems worth the creator's time (at most 12), most important first. Check: claims stated as "
@@ -778,9 +895,16 @@ def review_script(script: dict, genre: str, settings: dict, research: Optional[d
         "(open loops, re-hooks every 45-90 s), clarity and emotion; predict the % still watching at 30 s and the "
         "average % watched (typical Hindi story/explainer videos: 35-55%; be honest, not flattering); list the "
         "scenes where viewers are most likely to leave, why, and the concrete fix; and the strengths to keep. "
-        "Judge it against the content plan and the channel's lessons when given.",
+        "Judge it against the content plan and the channel's lessons when given. Flag as 'hook' issues: a video "
+        "that doesn't open at 0:00 with a sudden in-story sound and a sensory threat line within 5 s, or that opens "
+        "on weather, scenery, a greeting or a summary; flag as 'pacing' issues: a beat-sheet turn that is missing "
+        "or far from its time. READ-ALOUD TEST: imagine a narrator speaking every line; flag (category 'language') "
+        "lines that sound written, not spoken (formal or bookish Hindi where a person would say it simply), "
+        "sentences too long to say in one breath, and the same sentence shape or opening word repeated line after "
+        "line; flag (category 'pacing') any stretch of about 15 seconds with no new fact, turn or question.",
         (channel_brief + "\n\n" if channel_brief else "") + f"Genre: {g['label']}. Target length: {settings.get('duration_min')} min. "
         f"Audience: {settings.get('audience') or 'general'}. Language style: {settings.get('language_style')}.\n\n"
+        + (sheet + "\n\n" if sheet else "") +
         f"Research facts:\n{facts}\n\nTitle: {script.get('title_hi')}\n\nScenes:\n"
         + json.dumps(scenes, ensure_ascii=False, indent=1),
         REVIEW_SCHEMA, effort="low", max_tokens=12000)

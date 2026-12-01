@@ -40,13 +40,15 @@ GENRES: Dict[str, dict] = {
     "horror": {
         "label": "👻 Horror", "fiction": True, "voice": "Algenib",
         "wpm": 115, "tempo": 0.93, "pause": 1.3, "kb": 0.07, "fade": 0.8, "bed": 0.32,
-        "script": "Slow-burn suspense in the style of a Hindi horror story told at night. Short sentences. Long "
-                  "pauses written as '…'. Build dread with small eerie details and sounds, use the second person "
-                  "('आप') to pull the listener in, delay the reveal, end on a chilling twist. Creepy, not gory: "
-                  "no graphic violence or blood (YouTube-safe).",
+        "script": "A Hindi horror story told at night. OPEN INSIDE THE THREAT at 0:00 - a sudden real sound and a "
+                  "danger the listener feels - never a slow, atmospheric build-up before the hook. After the hook: "
+                  "short sentences, pauses written as '…', small eerie details and sounds, the second person "
+                  "('आप') to pull the listener in; escalate on every beat-sheet turn, end on a chilling twist. "
+                  "Creepy, not gory: no graphic violence or blood (YouTube-safe).",
         "visual": "Dark, eerie, cinematic horror look: low-key lighting, deep shadows, cold desaturated blue-green "
                   "tones, fog, moonlight, abandoned places; unsettling but not gory.",
-        "camera": "Very slow creeping push-ins, lingering wide shots, off-centre framing, shapes half-hidden in shadow.",
+        "camera": "Opening: quick, varied framings - the sound's source in close-up, POV, a frightened face, a reveal. "
+                  "Later: slow creeping push-ins, off-centre framing, shapes half-hidden in shadow.",
         "sound": "dark drone, wind, heartbeat, clock ticks, night crickets; silence-heavy and tense.",
     },
     "mystery": {
@@ -164,10 +166,16 @@ def has(genre: str, gid: str) -> bool:
     return gid in parse(genre)
 
 
+def _about(gid: str) -> str:
+    """One-sentence description of a genre (the first sentence of its script guide)."""
+    return GENRES[gid]["script"].split(".")[0] + "."
+
+
 def get(genre: str) -> dict:
     ids = parse(genre) or [DEFAULT_GENRE]
     g = dict(GENRES[ids[0]])
     g["id"] = "+".join(ids)
+    g["about"] = " + ".join(_about(x) for x in ids)
     if len(ids) > 1:
         others = [GENRES[x] for x in ids[1:]]
         g["label"] = " + ".join([g["label"]] + [o["label"] for o in others])
@@ -191,4 +199,4 @@ def default_voice(genre: str) -> str:
 def public() -> list:
     """For the UI: id, label, fiction flag, default voice, words-per-minute, short description."""
     return [{"id": k, "label": v["label"], "fiction": v["fiction"], "voice": default_voice(k), "wpm": v["wpm"],
-             "about": v["script"].split(".")[0] + "."} for k, v in GENRES.items()]
+             "about": _about(k)} for k, v in GENRES.items()]

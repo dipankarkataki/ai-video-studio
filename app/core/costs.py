@@ -5,9 +5,12 @@
   can show spend per video, per step and per month.
 - Prices are estimates from .env (PRICE_* per 1M tokens, VEO_PRICE_PER_SECOND). Your Google bill is the truth.
 - Budgets are soft: going over one shows a warning, it never blocks work.
+- Meters (meter()) measure what one piece of work spends while it runs - e.g. one agent - so an agent's own budget
+  can be enforced as it works. Meters nest and follow the work into helper threads (context variables).
 """
 import contextvars
 import json
+from contextlib import contextmanager
 import threading
 import time
 from collections import defaultdict
@@ -20,6 +23,33 @@ project: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("project
 step: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("step", default=None)
 
 DIR = config.ROOT / "workspace" / "costs"
+
+
+class Meter:
+    """Spend and calls of one piece of work (thread-safe: tools may run in parallel)."""
+
+    def __init__(self, label: str = ""):
+        self.label, self.usd, self.calls = label, 0.0, 0
+        self._lock = threading.Lock()
+
+    def add(self, usd: float) -> None:
+        with self._lock:
+            self.usd += usd
+            self.calls += 1
+
+
+_meters: contextvars.ContextVar[tuple] = contextvars.ContextVar("meters", default=())
+
+
+@contextmanager
+def meter(label: str = ""):
+    """Measure everything recorded inside this block (and in threads started from it with a copied context)."""
+    m = Meter(label)
+    token = _meters.set(_meters.get() + (m,))
+    try:
+        yield m
+    finally:
+        _meters.reset(token)
 _lock = threading.Lock()
 CACHED_INPUT_RATE = 0.25        # cached input tokens cost a quarter (Gemini implicit/explicit caching)
 
@@ -59,6 +89,8 @@ def record(model: str, tokens_in: int = 0, tokens_out: int = 0, usd: Optional[fl
         DIR.mkdir(parents=True, exist_ok=True)
         with _file(e["at"]).open("a", encoding="utf-8") as f:
             f.write(json.dumps(e, ensure_ascii=False) + "\n")
+    for m in _meters.get():
+        m.add(e["usd"])
     return e
 
 

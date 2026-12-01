@@ -48,23 +48,30 @@ function bindAccordions() {
 
 // ---------------------------------------------------------------- the three blocks
 
+// an agent is busy only for its own button - the others stay usable (agents run side by side)
+const growBusy = (...kinds) => (GROW?.job?.tasks || []).some((t) => kinds.includes(t.kind) && ["queued", "running"].includes(t.state));
+const rescanBtn = (id) => `<button class="small" id="${id}" ${growBusy("sync", "analyze") ? "disabled" : ""}
+  title="Fresh YouTube data and a fresh analysis (rebuilds Channel health and Fix next)">${growBusy("sync", "analyze") ? "⏳ Scanning…" : "↻ Rescan"}</button>`;
+
 function growHealth2(ins) {
   const h = ins.health;
-  if (!h) return acc("health", "🩺 Channel health", null, `<div class="meta">No analysis yet. ${GROW.youtube.connected ? "Click Sync now." : "Connect YouTube, or find stories without it."}</div>`);
+  if (!h) return acc("health", "🩺 Channel health", null, `<div class="meta">No analysis yet. ${GROW.youtube.connected ? "Click Rescan." : "Connect YouTube, or find stories without it."}</div>`, rescanBtn("healthRescan"));
   const cls = h.score >= 70 ? "ok" : h.score >= 45 ? "wait" : "bad";
-  const row = (x, kind, i) => `<button class="tip ${kind === "w" ? "ok" : "warn"} tip-btn" data-ins="${kind}${i}"><span class="tip-icon">${kind === "w" ? "✓" : "✕"}</span>
-    <span class="grow">${esc(cut(x.insight, 140))}</span><span class="open-hint">why ›</span></button>`;
-  return acc("health", `🩺 Channel health <span class="pill ${cls}">${h.score}/100</span>`, null,
+  const row = (x, kind, i) => `<div class="fix-row tip ${kind === "w" ? "ok" : "warn"}">
+    <button class="tip-btn grow fix-open" data-ins="${kind}${i}"><span class="tip-icon">${kind === "w" ? "✓" : "✕"}</span>
+      <span class="grow">${esc(cut(x.insight, 140))}</span><span class="open-hint">why ›</span></button>
+    ${kind === "n" ? `<button class="small primary" data-hfix="${i}" title="Open the fix for this and apply it">⚡ Fix</button>` : ""}</div>`;
+  return acc("health", `🩺 Channel health <span class="pill ${cls}">${h.score}/100</span>`, (ins.not_working || []).length || null,
     `<div title="${esc(h.summary)}">${esc(cut(h.summary, 260))}</div>
      ${(ins.working || []).slice(0, 3).map((x, i) => row(x, "w", i)).join("")}
-     ${(ins.not_working || []).slice(0, 3).map((x, i) => row(x, "n", i)).join("")}
-     <div class="meta" style="margin-top:6px">Analysed ${ins.at ? new Date(ins.at * 1000).toLocaleDateString() : ""} · ${ins.videos_analyzed || 0} videos</div>`,
-    `<span class="meta">${{ up: "↗ growing", down: "↘ slowing", flat: "→ steady", new: "new" }[h.trend] || ""}</span>`);
+     ${(ins.not_working || []).slice(0, 4).map((x, i) => row(x, "n", i)).join("")}
+     <div class="meta" style="margin-top:6px">Analysed ${ins.at ? new Date(ins.at * 1000).toLocaleString() : ""} · ${ins.videos_analyzed || 0} videos</div>`,
+    `<span class="meta">${{ up: "↗ growing", down: "↘ slowing", flat: "→ steady", new: "new" }[h.trend] || ""}</span> ${rescanBtn("healthRescan")}`);
 }
 
 function growNext2(ins) {
   const stories = (GROW.stories || {}).ideas || [];
-  const busyJob = GROW.job.state === "running";
+  const busyJob = growBusy("stories");
   const body = stories.length
     ? stories.map((s) => `<a class="story-row" href="#story/${esc(s.id)}"><div class="grow"><b>${esc(s.title_hinglish || s.title_hi)}</b>
         <div class="meta">${storyBadge(s.crowding?.level)} · ${esc(genreInfo(s.genre).label)}${s.region ? " · 📍 " + esc(s.region) : ""}</div>
@@ -77,28 +84,76 @@ function growNext2(ins) {
 
 function growFix2(ins) {
   const fx = GROW.fixes || [];
-  const body = fx.length ? fx.map((f) => `<button class="tip ${f.priority === "now" ? "warn" : "info"} tip-btn" data-fix="${esc(f.id)}">
-      <span class="tip-icon">${f.priority === "now" ? "❗" : "💡"}</span><span class="grow"><b>${esc(f.title)}</b>
-      <span class="meta" style="display:block">${esc(cut(f.detail, 110))}</span></span><span class="open-hint">open ›</span></button>`).join("")
+  const body = fx.length ? fx.map((f) => `<div class="fix-row tip ${f.priority === "now" ? "warn" : "info"}">
+      <button class="tip-btn grow fix-open" data-fix="${esc(f.id)}"><span class="tip-icon">${f.priority === "now" ? "❗" : "💡"}</span><span class="grow"><b>${esc(f.title)}</b>
+      <span class="meta" style="display:block">${esc(cut(f.detail, 110))}</span></span><span class="open-hint">open ›</span></button>
+      ${f.plan?.auto_fixable ? `<button class="small primary" data-fixnow="${esc(f.id)}" title="Apply it for good: ${f.plan.rules} rule(s) every video follows${f.plan.settings ? `, ${f.plan.settings} setting(s)` : ""}">⚡ Fix</button>`
+        : `<button class="small" data-fixcopy="${esc(f.id)}" title="This needs a code change or a person - copy the instructions for Claude Code">📋 Copy</button>`}</div>`).join("")
     : `<div class="meta">Nothing to fix right now 🎉</div>`;
+  const done = GROW.fixed_recent || [];
   const exp = (ins.experiments || [])[0];
   return acc("fix", "🛠 Fix next", fx.length, body + (exp ? `<button class="tip info tip-btn" data-exp="0"><span class="tip-icon">🧪</span>
-      <span class="grow"><b>Try next:</b> ${esc(cut(exp.idea, 110))}</span><span class="open-hint">why ›</span></button>` : ""));
+      <span class="grow"><b>Try next:</b> ${esc(cut(exp.idea, 110))}</span><span class="open-hint">why ›</span></button>` : "")
+    + (done.length ? `<details class="fixed-list"><summary class="meta">Fixed recently (${done.length})</summary>${done.map((f) => `<div class="row meta">
+        <span class="grow">✓ ${esc(cut(f.title, 90))}<br><span>${(f.applied.rules || []).length} rule(s)${Object.keys(f.applied.settings || {}).length ? ", " + Object.entries(f.applied.settings).map(([k, [a, b]]) => `${k} ${a} → ${b}`).join(", ") : ""} · ${new Date(f.applied.at * 1000).toLocaleDateString()}</span></span>
+        <button class="small ghost" data-fixundo="${esc(f.id)}">Undo</button></div>`).join("")}</details>` : ""),
+    rescanBtn("fixRescan"));
 }
 
-function fixDetail(f) {
-  const b = openDetail(esc(f.title), `<div class="row" style="margin-bottom:8px"><span class="pill ${f.priority === "now" ? "bad" : "wait"}">${esc(f.priority)}</span>
+async function copyText(text, okMsg = "📋 Copied - paste it into Claude Code") {
+  try { await navigator.clipboard.writeText(text); toast(okMsg); return true; } catch { /* fall back below */ }
+  const ta = document.createElement("textarea");
+  ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+  document.body.appendChild(ta); ta.select();
+  const ok = document.execCommand("copy");
+  ta.remove();
+  toast(ok ? okMsg : "Select the brief and copy it");
+  return ok;
+}
+
+async function fixApply(id, body = {}) {
+  try {
+    await api("POST", `/api/fixes/${encodeURIComponent(id)}/apply`, body);
+    toast("✓ Fixed for good - every new video follows it (Undo under Fixed recently)");
+    if ($("#detailModal")) $("#detailModal").hidden = true;
+    growLoad();
+  } catch (e) { toast("⚠️ " + e.message); }
+}
+
+async function fixDetail(f) {
+  const b = openDetail(esc(f.title), `<div class="meta">Loading what Fix will do…</div>`);
+  let p;
+  try { p = f.plan?.brief ? f.plan : await api("GET", `/api/fixes/${encodeURIComponent(f.id)}/plan`); }
+  catch (e) { b.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+  const sets = Object.entries(p.settings || {});
+  b.innerHTML = `<div class="row" style="margin-bottom:8px"><span class="pill ${f.priority === "now" ? "bad" : "wait"}">${esc(f.priority || "")}</span>
       ${f.area ? `<span class="tag">${esc(f.area)}</span>` : ""}</div>
     <div>${esc(f.detail || "")}</div>
     ${(f.steps || []).length ? `<h4>What to do</h4><ol>${f.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>` : ""}
     ${f.expected_impact ? `<h4>Expected impact</h4><div>${esc(f.expected_impact)}</div>` : ""}
     ${f.how_to_verify ? `<h4>How we'll know it worked</h4><div>${esc(f.how_to_verify)}</div>` : ""}
+    <div class="card fix-plan"><h4 style="margin-top:0">⚡ What Fix does - permanently, for every new video</h4>
+      ${p.rules.length ? `<label class="check"><input type="checkbox" id="fpRules" checked> Add ${p.rules.length} rule(s) to this channel's playbook
+        <span class="meta">(every script, picture, title and edit follows them)</span></label>
+        <ul>${p.rules.map((r) => `<li><span class="tag">${esc(r.area)}</span> ${esc(r.rule)}</li>`).join("")}</ul>` : ""}
+      ${sets.length ? `<label class="check"><input type="checkbox" id="fpSets" checked> Change ${sets.length} setting(s) <span class="meta">(studio-wide)</span></label>
+        <ul>${sets.map(([k, v]) => `<li><code>${esc(k)}</code>: ${esc(String(p.settings_now[k]))} → <b>${esc(String(v))}</b></li>`).join("")}</ul>` : ""}
+      ${!p.auto_fixable ? `<div class="meta">This one can't be applied by the studio itself - it needs a person or a code change. Copy it for Claude Code below.</div>` : ""}
+      ${p.manual.length ? `<h4>Only you can do</h4><ol>${p.manual.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>` : ""}
+      ${p.code ? `<h4>Code change</h4><div>${esc(p.code)}</div>` : ""}
+      <details><summary class="meta">The instructions for Claude Code (terminal)</summary><pre class="doc-brief">${esc(p.brief)}</pre></details></div>
     <h4>Evidence</h4>${evHtml(f.evidence)}
-    <div class="row" style="margin-top:14px"><button class="primary" id="fxDone">✓ Mark as fixed</button><button class="ghost" id="fxDrop">Dismiss</button></div>`);
+    <div class="row" style="margin-top:14px;flex-wrap:wrap;gap:8px">
+      ${p.auto_fixable ? `<button class="primary" id="fxApply">⚡ Fix permanently</button>` : ""}
+      <button class="${p.auto_fixable ? "" : "primary"}" id="fxCopy">📋 Copy for Claude Code</button>
+      <span class="grow"></span><button class="ghost" id="fxDone" title="You fixed it another way">✓ Mark as fixed</button><button class="ghost" id="fxDrop">Dismiss</button></div>`;
   const set = async (status) => {
     try { await api("POST", `/api/fixes/${f.id}`, { status }); $("#detailModal").hidden = true; toast(status === "fixed" ? "Marked fixed" : "Dismissed"); growLoad(); }
     catch (e) { toast("⚠️ " + e.message); }
   };
+  const ap = $("#fxApply", b);
+  if (ap) ap.onclick = () => { ap.disabled = true; fixApply(f.id, { rules: $("#fpRules", b)?.checked ?? false, settings: $("#fpSets", b)?.checked ?? false }); };
+  $("#fxCopy", b).onclick = () => copyText(p.brief);
   $("#fxDone", b).onclick = () => set("fixed");
   $("#fxDrop", b).onclick = () => set("dismissed");
 }
@@ -110,7 +165,7 @@ const DSTAT = { rising: ["ok", "↗ rising"], open: ["ok", "○ open"], steady: 
 function growDemand2() {
   const d = GROW.demand || {};
   const an = d.analysis || {};
-  const busyJob = GROW.job.state === "running";
+  const busyJob = growBusy("demand");
   const btn = `<button class="small" id="demandScan" ${busyJob || !GROW.youtube.connected ? "disabled" : ""}>↻ ${d.at ? "Refresh" : "Read YouTube now"}</button>`;
   if (!d.at) {
     return acc("demand", "📊 What India watches", null, `<div class="meta">The demand map reads YouTube's own data: videos of the last 30 days per genre ranked by views,
@@ -165,7 +220,7 @@ let SMART = null;
 
 function growSmarter() {
   const s = SMART?.last, f = SMART?.facts;
-  const busyJob = GROW.job.state === "running";
+  const busyJob = growBusy("selfcheck");
   if (!f) return acc("smart", "🧠 How BHIM gets smarter", null, `<div class="meta" id="smartLoading">Loading…</div>`);
   const d = f.data, l = f.learned, sy = f.system, c = f.cost;
   const chip = (label, val, warn) => `<span class="fact-chip ${warn ? "warn" : ""}"><b>${val ?? "-"}</b> ${label}</span>`;
@@ -206,6 +261,21 @@ function bindInsight() {
     openDetail(`${k[0] === "w" ? "✓ Working" : "✕ Not working"}`, `<div style="font-size:15px">${esc(x.insight)}</div><h4>Evidence</h4>${evHtml(x.evidence)}`);
   }));
   $$("[data-fix]").forEach((b) => (b.onclick = () => fixDetail(GROW.fixes.find((f) => f.id === b.dataset.fix))));
+  $$("[data-fixnow]").forEach((b) => (b.onclick = () => { b.disabled = true; fixApply(b.dataset.fixnow); }));
+  $$("[data-fixcopy]").forEach((b) => (b.onclick = async () => {
+    try { const p = await api("GET", `/api/fixes/${encodeURIComponent(b.dataset.fixcopy)}/plan`); copyText(p.brief); } catch (e) { toast("⚠️ " + e.message); }
+  }));
+  $$("[data-fixundo]").forEach((b) => (b.onclick = async () => {
+    if (!confirm("Undo this fix? Its playbook rules are removed and the settings go back to what they were.")) return;
+    try { await api("POST", `/api/fixes/${encodeURIComponent(b.dataset.fixundo)}/undo`); toast("Undone - the fix is open again"); growLoad(); } catch (e) { toast("⚠️ " + e.message); }
+  }));
+  $$("[data-hfix]").forEach((b) => (b.onclick = async () => {
+    try { const f = await api("POST", `/api/health/n/${b.dataset.hfix}/fix`); fixDetail(f); } catch (e) { toast("⚠️ " + e.message); }
+  }));
+  ["#healthRescan", "#fixRescan"].forEach((sel) => { const el = $(sel); if (el) el.onclick = async (e) => {
+    e.preventDefault(); e.stopPropagation();     // a button in an accordion header: don't open/close it
+    try { await api("POST", "/api/grow/rescan"); toast("Rescanning in the background - other agents keep working"); growLoad(); } catch (err) { toast("⚠️ " + err.message); }
+  }; });
   $$("[data-exp]").forEach((b) => (b.onclick = () => {
     const x = ins.experiments[+b.dataset.exp];
     openDetail("🧪 Experiment", `<div>${esc(x.idea)}</div><h4>How to measure</h4><div>${esc(x.measure)}</div><h4>Evidence</h4>${evHtml(x.evidence)}`);
@@ -235,7 +305,7 @@ function growAttention() {
       what the top videos of each genre do now. New videos use it automatically (scene length for the script, picture time and framing cuts for the edit).</div>
     <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Genre</th><th>Video</th><th>Scene</th><th>Picture</th><th>New framing every</th><th>Based on</th><th></th></tr></thead>
       <tbody>${rows}</tbody></table></div>
-    <div class="row" style="margin-top:8px"><button class="small" id="attRun" ${GROW.job.state === "running" ? "disabled" : ""}>↻ Recompute</button>
+    <div class="row" style="margin-top:8px"><button class="small" id="attRun" ${growBusy("attention", "sync") ? "disabled" : ""}>↻ Recompute</button>
       <span class="meta">${ATT.at ? "updated " + new Date(ATT.at * 1000).toLocaleString() : "updates after every sync"}</span></div>`);
 }
 

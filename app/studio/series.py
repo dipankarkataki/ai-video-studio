@@ -174,7 +174,7 @@ def start_part(series_slug: str, k: int) -> Optional[str]:
     minutes = (len(own[k - 1].split()) / genres.get(settings.get("genre"))["wpm"] if own
                else m["settings"]["duration_min"] / s["n"])
     title = m["topic"]
-    slug = storage.unique_slug(f"{title} part {k}")
+    slug = storage.unique_slug(f"{series_slug} part {k}")   # named after the main project: grouped with it, readable for any language
     storage.create_project(slug, {
         "topic": f"{title} - भाग {k}", "stage": "research",
         "settings": {**settings, "notes": notes, "duration_min": round(max(0.5, min(MAX_VIDEO_MIN, minutes)), 1),

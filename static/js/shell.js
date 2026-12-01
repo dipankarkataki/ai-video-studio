@@ -70,6 +70,7 @@ async function loadOverview() {
   const top = OVERVIEW.projects.filter((p) => !p.part_of && inActive(p)).length;
   api("GET", "/api/publish").then((p) => { const c = $("#cPublish"); if (c) c.textContent = p.ready.length || ""; }).catch(() => {});
   $("#cProjects").textContent = top || "";
+  api("GET", "/api/doctor").then(doctorBadge).catch(() => {});
   const running = OVERVIEW.runs.running || 0;
   const cr = $("#cRuns");
   cr.textContent = running || (OVERVIEW.runs.waiting ? OVERVIEW.runs.waiting : "");
@@ -125,6 +126,8 @@ function route() {
   if (r === "settings") return renderSettingsPage(a);
   if (r === "channels") { setTop([["Channels"]], `<button class="primary" id="addChannel">＋ Add channel</button>`); return renderChannelsPage(); }
   if (r === "agents") return renderAgentsAndTools();
+  if (r === "doctor") return renderDoctorPage();
+  if (r === "guidelines") return renderGuidelinesPage(a);
   location.hash = "#projects";
 }
 
@@ -179,7 +182,7 @@ function openPalette() {
   const input = $("#palInput");
   input.value = "";
   const pages = [["💬 Chat with BHIM", "#chat"], ["⊕ New video", "#new"], ["📈 Grow - analytics, ideas, playbook", "#grow"], ["🚀 Publish - ready to upload", "#publish"], ["▦ Projects", "#projects"], ["≣ Runs & queue", "#runs"],
-    ["📺 Channels", "#channels"], ["🗂 Library", "#library"], ["🗑 Trash", "#library/trash"], ["🤖 Agents & tools", "#agents"],
+    ["📺 Channels", "#channels"], ["🗂 Library", "#library"], ["🗑 Trash", "#library/trash"], ["🤖 Agents & tools", "#agents"], ["📜 Guidelines - every instruction the AI follows", "#guidelines"], ["🩺 Studio Doctor", "#doctor"],
     ["⚙ Settings", "#settings"], ["💰 Usage & spend", "#settings/usage"], ["🩺 System check", "#settings/system"]];
   let sel = 0;
   const items = () => {

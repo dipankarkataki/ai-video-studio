@@ -26,7 +26,10 @@ def test_only_the_people_in_the_frame_are_referenced(tmp_path, monkeypatch):
     refs = images._image_refs(d, "s", shot, tmp_path / "out.png")
     assert [lab for lab, _ in refs] == ["character:Bimal"]          # not all three scene characters
     p = images._shot_prompt(d, shot, shot["image_prompt_en"], avoid="lantern inside the car")
-    assert "Exactly 1 person" in p and "appears only once" in p and "dashboard glow" in p and "lantern" in p
+    assert "Main character in the picture: Bimal" in p and "exactly once" in p and "character sheet" in p
+    assert "dashboard glow" in p and "lantern" in p
+    crowd = images._shot_prompt(d, {**shot, "extra_people": 12}, "workers on the dam")
+    assert "any number" in crowd and "12" not in crowd        # background people: ambience, never a count
     none = {**shot, "people_in_frame": []}
     assert "No people in this picture" in images._shot_prompt(d, none, "an empty road")
 
@@ -64,7 +67,7 @@ def test_pictures_follow_their_words():
         "timeline": [{"kind": "line", "start": 0, "end": 5.1}, {"kind": "line", "start": 5.3, "end": 19}]}
     spans = assemble.shot_spans(sc)
     assert abs(sum(spans) - 20) < 0.01
-    assert abs(spans[0] - 5.1) < 0.01            # 25% of the words ≈ 4.75 s → snapped to the real pause at 5.1 s
+    assert abs(spans[0] - 4.9) < 0.01            # snapped to the real pause at 5.1 s, then 0.2 s earlier: the picture leads the voice
     assert assemble.shot_spans({"scene_duration": 9, "shots": [{}]}) == [9]
 
 

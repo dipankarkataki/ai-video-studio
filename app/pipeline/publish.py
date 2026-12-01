@@ -42,10 +42,8 @@ def finalize(slug: str) -> None:
 
     # --- YouTube kit
     _progress(slug, 0, 3, "Writing YouTube title, description, chapters & tags…")
-    starts, t = [], float(d["final"].get("intro_seconds") or 0)
-    for sc in d["script"]["scenes"]:
-        starts.append(f"{int(t // 60)}:{int(t % 60):02}")
-        t += sc["scene_duration"]
+    from app.studio import growth
+    starts = [f"{int(x['start'] // 60)}:{int(x['start'] % 60):02}" for x in growth.scene_timeline(d)]
     research = None if (d.get("research") or {}).get("skipped") else d.get("research")
     meta = llm.youtube_metadata(d["script"], starts, research, _channel_brief(d))
     meta["sources"] = [{"title": s["title"], "url": s["url"]} for s in (research or {}).get("sources", [])

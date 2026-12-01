@@ -5,13 +5,17 @@ from app.pipeline import jobs
 
 def test_stills_one_picture_per_14s(monkeypatch):
     monkeypatch.setattr(config, "STILLS_MODE", True)
-    assert jobs.shots_for(40, {})[0] == 3                 # was 5 at the 8 s video-clip limit
-    assert jobs.shots_for(5, {})[0] == 1
-    assert jobs.shots_for(40, {"still_seconds": 20})[0] == 2
-    n, per = jobs.shots_for(70, {"still_seconds": 99})   # clamped: no picture longer than 20 s
+    late = 60.0                                           # after the opening 30 s (which has its own faster pace)
+    assert jobs.shots_for(40, {}, start=late)[0] == 3     # was 5 at the 8 s video-clip limit
+    assert jobs.shots_for(5, {}, start=late)[0] == 1
+    assert jobs.shots_for(40, {"still_seconds": 20}, start=late)[0] == 2
+    n, per = jobs.shots_for(70, {"still_seconds": 99}, start=late)   # clamped: no picture longer than 20 s
     assert per <= 20 and n == 4
-    total = sum(jobs.shots_for(s, {})[0] for s in [39] * 34)   # a 22-minute part: 34 scenes of ~39 s
-    assert total <= 34 * 3                                  # ~100 pictures instead of ~170
+    at, total = 0.0, 0
+    for s in [39] * 34:                                     # a 22-minute part: 34 scenes of ~39 s
+        total += jobs.shots_for(s, {}, start=at)[0]
+        at += s
+    assert total <= 34 * 3 + 5                              # ~100 pictures instead of ~170 (+5 for the opening)
 
 
 def test_ai_video_keeps_the_8s_clip_limit(monkeypatch):

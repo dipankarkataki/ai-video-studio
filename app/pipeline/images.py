@@ -19,9 +19,10 @@ def plan_and_test_image(slug: str) -> None:
     pdir = _p(slug)
 
     # --- 4a. shot count from the measured narration, then Gemini writes the shots
-    specs = []
+    specs, at = [], 0.0
     for sc in d["script"]["scenes"]:
-        n, clip_len = shots_for(sc["scene_duration"], d["settings"])
+        n, clip_len = shots_for(sc["scene_duration"], d["settings"], start=at)
+        at += sc["scene_duration"]
         specs.append({"scene_id": sc["id"], "narration_hi": sc["narration_hi"], "visual_en": sc["visual_en"],
                       "characters": sc.get("characters", []), "duration_seconds": round(sc["audio_duration"], 1),
                       "n_shots": n, "_clip_len": clip_len})
@@ -36,7 +37,7 @@ def plan_and_test_image(slug: str) -> None:
                 "id": f"{sc['id']}{chr(97 + j)}", "scene": sc["id"], "part": j + 1,
                 "image_prompt_en": sh["image_prompt_en"], "motion_prompt_en": sh["motion_prompt_en"],
                 "narration_part": sh.get("narration_part", ""), "continuity": sh.get("continuity", ""),
-                **framing_fields(sh, data["script"]),
+                "ledger": sh.get("ledger"), **framing_fields(sh, data["script"]),
                 "duration": spec["_clip_len"],
                 "image": None, "image_status": "pending", "clip": None, "clip_status": "pending", "error": None,
             } for j, sh in enumerate(planned[spec["scene_id"]])]
@@ -56,21 +57,7 @@ def plan_and_test_image(slug: str) -> None:
         storage.update(slug, lambda x: x.__setitem__("style_ref", storage.rel(dst, slug, bust=False)))
     for i, ch in enumerate(chars):
         _progress(slug, 1, 3, f"Designing character {i + 1}/{len(chars)}: {ch['name']}")
-        out = pdir / "images" / f"char-{ch['id']}.png"
-        sheet = series.asset(d, f"char-{ch['id']}")
-        if sheet:  # drawn in an earlier part - reuse it so the character looks the same
-            shutil.copyfile(sheet, out)
-        else:
-            gemini.image(
-                f"{d['script']['style_bible']}\n\nCharacter design reference sheet of {ch['description_en']}. "
-                f"Full body, front view and three-quarter view side by side, neutral pose, plain light background.",
-                out)
-            series.save_asset(d, f"char-{ch['id']}", out)
-
-        def fn_c(data, cid=ch["id"], out=out):
-            c = next(x for x in data["script"]["characters"] if x["id"] == cid)
-            c["ref_image"] = storage.rel(out, slug, bust=False)
-        storage.update(slug, fn_c)
+        _draw_character(slug, d, ch)
 
     # --- 4c. one representative test image (first shot that shows a character, else the first shot)
     shots = storage.all_shots(storage.load(slug))
@@ -126,16 +113,37 @@ def _visible(d: dict, shot: dict) -> List[str]:
 def _image_refs(d: dict, slug: str, shot: dict, out: Path) -> List[tuple]:
     pdir = _p(slug)
     chars = {c["id"]: c for c in d["script"].get("characters", [])}
-    refs = [(f"character:{chars[c]['name']}", pdir / chars[c]["ref_image"]) for c in _visible(d, shot)
-            if c in chars and chars[c].get("ref_image")]
+    vis = [c for c in _visible(d, shot) if c in chars and chars[c].get("ref_image")]
+    refs = [(f"character:{chars[c]['name']}", pdir / chars[c]["ref_image"]) for c in vis]
+    if len(vis) <= 2:   # the expression sheets keep faces steady; with a crowd of references they'd only dilute it
+        refs += [(f"expressions:{chars[c]['name']}", pdir / chars[c]["face_image"]) for c in vis
+                 if chars[c].get("face_image") and (pdir / chars[c]["face_image"]).exists()]
     style = d.get("style_ref")
     if style and (pdir / style) != out and (pdir / style).exists():
         refs.append(("style", pdir / style))  # the approved test image sets the look for every other image
     return refs
 
 
+def ledger_line(ledger: Optional[dict], names: dict) -> str:
+    """The scene's continuity ledger as one line for the picture prompt (only the people who are in this picture)."""
+    if not ledger:
+        return ""
+    bits = []
+    if ledger.get("location"):
+        bits.append(f"place: {ledger['location']}")
+    if ledger.get("time_of_day"):
+        bits.append(f"time and light: {ledger['time_of_day']}")
+    if ledger.get("props"):
+        bits.append("props that must stay: " + ", ".join(ledger["props"][:8]))
+    wear = [f"{names[w['character']]} wears {w['outfit']}" for w in ledger.get("wardrobe") or [] if w.get("character") in names]
+    if wear:
+        bits.append("; ".join(wear))
+    return ("Continuity with the other pictures of this scene - keep exactly: " + "; ".join(bits) + ".") if bits else ""
+
+
 def _shot_prompt(d: dict, shot: dict, body: str, avoid: str = "") -> str:
-    """Style + the shot, with the exact people count and the real setting spelled out."""
+    """Style + the shot: the main characters exact (each once, as on their sheet), background people only as
+    ambience (any number - never worth a redraw), and the real setting spelled out."""
     chars = {c["id"]: c for c in d["script"].get("characters", [])}
     people = [chars[c] for c in _visible(d, shot) if c in chars]
     extra = int(shot.get("extra_people") or 0)
@@ -143,29 +151,36 @@ def _shot_prompt(d: dict, shot: dict, body: str, avoid: str = "") -> str:
     if "people_in_frame" in shot:
         if not people and not extra:
             lines.append("\nNo people in this picture.")
-        else:
-            n = len(people) + extra
+        if people:
             who = "; ".join(f"{c['name']}: {c['description_en']}" for c in people)
-            lines.append(f"\nExactly {n} {'person' if n == 1 else 'people'} in the picture"
-                         + (f" - {who}" if who else "") + (f"; plus {extra} unnamed" if extra and people else "")
-                         + ". Each person appears only once.")
+            n = len(people)
+            lines.append(f"\nMain {'character' if n == 1 else 'characters'} in the picture: {who}. Each appears exactly once "
+                         "and looks exactly like their character sheet (face, hair, build, wardrobe, colours).")
+        if extra:
+            lines.append(("Background people only for atmosphere (any number, " if people else
+                          "Only unnamed people for atmosphere (any number, ")
+                         + "secondary, nobody resembling a main character).")
     if shot.get("setting"):
         lines.append(f"Setting and its only light sources: {shot['setting']}. Nothing that doesn't belong there.")
+    led = ledger_line(shot.get("ledger"), {c["id"]: c["name"] for c in people})
+    if led:
+        lines.append(led)
     if avoid:
         lines.append(f"A previous attempt had these problems - avoid them: {avoid}")
     return "\n".join(lines)
 
 
-def _draw(slug: str, shot_id: str, out: Path, avoid: str = "") -> None:
-    """Draw one shot's first frame to `out` (safety-rewrites the prompt once if blocked)."""
+def _draw(slug: str, shot_id: str, out: Path, avoid: str = "", fresh: bool = False) -> None:
+    """Draw one shot's first frame to `out` (safety-rewrites the prompt once if blocked). The same request as before
+    comes from the picture memory for free; fresh=True (the creator asked for a new take) always draws."""
     d = storage.load(slug)
     shot = storage.find_shot(d, shot_id)
     refs = _image_refs(d, slug, shot, out)
     try:
-        gemini.image(_shot_prompt(d, shot, shot["image_prompt_en"], avoid), out, refs=refs)
+        gemini.image(_shot_prompt(d, shot, shot["image_prompt_en"], avoid), out, refs=refs, fresh=fresh)
     except GenerationBlocked as e:
         safer = llm.rewrite_prompt_safe(shot["image_prompt_en"], str(e))
-        gemini.image(_shot_prompt(d, shot, safer, avoid), out, refs=refs)
+        gemini.image(_shot_prompt(d, shot, safer, avoid), out, refs=refs, fresh=fresh)
         _update_shot(slug, shot_id, image_prompt_en=safer)
         _log(slug, f"Shot {shot_id}: image prompt rewritten after a safety block")
 
@@ -186,7 +201,8 @@ def _maybe_revise(slug: str, shot_id: str, kind: str, feedback: str, prompt: Opt
 def make_test_image(slug: str, feedback: str = "", prompt: Optional[str] = None) -> None:
     d = storage.load(slug)
     t = d["test"]["image"]
-    if t.get("file"):  # previous attempt was rejected
+    retake = bool(t.get("file"))
+    if retake:  # previous attempt was rejected
         delete_rejected(slug, t["file"], f"test image #{t['n']}")
     _maybe_revise(slug, t["shot_id"], "image", feedback, prompt)
     n = t["n"] + 1
@@ -194,7 +210,7 @@ def make_test_image(slug: str, feedback: str = "", prompt: Optional[str] = None)
     storage.update(slug, lambda x: x["test"]["image"].update(n=n, file=None, status="running"))
     _progress(slug, 2, 3, f"Drawing test image #{n} (shot {t['shot_id']})…")
     try:
-        _draw(slug, t["shot_id"], out)
+        _draw(slug, t["shot_id"], out, fresh=retake)
         qa = inspect_and_fix(slug, t["shot_id"], out)
     except Exception:
         storage.update(slug, lambda x: x["test"]["image"].update(status="failed"))
@@ -236,22 +252,55 @@ def inspect_and_fix(slug: str, shot_id: str, out: Path) -> dict:
     chars = {c["id"]: c["name"] for c in d["script"].get("characters", [])}
     args = (shot["image_prompt_en"], shot.get("setting", ""), [chars.get(c, c) for c in _visible(d, shot)],
             int(shot.get("extra_people") or 0))
-    qa = inspect.check(out, *args)
+    sheets = [(n, p) for n, p in ((lab.split(":", 1)[1], p) for lab, p in _image_refs(d, slug, shot, out)
+                                  if lab.startswith("character:"))]
+    same = _same_as_other_shots(slug, d, shot_id, out)       # free local check, before the paid inspector
+    dup_fix = ""
+    if same:
+        dup_fix = (f"too similar to the picture of shot {same[0]} - show a clearly different shot size, camera angle "
+                   "and focal subject")
+        _log(slug, f"Shot {shot_id}: almost the same picture as shot {same[0]} - redrawing once with a different framing")
+        _draw(slug, shot_id, out, avoid=dup_fix)
+        if _same_as_other_shots(slug, d, shot_id, out):
+            _log(slug, f"Shot {shot_id}: still similar to shot {same[0]} - kept; you can ask for a new take")
+    qa = _inspect(out, args, sheets)
     if not qa["ok"]:
         _log(slug, f"Shot {shot_id}: inspector found {qa['fix'][:200]} - redrawing once")
         from app.studio import growth
         growth.learn_from_inspector(qa["problems"])   # recurring problems become studio-wide picture rules
         first = qa["fix"]
         _draw(slug, shot_id, out, avoid=first)
-        qa = inspect.check(out, *args)
+        qa = _inspect(out, args, sheets)
         qa["auto_fixed"] = first
+    if dup_fix:
+        qa["auto_fixed"] = "; ".join(x for x in (dup_fix, qa.get("auto_fixed")) if x)
     return qa
 
 
-def _render_image(slug: str, shot_id: str) -> None:
+def _same_as_other_shots(slug: str, d: dict, shot_id: str, out: Path) -> List[str]:
+    """Ids of this video's other finished pictures that look almost identical to this one (local, free)."""
+    from app.ai import local_checks
+    others = [(s["id"], storage.image_file(slug, s)) for s in storage.all_shots(d)
+              if s["id"] != shot_id and s.get("image_status") == "done"]
+    return local_checks.near_duplicates(out, others)
+
+
+def _inspect(out: Path, args: tuple, sheets: List[tuple]) -> dict:
+    """The inspector's verdict - remembered per picture, so a reused picture isn't inspected (paid) twice."""
+    from app.ai import picture_memory
+    k = picture_memory.inspection_key(out, args, [(n, picture_memory._file_sha(p)) for n, p in sheets])
+    old = picture_memory.recall_inspection(k)
+    if old is not None:
+        return old
+    qa = inspect.check(out, *args, sheets=sheets) if sheets else inspect.check(out, *args)
+    picture_memory.remember_inspection(k, qa)
+    return qa
+
+
+def _render_image(slug: str, shot_id: str, fresh: bool = False) -> None:
     shot = storage.find_shot(storage.load(slug), shot_id)
     out = storage.image_file(slug, shot)
-    _draw(slug, shot_id, out)
+    _draw(slug, shot_id, out, fresh=fresh)
     qa = inspect_and_fix(slug, shot_id, out)
     _update_shot(slug, shot_id, image=storage.rel(out, slug), image_status="done", error=None,
                  focus=qa.get("focus", []), qa={k: qa[k] for k in ("ok", "fix", "auto_fixed") if qa.get(k) is not None})
@@ -300,12 +349,32 @@ def _generate_batch(slug: str, shot_ids: List[str]) -> None:
     twice; Stop cancels it. Pictures the batch couldn't make are drawn the normal way; all go through the inspector."""
     import time as _t
 
-    from app.ai import batch_images
+    from app.ai import batch_images, picture_memory
     from app.core import cancel
+    from app.core.config import GEMINI_IMAGE_MODEL
     d = storage.load(slug)
     for sid in shot_ids:
         _update_shot(slug, sid, image_status="running")
     cur = d.get("image_batch") or {}
+    memo = {}                                    # shot id → picture-memory fingerprint
+    for sid in shot_ids:
+        shot = storage.find_shot(d, sid)
+        out = storage.image_file(slug, shot)
+        memo[sid] = picture_memory.key(GEMINI_IMAGE_MODEL, _shot_prompt(d, shot, shot["image_prompt_en"]),
+                                       "16:9", _image_refs(d, slug, shot, out))
+    if not (cur.get("name") and set(shot_ids) <= set(cur.get("ids", []))):
+        reused = [sid for sid in shot_ids if picture_memory.recall(memo[sid], storage.image_file(slug, storage.find_shot(d, sid)))]
+        for sid in reused:                       # asked for before - free, no batch needed
+            picture_memory.count_saving(picture_memory.one_picture_price() * batch_images.BATCH_DISCOUNT)
+            _finish_shot(slug, sid)
+        if reused:
+            _log(slug, f"Picture memory: {len(reused)} picture(s) reused for free (same request as before)")
+        shot_ids = [sid for sid in shot_ids if sid not in reused]
+        if not shot_ids:
+            return
+        if len(shot_ids) < 3:                    # too few left for a batch to be worth the wait
+            _parallel(slug, shot_ids, _render_image, IMAGE_CONCURRENCY, "Drawing images", "image_status")
+            return
     if cur.get("name") and set(shot_ids) <= set(cur.get("ids", [])):
         name = cur["name"]
         _log(slug, f"Economy batch: continuing to wait for {name}")
@@ -352,13 +421,20 @@ def _generate_batch(slug: str, shot_ids: List[str]) -> None:
         shot = storage.find_shot(storage.load(slug), sid)
         out = storage.image_file(slug, shot)
         batch_images.save_png(data, out)
-        qa = inspect_and_fix(slug, sid, out)
-        _update_shot(slug, sid, image=storage.rel(out, slug), image_status="done", error=None,
-                     focus=qa.get("focus", []), qa={k: qa[k] for k in ("ok", "fix", "auto_fixed") if qa.get(k) is not None})
+        picture_memory.remember(memo[sid], out)
+        _finish_shot(slug, sid)
     if fallback:
         _log(slug, f"Economy batch: {len(fallback)} picture(s) not returned ({st['state']}) - drawing them the normal way")
         _parallel(slug, fallback, _render_image, IMAGE_CONCURRENCY, "Drawing the remaining images", "image_status")
     _log(slug, f"Images generated for {len(shot_ids)} shot(s) - economy batch ({len(shot_ids) - len(fallback)} at half price)")
+
+
+def _finish_shot(slug: str, sid: str) -> None:
+    """Inspect a picture that is already on disk and mark the shot done."""
+    out = storage.image_file(slug, storage.find_shot(storage.load(slug), sid))
+    qa = inspect_and_fix(slug, sid, out)
+    _update_shot(slug, sid, image=storage.rel(out, slug), image_status="done", error=None,
+                 focus=qa.get("focus", []), qa={k: qa[k] for k in ("ok", "fix", "auto_fixed") if qa.get(k) is not None})
 
 
 def reject_image_now(slug: str, shot_id: str) -> None:
@@ -374,7 +450,7 @@ def reject_image_now(slug: str, shot_id: str) -> None:
 def regenerate_image(slug: str, shot_id: str, feedback: str = "", prompt: Optional[str] = None) -> None:
     try:
         _maybe_revise(slug, shot_id, "image", feedback, prompt)
-        _render_image(slug, shot_id)
+        _render_image(slug, shot_id, fresh=True)       # the creator asked for a new take
     except Exception as e:
         _update_shot(slug, shot_id, image_status="failed", error=str(e)[:400])
         raise
@@ -400,11 +476,48 @@ def _resume_test_image(slug: str) -> None:
 def plan_chars_only(slug: str, chars: List[dict]) -> None:
     d = storage.load(slug)
     for ch in chars:
-        out = _p(slug) / "images" / f"char-{ch['id']}.png"
-        gemini.image(f"{d['script']['style_bible']}\n\nCharacter design reference sheet of {ch['description_en']}. "
-                     f"Full body, front view and three-quarter view side by side, neutral pose, plain light background.",
-                     out)
+        _draw_character(slug, d, ch)
 
-        def fn_c(data, cid=ch["id"], out=out):
-            next(x for x in data["script"]["characters"] if x["id"] == cid)["ref_image"] = storage.rel(out, slug, bust=False)
-        storage.update(slug, fn_c)
+
+SHEET_PROMPT = ("{style}\n\nCharacter design turnaround sheet of {who}. Four full-body views side by side in one row: "
+                "front, three-quarter, side profile and back - the SAME person with identical face, hair, build, "
+                "wardrobe, colours and accessories in every view. Neutral pose, plain light background.")
+FACE_PROMPT = ("{style}\n\nExpression sheet of this exact character ({who}): six head-and-shoulders portraits in a "
+               "grid of 3 by 2 - neutral, happy, sad, afraid, angry, surprised. The SAME person as the reference "
+               "sheet in every portrait (face, hair, wardrobe, colours); only the expression changes. Plain light background.")
+
+
+def _draw_character(slug: str, d: dict, ch: dict) -> None:
+    """A character's turnaround sheet (front, three-quarter, profile, back) and - drawn FROM that sheet, so it is the
+    same person - an expression sheet. Both are kept for the whole series: later parts reuse them, nothing is drawn twice."""
+    from app.studio import prefs
+    pdir = _p(slug)
+    style = d["script"]["style_bible"]
+    out = pdir / "images" / f"char-{ch['id']}.png"
+    sheet = series.asset(d, f"char-{ch['id']}")
+    if sheet:  # drawn in an earlier part - reuse it so the character looks the same
+        shutil.copyfile(sheet, out)
+    else:
+        gemini.image(SHEET_PROMPT.format(style=style, who=ch["description_en"]), out)
+        series.save_asset(d, f"char-{ch['id']}", out)
+    face = None
+    if prefs.for_video(d, "EXPRESSION_SHEETS"):
+        face = pdir / "images" / f"face-{ch['id']}.png"
+        kept = series.asset(d, f"face-{ch['id']}")
+        if kept:
+            shutil.copyfile(kept, face)
+        else:
+            try:
+                gemini.image(FACE_PROMPT.format(style=style, who=ch["description_en"]), face,
+                             refs=[(f"character:{ch['name']}", out)])
+                series.save_asset(d, f"face-{ch['id']}", face)
+            except Exception as e:  # noqa: BLE001 - the expression sheet is a bonus; the character is already usable
+                face = None
+                _log(slug, f"Expression sheet for {ch['name']} skipped: {str(e)[:100]}")
+
+    def fn_c(data, cid=ch["id"]):
+        c = next(x for x in data["script"]["characters"] if x["id"] == cid)
+        c["ref_image"] = storage.rel(out, slug, bust=False)
+        if face is not None and face.exists():
+            c["face_image"] = storage.rel(face, slug, bust=False)
+    storage.update(slug, fn_c)

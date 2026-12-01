@@ -7,7 +7,7 @@ from app.pipeline.jobs import (  # noqa: F401
     _p,
     _parallel,
     _progress,
-    _queue,
+    QUEUE,
     _set_job,
     _update_shot,
     approve,

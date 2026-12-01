@@ -279,8 +279,8 @@ function tabPublish() {
   return `${launch}<div class="pub-grid"><div>
     <div class="card"><div class="row"><h3 style="margin:0">Metadata</h3><span class="grow"></span>
       <button class="small" id="copyAll">Copy all</button><button class="small primary" id="saveYt" ${busy() ? "disabled" : ""}>Save</button></div>
-      <div class="field-h"><span>Title</span><span id="cTitle">${[...(yt.title || "")].length} / 100</span></div>
-      <input id="ytTitle" class="hi" maxlength="100" value="${esc(yt.title || "")}">
+      <div class="field-h"><span>Title <button class="small ghost" id="ytTitleNew" title="Write 5 fresh title options (one small AI call)">↻ New titles</button></span><span id="cTitle">${[...(yt.title || "")].length} / 100</span></div>
+      <input id="ytTitle" class="hi" maxlength="100" value="${esc(yt.title || "")}"><div id="ytTitleIdeas" class="title-ideas"></div>
       ${(yt.title_options || []).filter((t) => t !== yt.title).length ? `<div class="meta" style="margin-top:6px">Alternatives: ${yt.title_options.filter((t) => t !== yt.title)
         .map((t) => `<button class="tag hi" data-alt="${esc(t)}" style="cursor:pointer;font-size:13px">${esc(t)}</button>`).join("")}</div>` : ""}
       <div class="field-h"><span>Description</span><span id="cDesc">${[...(yt.full_description || "")].length} / 5000</span></div>
@@ -403,6 +403,7 @@ function bindPublish() {
     e.target.value = ""; bindTags(); count();
   };
   $$("[data-alt]").forEach((b) => (b.onclick = () => { $("#ytTitle").value = b.dataset.alt; count(); }));
+  $("#ytTitleNew").onclick = () => newTitles("youtube", $("#ytTitleNew"), $("#ytTitleIdeas"), $("#ytTitle"), count);
   $("#saveYt").onclick = () => act(() => api("PATCH", `/api/projects/${current}/youtube`, {
     title: $("#ytTitle").value, description: $("#ytDesc").value, tags: tags(), pinned_comment: $("#ytPin").value,
   }), "Saved - publish/youtube-metadata files updated");

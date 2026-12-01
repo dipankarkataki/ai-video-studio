@@ -141,18 +141,66 @@ async function renderRunsPage() {
     <div class="toolbar" style="margin-top:0"><div class="seg">${[["active", "Active"], ["waiting", "Waiting on you"], ["failed", "Stopped"]]
       .map(([k, l]) => `<button data-rtab="${k}" class="${RFILTER === k ? "on" : ""}">${l}</button>`).join("")}</div></div>
     <div class="card flush"><table class="grid"><tr><th>Run</th><th>Status</th><th style="width:22%">Progress</th><th>Step</th><th></th></tr>
-      ${rows.map((x) => `<tr class="click" data-go="${x.type === "chat" ? `#chat/${esc(x.id)}` : `#p/${esc(x.id)}`}">
-        <td><b class="hi">${esc(x.title)}</b><div class="meta">${esc(x.message || "")}</div></td>
+      ${rows.map((x) => `<tr class="click" data-go="${x.type === "chat" ? `#chat/${esc(x.id)}` : x.type === "agent" ? esc(x.link || "#runs") : `#p/${esc(x.id)}`}">
+        <td>${x.type === "agent" ? `<span class="tag">🤖 agent</span> ` : ""}<b class="hi">${esc(x.title)}</b><div class="meta">${esc(x.message || "")}</div></td>
         <td><span class="pill ${pill[x.status]}">${esc(x.status === "waiting" ? "waiting on you" : x.status)}</span></td>
         <td>${x.progress != null ? `<div class="progress"><span style="width:${Math.round(x.progress * 100)}%"></span></div>` : x.status === "running" ? `<div class="progress"><span style="width:12%"></span></div>` : ""}</td>
         <td class="meta">${esc(x.step || "")}${x.queue?.length ? ` · next: ${esc(x.queue.join(", "))}` : ""}</td>
-        <td style="text-align:right;white-space:nowrap">${["running", "queued"].includes(x.status)
+        <td style="text-align:right;white-space:nowrap">${x.type === "agent" ? `<button class="small">Open</button>` : ["running", "queued"].includes(x.status)
           ? (x.type === "chat" ? `<button class="small danger" data-action='${esc(JSON.stringify({ label: "Stop", method: "POST", url: `/api/bhim/sessions/${x.id}/cancel` }))}'>■ Stop</button>`
             : `<button class="small danger" data-stop="${esc(x.id)}">■ Stop</button>`) + " " : ""}${x.attention && !x.attention.action.open ? actBtn(x.attention.action) : `<button class="small">Open</button>`}</td></tr>`).join("")
-        || `<tr><td colspan="5" class="meta" style="text-align:center;padding:28px">${RFILTER === "active" ? "Nothing running right now." : RFILTER === "waiting" ? "Nothing is waiting for you." : "Nothing has stopped."}</td></tr>`}</table></div>`;
+        || `<tr><td colspan="5" class="meta" style="text-align:center;padding:28px">${RFILTER === "active" ? "Nothing running right now." : RFILTER === "waiting" ? "Nothing is waiting for you." : "Nothing has stopped."}</td></tr>`}</table></div>
+    ${runsAgents(r.agents || [])}<div id="factoryBox"></div>`;
+  loadFactory();
   $$("[data-rtab]").forEach((b) => (b.onclick = () => { RFILTER = b.dataset.rtab; renderRunsPage(); }));
   $$("[data-go]").forEach((tr) => (tr.onclick = (e) => { if (!e.target.closest("[data-action]")) location.hash = tr.dataset.go; }));
-  runsTimer = setTimeout(() => { if (ROUTE[0] === "runs") renderRunsPage(); }, c.running ? 4000 : 15000);
+  $$("[data-ago]").forEach((tr) => (tr.onclick = () => { location.hash = tr.dataset.ago; }));
+  runsTimer = setTimeout(() => { if (ROUTE[0] === "runs") renderRunsPage(); }, c.running || c.queued ? 4000 : 15000);
+}
+
+// BHIM's Agent Factory: standing and promoted agents, temporary agents (alive now / created and removed), the tools
+// agents built and their lifecycle
+async function loadFactory() {
+  let f;
+  try { f = await api("GET", "/api/agents"); } catch { return; }
+  const box = $("#factoryBox");
+  if (!box) return;
+  const when = (t) => t ? new Date(t * 1000).toLocaleString() : "-";
+  box.innerHTML = `<h2>🏭 Agent factory</h2><div class="meta" style="margin:-6px 0 10px">BHIM assigns work to standing agents; when none fits, it creates a
+      temporary specialist with only the tools and budget it needs, and removes it when the task is done. A design that keeps coming back can be kept.</div>
+    <div class="card"><div class="row" style="flex-wrap:wrap;gap:6px">${f.standing.map((a) => `<span class="tag" title="${a.tools} tools · ${esc(a.model)} model">${esc(a.name)}</span>`).join("")}
+      ${f.custom.map((a) => `<span class="tag" title="${esc(a.purpose)}">🧠 ${esc(a.name)} <button class="small ghost" data-aretire="${esc(a.id)}" title="Retire this agent">✕</button></span>`).join("")}</div>
+      ${f.live.length ? `<h4>Working now</h4>${f.live.map((a) => `<div class="row meta"><span>🧩 <b>${esc(a.name)}</b> - ${esc(a.purpose)}</span><span class="grow"></span>
+        <span>${esc(a.model)} · budget ${money(a.budget_usd)} · tools: ${esc(a.tools.join(", "))}</span></div>`).join("")}` : ""}
+      ${f.candidates.length ? `<h4>Worth keeping</h4>${f.candidates.map((c) => `<div class="row"><span class="grow"><b>${esc(c.name)}</b> <span class="meta">${esc(c.purpose)} · created ${c.created}× · ${c.succeeded} succeeded · ~${money(c.usd_avg)} each</span></span>
+        <button class="small primary" data-promote="${esc(c.key)}">Make permanent</button></div>`).join("")}` : ""}
+      <details style="margin-top:8px"><summary class="meta">Temporary agents created and removed (${f.recent.length})</summary>
+        ${f.recent.map((r) => `<div class="row meta"><span class="pill ${r.ok ? "ok" : "bad"}">${r.ok ? "✓" : esc(r.status)}</span><span class="grow"><b>${esc(r.name)}</b> - ${esc(r.purpose)}</span>
+          <span>${esc(r.model)} · ${money(r.usd || 0)} of ${money(r.budget_usd)} · lived ${Math.round(r.lived_s)} s · ${when(r.at)}</span></div>`).join("") || `<div class="meta">None yet.</div>`}</details>
+      <details style="margin-top:4px"><summary class="meta">Tools agents built (${f.tools.length})</summary>
+        ${f.tools.map((t) => `<div class="row meta"><span class="pill ${t.status === "ready" ? "ok" : t.status === "retired" ? "" : "bad"}">${esc(t.status || "?")}</span>
+          <span class="grow"><b>${esc(t.name)}</b> - ${esc((t.description || "").slice(0, 90))}${t.retired_why ? ` <i>(${esc(t.retired_why)})</i>` : ""}</span>
+          <span>${t.uses || 0} uses · last ${t.last_used ? new Date(t.last_used * 1000).toLocaleDateString() : "never"}</span>
+          ${t.status === "ready" ? `<button class="small ghost" data-tretire="${esc(t.name)}">Retire</button>` : t.status === "retired" ? `<button class="small ghost" data-trestore="${esc(t.name)}">Restore</button>` : ""}</div>`).join("") || `<div class="meta">None yet.</div>`}</details></div>`;
+  const post = async (url, msg) => { try { await api("POST", url); toast(msg); loadFactory(); } catch (e) { toast("⚠️ " + e.message); } };
+  $$("[data-promote]", box).forEach((b) => (b.onclick = () => post(`/api/agents/promote/${encodeURIComponent(b.dataset.promote)}`, "Kept as a permanent agent - BHIM can assign it directly")));
+  $$("[data-aretire]", box).forEach((b) => (b.onclick = () => confirm("Retire this agent? BHIM will design a new one if the work comes back.") && post(`/api/agents/${encodeURIComponent(b.dataset.aretire)}/retire`, "Agent retired")));
+  $$("[data-tretire]", box).forEach((b) => (b.onclick = () => post(`/api/tools/${encodeURIComponent(b.dataset.tretire)}/retire`, "Tool retired (archived - Restore brings it back)")));
+  $$("[data-trestore]", box).forEach((b) => (b.onclick = () => post(`/api/tools/${encodeURIComponent(b.dataset.trestore)}/restore`, "Tool restored")));
+}
+
+// the agents: each runs on its own worker, side by side; tasks on the same data take turns
+function runsAgents(list) {
+  const icon = { queued: "⏳", running: "▶", done: "✓", error: "⚠️" };
+  const pill = { queued: "", running: "run", done: "ok", error: "bad" };
+  const ago = (t) => { const s = Math.max(0, Date.now() / 1000 - t); return s < 60 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`; };
+  return `<h2>🤖 Agents</h2><div class="meta" style="margin:-6px 0 10px">Every agent works in the background on its own - starting one never waits for
+      another, except two that use the same channel's data (they take turns, so nothing collides). Asking for the same work twice joins the one already running.</div>
+    <div class="card flush"><table class="grid"><tr><th>Agent task</th><th>Status</th><th>Latest</th><th>When</th></tr>
+    ${list.map((t) => `<tr class="click" data-ago="${esc(t.link || "#runs")}"><td><b>${esc(t.title)}</b></td>
+      <td><span class="pill ${pill[t.state] || ""}">${icon[t.state] || ""} ${esc(t.state)}</span></td>
+      <td class="meta">${esc(t.error || t.message || "")}</td><td class="meta">${ago(t.finished || t.started || t.created)}</td></tr>`).join("")
+      || `<tr><td colspan="4" class="meta" style="text-align:center;padding:20px">No agent tasks yet.</td></tr>`}</table></div>`;
 }
 
 // ------------------------------------------------------------------ Library
@@ -308,7 +356,9 @@ async function renderAgentsAndTools() {
         ${shown.map((t) => `<tr><td><b>${esc(t.name)}</b>${t.dynamic ? ` <span class="tag">${t.tested ? "tested" : "untested"}</span>` : ""}</td><td class="meta">${esc(t.description)}</td>
           <td>${t.agents.map((a) => `<span class="tag">${esc((AGENT_META[a] || ["", a])[1])}</span>`).join("")}</td>
           <td>${t.dynamic ? `<button class="small danger" data-rmtool="${esc(t.name)}">Remove</button>` : ""}</td></tr>`).join("")}</table></div>
+      <h2>🧠 Skills &amp; guidelines</h2><div id="skillBox"><div class="meta">Loading…</div></div>
       <h2>Python packages</h2><div class="card" id="pkgBox"><div class="meta">Loading…</div></div>`;
+    renderSkills();
     $$("[data-tt]").forEach((b) => (b.onclick = () => { TFILTER.tab = b.dataset.tt; draw(); }));
     $("#tSearch").oninput = (e) => { TFILTER.q = e.target.value; const p = e.target.selectionStart; draw(); const x = $("#tSearch"); x.focus(); x.setSelectionRange(p, p); };
     $$("[data-rmtool]").forEach((b) => (b.onclick = async () => {
@@ -324,6 +374,36 @@ async function renderAgentsAndTools() {
   };
   draw();
   $("#toolsPage").innerHTML = "";
+}
+
+
+// Skills (playbooks agents can open) and guidelines (what they learned from being reviewed).
+async function renderSkills() {
+  const box = $("#skillBox");
+  if (!box) return;
+  const k = await api("GET", "/api/skills");
+  const who = (a) => (a === "common" ? "all agents" : (AGENT_META[a] || ["", a])[1]);
+  const lessonRow = (x) => `<div class="trow"><div class="grow"><b>${esc(x.lesson)}</b>
+      <div class="meta">${esc(who(x.agent))} · seen in ${x.count} task${x.count === 1 ? "" : "s"}${x.source === "agent" ? " · proposed by the agent" : " · from BHIM's review"}${x.evidence ? " · " + esc(x.evidence) : ""}</div></div>
+      ${x.status !== "active" ? `<button class="small" data-lesson="${x.id}" data-to="active">${x.status === "off" ? "Switch on" : "Approve"}</button>` : `<button class="small" data-lesson="${x.id}" data-to="off">Switch off</button>`}
+      <button class="small danger" data-lessondel="${x.id}">Delete</button></div>`;
+  const group = (st, title, hint) => {
+    const items = k.lessons.filter((x) => x.status === st);
+    return items.length ? `<div class="card flush"><div class="card-head">${title}<span class="grow"></span><span class="meta">${hint}</span></div>${items.map(lessonRow).join("")}</div>` : "";
+  };
+  box.innerHTML = `<div class="meta" style="margin:-6px 0 10px">Skills are playbooks an agent opens when its task needs them (free). Guidelines are short lessons the agents learn from BHIM's reviews:
+      a lesson waits as a proposal and starts to be used when it shows up in ${k.promote_at} different tasks, or when you approve it. They are advice only: they never change tools, budgets or the safety rules.</div>
+    <div class="card flush"><div class="card-head">Skills<span class="grow"></span><span class="meta">${k.skills.length}</span></div>
+      ${k.skills.map((s) => `<div class="trow"><div class="grow"><b>${esc(s.name)}</b> <span class="meta">${s.agents.map((a) => a === "*" ? "all agents" : who(a)).join(", ")}</span>
+        <div class="meta">${esc(s.description)}</div>
+        <div class="meta">Loaded ${s.stats.loaded}× · accepted first time ${s.stats.first_try} · needed a retry ${s.stats.retried}</div>
+        <details><summary class="meta">Read it</summary><pre class="meta" style="white-space:pre-wrap">${esc(s.body)}</pre></details></div>
+        <button class="small" data-skill="${esc(s.name)}" data-to="${s.on ? "off" : "on"}">${s.on ? "Switch off" : "Switch on"}</button></div>`).join("")}</div>
+    ${group("proposed", "Waiting", "not used yet")}${group("active", "In use", "added to the agent's instructions")}${group("off", "Switched off", "")}
+    ${k.lessons.length ? "" : `<div class="meta">No guidelines yet. They appear when a retry fixes something BHIM's review sent back.</div>`}`;
+  $$("[data-lesson]").forEach((b) => (b.onclick = async () => { await api("POST", `/api/skills/lessons/${b.dataset.lesson}`, { status: b.dataset.to }); renderSkills(); }));
+  $$("[data-lessondel]").forEach((b) => (b.onclick = async () => { if (confirm("Delete this guideline?")) { await api("DELETE", `/api/skills/lessons/${b.dataset.lessondel}`); renderSkills(); } }));
+  $$("[data-skill]").forEach((b) => (b.onclick = async () => { await api("POST", `/api/skills/${encodeURIComponent(b.dataset.skill)}/${b.dataset.to}`); renderSkills(); }));
 }
 
 
@@ -354,9 +434,62 @@ const SOUND_AREAS = {
     help: "Used first when a script asks for an effect (door creak, thunder…) before searching free online libraries. Name files by what they sound like." },
 };
 
+// sound effects no video could find: solve each once - a similar sound first, your own recording only if needed
+async function missingSoundsCard() {
+  let m;
+  try { m = (await api("GET", "/api/sounds/missing")).items; } catch { return ""; }
+  if (!m.length) return "";
+  const where = (x) => x.videos.map((v) => `${esc(v.title || v.slug)} (scene ${v.scenes.join(", ")})`).join(" · ");
+  return `<div class="card flush" id="missingSounds" style="margin-bottom:22px"><div class="card-head">🔇 Sounds not found <span class="tag">${m.length}</span>
+      <span class="grow"></span><button class="small primary" id="msAll" title="One search for the whole list">≈ Find similar for all</button></div>
+    <div class="meta" style="padding:10px 20px 0">These effects were skipped in your videos. Try a similar sound first: your library grows as
+      other videos find sounds, so a stand-in is often already there. Record only what is still missing. A found sound is used in every video that needs it.</div>
+    ${m.map((x, i) => `<div class="srow"><div class="grow"><b>${esc(x.sound)}</b><span class="meta">${x.uses} place${x.uses > 1 ? "s" : ""}: ${where(x)}</span></div>
+      <button class="small" data-mssim="${i}">≈ Find similar</button>
+      <label class="btnlike" style="margin:0" title="Use your own recording for this sound"><span class="tag" style="cursor:pointer">🎙 Upload recording</span>
+        <input type="file" data-msup="${i}" accept=".mp3,.wav,.ogg,.m4a,.aac,.flac,audio/*" hidden></label></div>`).join("")}
+    <div id="msStatus" class="meta" style="padding:6px 20px 12px"></div></div>`;
+}
+
+function bindMissingSounds(body) {
+  const box = $("#missingSounds");
+  if (!box) return;
+  const rows = $$(".srow", box).map((r) => $("b", r).textContent);
+  const follow = async (task) => {          // the search runs in the background (Runs & queue); show its result here
+    $$("button", box).forEach((b) => (b.disabled = true));
+    let t = task;
+    while (["queued", "running"].includes(t.state)) {
+      $("#msStatus").textContent = t.message || "Working…";
+      await new Promise((r) => setTimeout(r, 2000));
+      try { t = await api("GET", `/api/tasks/${t.id}`); } catch { break; }
+    }
+    toast(t.state === "done" ? (t.result || "Done") : "⚠️ " + (t.error || "The search stopped"));
+    renderSoundsTab(body);
+  };
+  const start = async (sounds) => {
+    try { follow(await api("POST", "/api/sounds/missing/similar", { sounds })); } catch (e) { toast("⚠️ " + e.message); }
+  };
+  $("#msAll").onclick = () => start([]);
+  $$("[data-mssim]", box).forEach((b) => (b.onclick = () => start([rows[+b.dataset.mssim]])));
+  $$("[data-msup]", box).forEach((inp) => (inp.onchange = async () => {
+    const f = inp.files[0];
+    if (!f) return;
+    const fd = new FormData();
+    fd.append("sound", rows[+inp.dataset.msup]); fd.append("file", f);
+    $("#msStatus").textContent = `Uploading ${f.name}…`;
+    const res = await fetch("/api/sounds/missing/upload", { method: "POST", body: fd });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) { $("#msStatus").textContent = ""; return toast("⚠️ " + (j.detail || res.statusText)); }
+    toast(`Added to your sound effects - used in ${j.used_in} place${j.used_in === 1 ? "" : "s"}`);
+    await loadSounds();
+    renderSoundsTab(body);
+  }));
+}
+
 async function renderSoundsTab(body) {
   let d;
   try { d = await api("GET", "/api/library/sounds"); } catch (e) { body.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  const missing = await missingSoundsCard();
   const builtin = SOUNDS.filter((x) => x.source !== "library");
   const list = (area) => {
     const items = d[area];
@@ -383,7 +516,7 @@ async function renderSoundsTab(body) {
       <div class="meta" id="sHelp" style="margin-top:8px"></div>
       <div class="meta" style="margin-top:4px">.mp3 .wav .ogg .m4a .aac .flac · up to 200 MB each · use only sounds you have the right to use (e.g. the YouTube Audio Library, Pixabay).</div>
       <div id="sProgress" class="meta" style="margin-top:6px"></div></div>
-    ${list("ambience")}${list("music")}${list("sfx")}
+    ${missing}${list("ambience")}${list("music")}${list("sfx")}
     <div class="card flush"><div class="card-head">Built-in ambiences <span class="tag">${builtin.length}</span><span class="grow"></span><span class="meta">made by the studio, always available</span></div>
       <table class="grid">${builtin.map((x) => `<tr><td><b>${esc(soundName(x.id))}</b></td><td class="meta">${esc(x.tags)}</td></tr>`).join("")}</table></div>`;
   const syncArea = () => {
@@ -393,6 +526,7 @@ async function renderSoundsTab(body) {
   };
   $("#sArea").onchange = syncArea;
   syncArea();
+  bindMissingSounds(body);
   $("#sFiles").onchange = async (e) => {
     const files = [...e.target.files];
     e.target.value = "";

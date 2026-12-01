@@ -660,3 +660,27 @@ tr.click { cursor: pointer; }
   .set-row { flex-direction: column; align-items: stretch; gap: 8px; }
   .set-ctl input, .set-ctl select { width: 100% !important; }
 }
+
+/* Studio Doctor */
+.doc-card h4 { margin: 10px 0 4px; }
+.doc-card ul, .doc-card ol { margin: 4px 0; padding-left: 20px; }
+.doc-brief { white-space: pre-wrap; font-size: 12.5px; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px;
+  padding: 10px 12px; max-height: 320px; overflow: auto; }
+
+/* Fix / Copy next to each problem (Grow → Fix next, Channel health) */
+.fix-row { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--line); }
+.fix-row > .tip-btn { border-top: 0; flex: 1; min-width: 0; padding-left: 0; padding-right: 0; }
+.fix-row > button.small { flex: none; }
+.fix-plan { background: rgba(120, 160, 255, .05); margin-top: 14px; }
+.fix-plan ul { margin: 6px 0 10px 22px; }
+.fixed-list { margin-top: 10px; }
+.fixed-list .row { padding: 6px 0; border-top: 1px solid var(--line); }
+.banner.agents { flex-direction: column; align-items: stretch; gap: 6px; }
+.banner.agents .row { gap: 8px; }
+@media (max-width: 640px) { .fix-row { flex-wrap: wrap; } .fix-row > button.small { margin-left: auto; } }
+
+/* fresh title options under a title field */
+.title-ideas { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.title-ideas:empty { display: none; }
+.title-ideas .tag { cursor: pointer; font-size: 13px; text-align: left; display: flex; flex-direction: column; gap: 2px; }
+.title-ideas .tag small { font-size: 11px; }

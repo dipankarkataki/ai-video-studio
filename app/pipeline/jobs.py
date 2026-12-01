@@ -4,6 +4,8 @@ import math
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+from app.core.executors import KeyedSerialExecutor
 from typing import Callable, Dict, List, Optional
 
 from app.studio import channels
@@ -12,14 +14,9 @@ from app.core import cancel, costs, logs
 from app.core.errors import QuotaExhausted
 
 
-_queues: Dict[str, ThreadPoolExecutor] = {}
+VIDEOS_AT_ONCE = 8   # videos worked on at the same time (a long economy-batch wait holds one slot)
+QUEUE = KeyedSerialExecutor(VIDEOS_AT_ONCE, "video-job")   # one video's steps in order; videos side by side
 _active: Dict[str, str] = {}   # slug → the step whose worker is running right now
-
-
-def _queue(slug: str) -> ThreadPoolExecutor:
-    if slug not in _queues:
-        _queues[slug] = ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"job-{slug}")
-    return _queues[slug]
 
 
 def _set_job(slug: str, **kw) -> None:
@@ -30,15 +27,32 @@ def _set_job(slug: str, **kw) -> None:
     storage.update(slug, fn)
 
 
-def shots_for(scene_seconds: float, settings: dict) -> tuple:
+OPENING_WINDOW = 30.0     # seconds: where most viewers decide to stay or leave
+
+
+def opening_seconds(settings: dict) -> float:
+    """Seconds per picture in the story's first 30 s (the video's snapshot, else the current setting; 0 = off)."""
+    from app.studio import prefs
+    snap = settings.get("studio") or {}
+    v = snap.get("OPENING_PICTURE_SECONDS", prefs.value("OPENING_PICTURE_SECONDS"))
+    return float(v or 0)
+
+
+def shots_for(scene_seconds: float, settings: dict, start: float = 0.0) -> tuple:
     """How many pictures a scene gets and each one's clip length. AI video: one clip per ≤8 s (the model's limit).
     Stills: one picture per ~STILL_SECONDS (the video's own choice), never held longer than the maximum - every
-    picture drawn is one that is used, and none are drawn just to fill time."""
+    picture drawn is one that is used, and none are drawn just to fill time. `start` = where the scene begins in
+    the story: the part inside the first 30 s gets a new picture every OPENING_PICTURE_SECONDS (retention)."""
     from app.core.config import STILL_RANGE, STILL_SECONDS, STILLS_MODE, VEO_DURATIONS, VEO_MAX_SECONDS
     if STILLS_MODE:
         lo, hi = STILL_RANGE
         target = min(hi, max(lo, float(settings.get("still_seconds") or STILL_SECONDS)))
-        n = max(1, round(scene_seconds / target), math.ceil(scene_seconds / hi))
+        op = opening_seconds(settings)
+        early = max(0.0, min(scene_seconds, OPENING_WINDOW - start)) if op > 0 else 0.0
+        n_early = math.ceil(early / op - 0.25) if early > 0 else 0       # 4.5 s pictures; a short remainder joins
+        rest = scene_seconds - early
+        n_rest = max(round(rest / target), math.ceil(rest / hi)) if rest > 1 else 0
+        n = max(1, n_early + n_rest)
         return n, round(scene_seconds / n, 1)
     n = max(1, math.ceil(scene_seconds / VEO_MAX_SECONDS))
     per = scene_seconds / n
@@ -71,10 +85,22 @@ def submit(slug: str, name: str, fn: Callable[[], None]) -> None:
     tok = (slug, cancel.epoch(slug))   # stopping the project before this job starts cancels it too
 
     def wrapper():
+        try:
+            _run()
+        except Exception:  # noqa: BLE001
+            if not _gone(slug):
+                raise
+            # the project was removed while this step ran: any error from here on (a missing file, ffmpeg's
+            # missing input, the next save) is a result of the removal, not a failure - the step just ends
+            logs.get(f"job.{name}").info("[%s] project removed while '%s' was running - step ended", slug, name)
+        finally:
+            _active.pop(slug, None)
+
+    def _run():
         costs.project.set(slug)  # spend made by this job is recorded against this project
         costs.step.set(name)
-        if cancel.stale(tok):
-            return                # stopped while it was waiting in the queue
+        if cancel.stale(tok) or _gone(slug):
+            return                # stopped (or removed) while it was waiting in the queue
         cancel.token.set(tok)
 
         def start(d):
@@ -99,13 +125,23 @@ def submit(slug: str, name: str, fn: Callable[[], None]) -> None:
             _log(slug, f"PAUSED during '{name}': {e.provider} quota/rate limit. No other provider can produce "
                        f"this output at the same quality, so no substitution was made.")
         except Exception as e:  # noqa: BLE001
+            if _gone(slug):
+                raise             # the project was removed: handled in wrapper, not recorded as a failure
             eid = logs.record(f"job.{name}", e)  # full traceback → logs/app.log only
             _set_job(slug, state="error", message=f"{str(e)[:600]} (error {eid})", error=eid)
             _log(slug, f"FAILED during '{name}': {str(e)[:200]} (error {eid})")
-        finally:
-            _active.pop(slug, None)
 
-    _queue(slug).submit(wrapper)
+    QUEUE.submit(slug, wrapper)
+
+
+def _gone(slug: str) -> bool:
+    """The project no longer exists (deleted, or its folder removed) - a running step has nothing left to update."""
+    return not (storage.project_dir(slug) / "project.json").exists()
+
+
+def busy(slug: str) -> bool:
+    """A step for this project is queued or running in this process (the live truth, not the saved record)."""
+    return QUEUE.busy(slug)
 
 
 def stop(slug: str) -> dict:

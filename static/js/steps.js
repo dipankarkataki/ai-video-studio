@@ -70,7 +70,9 @@ function renderScript() {
         ${sc.source_check ? `${(sc.source_check.words_kept * 100).toFixed(1)}% of your words kept as written` : "used as written"}.
         The AI added scenes, who speaks each line, delivery, sound effects and visuals. Revising keeps your words. Your original: <code>script/source-script.md</code></div>` : ""}
       ${intakeCard(data.script_intake)}
-      <label>Hindi title</label><input id="sTitle" class="hi" value="${esc(sc.title_hi)}" />
+      <div class="row" style="align-items:flex-end"><label class="grow">Hindi title</label>
+        <button class="small ghost" id="sTitleNew" title="Write 5 fresh title options (one small AI call)">↻ New titles</button></div>
+      <input id="sTitle" class="hi" value="${esc(sc.title_hi)}" /><div id="sTitleIdeas" class="title-ideas"></div>
       <label>Visual style (applies to every image)</label><textarea id="sStyle">${esc(sc.style_bible)}</textarea>
     </div>
     ${chars ? `<h2>Characters</h2>${chars}` : ""}
@@ -83,6 +85,24 @@ function renderScript() {
     ${footer(`<button id="saveScript">💾 Save edits</button>
       <span class="grow meta">Approving records the Hindi voice-over only (cheap). Nothing else is generated until you approve the voice.</span>
       <button class="primary" id="approveScript" ${busy() ? "disabled" : ""}>✅ Approve script</button>`)}`;
+}
+
+// fresh title options on request (one small AI call); picking one only fills the field - Save keeps it
+async function newTitles(target, btn, box, input, onPick) {
+  const label = btn.textContent;
+  btn.disabled = true; btn.textContent = "↻ Writing…";
+  try {
+    const r = await api("POST", `/api/projects/${current}/titles`, { target });
+    box.innerHTML = r.titles.map((t, i) => `<button class="tag hi" data-newtitle="${i}" title="${esc(t.why)}">${esc(t.title_hi)}
+      <small class="meta">${esc(t.title_hinglish)}</small></button>`).join("");
+    $$("[data-newtitle]", box).forEach((b) => (b.onclick = () => {
+      input.value = r.titles[+b.dataset.newtitle].title_hi;
+      input.dispatchEvent(new Event("input"));
+      if (onPick) onPick();
+      toast("Title set - save to keep it");
+    }));
+  } catch (e) { toast("⚠️ " + e.message); }
+  btn.disabled = false; btn.textContent = label;
 }
 
 function collectScript() {
@@ -357,7 +377,7 @@ function renderReview() {
       ${shotGrid(SYS.stills_mode ? "images" : "review")}
     </details>
     ${footer(`<button id="assembleBtn" ${busy() || data.script.scenes.some((s) => (s.shots || []).some((x) => x.image_status !== "done")) ? "disabled" : ""}>🧩 Re-assemble</button>
-      <span class="grow meta">Approving writes the YouTube kit, then <b>deletes all intermediate images, ${SYS.stills_mode ? "" : "clips, "}audio and test files</b>.</span>
+      <span class="grow meta">Approving writes the YouTube kit. <b>Every file is kept</b> (images, ${SYS.stills_mode ? "" : "clips, "}voice, tests), so the video can be re-opened and edited - files go only when you delete the project.</span>
       <button class="primary" id="approveFinal" ${busy() || f.stale ? "disabled" : ""}>✅ Approve final video</button>`)}`;
 }
 

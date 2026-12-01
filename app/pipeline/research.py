@@ -16,16 +16,22 @@ def run_research(slug: str, feedback: str = "") -> None:
     brief = llm.research(d["topic"], s["duration_min"], s.get("audience", ""),
                          (s.get("notes", "") + "\n" + _channel_brief(d)).strip(),
                          previous=d.get("research") if feedback else None, feedback=feedback)
-    if storage.load(slug).get("research_skip"):  # the creator skipped research while it was running
-        _log(slug, "Research result discarded - the creator skipped research")
-        return
     _progress(slug, 1, 2, "Saving sources and notes…")
-    _write_research_files(slug, brief)
+    kept = []
 
     def fn(data):
+        # checked and saved in one step under the project's lock: a Skip pressed at any moment either lands
+        # before (the late result is discarded) or after (it replaces a finished result) - never in between
+        if data.get("research_skip"):
+            return
+        _write_research_files(slug, brief)
         data["research"] = brief
         data["stage"] = "research"
+        kept.append(True)
     storage.update(slug, fn)
+    if not kept:
+        _log(slug, "Research result discarded - the creator skipped research")
+        return
     bad = [x["id"] for x in brief["sources"] if not x.get("seen_in_search")]
     _log(slug, f"Research {'revised' if feedback else 'completed'}: {len(brief['facts'])} facts, "
                f"{len(brief['sources'])} sources ({brief['search_result_count']} search results)"

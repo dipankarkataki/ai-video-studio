@@ -51,6 +51,8 @@ def create_project(slug: str, data: dict) -> dict:
         (d / sub).mkdir()
     data.setdefault("created_at", time.strftime("%Y-%m-%d %H:%M:%S"))
     data["slug"] = slug
+    from app.studio import guidelines
+    data.setdefault("guidelines", guidelines.versions())    # which amended instructions this video was made under
     data.setdefault("log", []).append({"at": time.time(), "event": f"Project folder created: projects/{slug}/"})
     save(slug, data)
     return data

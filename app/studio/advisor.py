@@ -27,6 +27,13 @@ def _tip(tips: list, level: str, title: str, detail: str = "", action: Optional[
     tips.append({"key": key or title, "level": level, "title": title, "detail": detail, "action": action})
 
 
+def _fix_request(issues: List[dict]) -> str:
+    """The script check's suggestions as revision feedback: apply these, keep everything else."""
+    lines = [f"- {'Scene ' + str(x['scene_id']) if x.get('scene_id') else 'Whole script'}: {x['problem']} "
+             f"-> {x['suggestion']}" for x in issues]
+    return ("Apply these fixes from the script check, and keep everything else as it is:\n" + "\n".join(lines))[:4000]
+
+
 def _spoken_words(d: dict) -> int:
     return sum(len((sc.get("narration_hi") or "").split()) for sc in (d.get("script") or {}).get("scenes", []))
 
@@ -93,12 +100,26 @@ def review(d: dict) -> List[dict]:
                  "The Hindi voice may mispronounce them: " + ", ".join(latin[:12])
                  + ". Add a Devanagari spelling under Settings → Pronunciations if one sounds wrong.", key="latin")
 
+    # ---- is it a copy of the channel's own recent videos? (local text comparison, free)
+    if scenes and stage == "script":
+        from app.studio import variation
+        found = variation.check(d)
+        for x in found:
+            _tip(tips, x["level"], x["title"], x["detail"],
+                 _a("Ask for a different version", "POST", f"{P}/script/revise", {"feedback": variation.revision_request([x])},
+                    confirm="Revise the script to be clearly different from your earlier videos?")
+                 if x["level"] == "warn" else None, x["key"])
+
     # ---- very long scenes (one picture for too long)
     long_ = [sc["id"] for sc in scenes if len((sc.get("narration_hi") or "").split()) > LONG_SCENE_WORDS]
     if long_ and stage in ("script",):
         _tip(tips, "info", f"Scene(s) {', '.join(map(str, long_))} are very long",
-             "Long scenes keep the same few pictures on screen for a long time. Consider splitting them "
-             "(edit the script, or ask the Video Assistant).", key="long-scenes")
+             "Long scenes keep the same few pictures on screen for a long time. Splitting them at natural breaks "
+             "keeps the story moving.",
+             _a("Split them", "POST", f"{P}/script/revise",
+                {"feedback": f"Split scene(s) {', '.join(map(str, long_))} into shorter scenes of at most "
+                             f"{LONG_SCENE_WORDS} words each, at natural breaks. Keep the words and everything else the same."}),
+             "long-scenes")
 
     # ---- voices
     chars = script.get("characters", [])
@@ -150,10 +171,22 @@ def review(d: dict) -> List[dict]:
     # ---- AI review of the current draft
     r = d.get("review") or {}
     if r and r.get("version") == d.get("script_version") and stage in ("script", "voice"):
-        for i, x in enumerate(r.get("issues", [])):
+        issues = r.get("issues", [])
+        fixable = stage == "script"          # a draft can be revised until it is approved
+        for i, x in enumerate(issues):
             where = f"Scene {x['scene_id']}: " if x.get("scene_id") else ""
             _tip(tips, {"important": "warn", "warn": "warn"}.get(x["severity"], "info"),
-                 f"{where}{x['problem']}", f"Suggestion: {x['suggestion']}", key=f"ai-{i}")
+                 f"{where}{x['problem']}", f"Suggestion: {x['suggestion']}",
+                 _a("Apply", "POST", f"{P}/script/revise", {"feedback": _fix_request([x])},
+                    confirm="Revise the script with this suggestion? A new draft is written and checked again.")
+                 if fixable else None, key=f"ai-{i}")
+        if fixable and len(issues) > 1:
+            _tip(tips, "warn" if any(x["severity"] != "info" for x in issues) else "info",
+                 f"Apply all {len(issues)} suggestions in one revision",
+                 "One rewrite fixes them all - cheaper and more consistent than applying them one by one.",
+                 _a(f"Apply all {len(issues)}", "POST", f"{P}/script/revise", {"feedback": _fix_request(issues)},
+                    confirm=f"Revise the script with all {len(issues)} suggestions? A new draft is written and checked again."),
+                 "ai-all")
 
     # ---- account-wide: spend, disk, channel
     from app.studio import prefs

@@ -74,7 +74,13 @@ def facts() -> dict:
             if growth.insights().get("at") else None,
             "demand_map_days_ago": round((time.time() - dm["at"]) / 86400, 1) if dm.get("at") else None,
             "story_ideas": len(ideas.load(cid)["ideas"]),
-            "comments_readable": False,      # YouTube needs the full 'manage channel' permission for comments
+            "comments_readable": False,
+            "declined_by_design": ["Reading YouTube comments: YouTube only allows it with the full 'manage your channel' "
+                                   "permission (it can also edit and delete). The studio deliberately never asks for it."],
+            "click_through_report": {"requested_days_ago": youtube.reach_requested_days_ago(),
+                                     "arrives_by_itself": True, "note": "YouTube prepares it about 2 days after the request; "
+                                     "the studio collects it on every sync. Nothing to import by hand."},
+            "videos_not_made_in_the_studio": sum(1 for r in rows if not r.get("slug")),
         },
         "learned": {"playbook_lessons": len(lessons), "by_source": by_src,
                     "auto_fixed_pictures": fixed, "pictures_checked": shots,
@@ -88,7 +94,7 @@ def facts() -> dict:
         "system": {"cpu_cores": os.cpu_count(), "ram_gb": round(ram / gb, 1) if ram else None,
                    "disk_free_gb": round(du.free / gb, 1), "disk_total_gb": round(du.total / gb, 1),
                    "projects_gb": round(_size(config.PROJECTS_DIR) / gb, 2), "ffmpeg": bool(shutil.which(config.FFMPEG)),
-                   "can_burn_subtitles": config.CAN_BURN_SUBTITLES},
+                   "can_burn_subtitles": config.CAN_BURN_SUBTITLES, "ffmpeg_binary": config.FFMPEG},
     }
 
 
@@ -116,6 +122,9 @@ and what would make it smarter, cheaper and better - more data (and how much), s
 hardware. Every recommendation must cite the exact facts that justify it (no invented numbers), give concrete
 steps, say what it needs and the expected impact. Statistical honesty: patterns from fewer than ~10 published
 videos are weak; a retention lesson needs retention curves; click-through needs the reach report.
+Never recommend anything listed in declined_by_design, and never ask the creator to do by hand what
+click_through_report says arrives by itself. A video on YouTube that was not made in this studio can't be linked; say that
+once, and recommend linking only for studio videos that were uploaded.
 Write everything in clear English."""
 
 

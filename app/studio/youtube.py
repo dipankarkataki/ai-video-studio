@@ -307,6 +307,12 @@ def _safe(what: str, fn, default):
         return default
 
 
+def reach_requested_days_ago() -> Optional[float]:
+    """How long ago the studio asked YouTube for the click-through report (data follows by itself, after about 2 days)."""
+    t = (_read("reach-job.json", {}) or {}).get("created_at")
+    return round((time.time() - t) / 86400, 1) if t else None
+
+
 def _reach(old: dict) -> Dict[str, dict]:
     """Thumbnail impressions + CTR per video from the Reporting API's daily reach report (first data ~2 days after
     the job is created). Returns {video_id: {impressions, ctr}} summed over the downloaded days."""
@@ -316,6 +322,7 @@ def _reach(old: dict) -> Dict[str, dict]:
         r = requests.post(f"{REPORTING}/jobs", json={"reportTypeId": REACH_REPORT, "name": "studio reach"},
                           headers={"Authorization": f"Bearer {_access()}"}, timeout=30)
         log.info("YouTube reach report job created (%s) - first data in about 2 days", r.status_code)
+        _write("reach-job.json", {"created_at": time.time(), "status": r.status_code})
         return old
     reports = _get(f"{REPORTING}/jobs/{job['id']}/reports").get("reports", [])
     agg: Dict[str, dict] = {}

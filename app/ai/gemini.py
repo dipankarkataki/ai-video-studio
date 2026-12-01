@@ -188,15 +188,15 @@ def _fit_16x9(img: Image.Image) -> Image.Image:
 
 
 def image(prompt: str, out_path: Path, refs: Optional[List[Path]] = None, aspect: str = "16:9",
-          edit: Optional[Path] = None, fresh: bool = False) -> None:
+          edit: Optional[Path] = None, fresh: bool = False, size: str = "") -> None:
     """Draw an image. With `edit`, the given image is changed as the prompt says (text allowed).
     The same request as before is reused from the picture memory for free; fresh=True asks for a new take."""
     from app.ai import picture_memory
-    mem = None if edit else picture_memory.key(GEMINI_IMAGE_MODEL, prompt, aspect, refs)
+    mem = None if edit else picture_memory.key(GEMINI_IMAGE_MODEL, prompt, aspect, refs, size)
     if mem and not fresh and picture_memory.recall(mem, out_path):
         picture_memory.count_saving(picture_memory.one_picture_price())
         return
-    _draw_image(prompt, out_path, refs, aspect, edit)
+    _draw_image(prompt, out_path, refs, aspect, edit, size)
     if mem:
         picture_memory.remember(mem, out_path)
 
@@ -219,7 +219,8 @@ def ref_caption(lab: str) -> str:
     return "STYLE reference (art style and colour grading only)" if lab == "style" else "Reference"
 
 
-def _draw_image(prompt: str, out_path: Path, refs: Optional[List[Path]], aspect: str, edit: Optional[Path]) -> None:
+def _draw_image(prompt: str, out_path: Path, refs: Optional[List[Path]], aspect: str, edit: Optional[Path],
+                size: str = "") -> None:
     if edit:
         contents: list = [prompt, Image.open(edit)]   # the picture being changed: kept at full size
         ref_imgs = []
@@ -237,11 +238,11 @@ def _draw_image(prompt: str, out_path: Path, refs: Optional[List[Path]], aspect:
         try:
             cfg = types.GenerateContentConfig(
                 response_modalities=["TEXT", "IMAGE"],
-                image_config=types.ImageConfig(aspect_ratio=aspect),
+                image_config=types.ImageConfig(aspect_ratio=aspect, **({"image_size": size} if size else {})),
             )
             return client().models.generate_content(model=GEMINI_IMAGE_MODEL, contents=contents, config=cfg)
-        except Exception as e:  # older image models reject image_config → retry without it
-            if "aspect" not in str(e).lower() and "image_config" not in str(e).lower():
+        except Exception as e:  # older image models reject image_config / a size → retry without it
+            if not any(w in str(e).lower() for w in ("aspect", "image_config", "image_size")):
                 raise
             cfg = types.GenerateContentConfig(response_modalities=["TEXT", "IMAGE"])
             return client().models.generate_content(model=GEMINI_IMAGE_MODEL, contents=contents, config=cfg)

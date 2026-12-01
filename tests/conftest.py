@@ -37,7 +37,7 @@ def fake_tts(text, voice, out):
        str(out))
 
 
-def fake_image(prompt, out, refs=None, aspect="16:9", edit=None, fresh=False):
+def fake_image(prompt, out, refs=None, aspect="16:9", edit=None, fresh=False, size=""):
     IMAGE_CALLS.append({"prompt": prompt, "refs": [str(r) for r in (refs or [])], "fresh": fresh})
     out.parent.mkdir(parents=True, exist_ok=True)
     Image.new("RGB", (1920, 1080), tuple(random.randint(40, 220) for _ in range(3))).save(out)
@@ -202,6 +202,13 @@ def _isolated_settings_and_db(tmp_path, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "")
     db.reset()
     monkeypatch.setattr(prefs, "FILE", tmp_path / "_settings.json")
+    from app.core import remote
+    monkeypatch.setattr(remote, "DIR", tmp_path / "_remote")          # never the real devices, passphrase or audit log
+    monkeypatch.setattr(remote, "_REMOTE_PORT", None)
+    for store in (remote._nonces, remote._fails, remote._sessions):
+        store.clear()
+    remote._pair.update(hash=None, expires=0.0, tries=0, locked_until=0.0)
+    monkeypatch.setattr(remote, "STARTED", time.time() - 5)
     from app.core import tasks
     monkeypatch.setattr(tasks, "FILE", tmp_path / "_agent_tasks.json")
     from app.core import metrics

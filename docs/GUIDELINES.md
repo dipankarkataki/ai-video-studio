@@ -55,7 +55,7 @@ else is advice, and advice explains its reason.
 |---|---|---|
 | Playbook lessons (what works for this channel) | `app/studio/playbook.py` | the analysis, your rules, Fix |
 | Inspector picture guardrails | `INSPECTOR_RULES` in `app/studio/growth.py` | the inspector, automatically |
-| Agent skills (12) | `app/bhim/skills/*.md` | you (plain text); agents may only propose |
+| Agent skills (17) | `app/bhim/skills/*.md` | you (plain text); agents may only propose |
 | Agent guidelines | `app/bhim/skillbook.py` | BHIM's reviews, `propose_lesson`, you |
 | Settings (limits, defaults) | `app/studio/prefs.py` | you |
 

@@ -22,7 +22,7 @@ def test_same_picture_request_is_never_paid_twice(tmp_path, monkeypatch):
     monkeypatch.setattr(costs, "DIR", tmp_path / "costs")
     drawn = []
 
-    def draw(prompt, out, refs, aspect, edit):
+    def draw(prompt, out, refs, aspect, edit, size=""):
         drawn.append(prompt)
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(_png((len(drawn), 0, 0)))

@@ -54,7 +54,10 @@ def _generate(contents, system: str, effort: str, **kw):
     return resp
 
 
-def _json(system: str, user: str, schema: dict, effort: str = "high", max_tokens: int = 65536) -> dict:
+MAX_ANSWER_TOKENS = 65536
+
+
+def _json(system: str, user: str, schema: dict, effort: str = "high", max_tokens: int = MAX_ANSWER_TOKENS) -> dict:
     resp = _generate(user, system, effort, response_mime_type="application/json",
                      response_json_schema=schema, max_output_tokens=max_tokens)
     reason = str(resp.candidates[0].finish_reason) if resp.candidates else "no candidates"
@@ -62,6 +65,8 @@ def _json(system: str, user: str, schema: dict, effort: str = "high", max_tokens
     if not text:
         raise RuntimeError(f"Gemini returned no answer ({reason})")
     if "MAX_TOKENS" in reason:
+        if max_tokens < MAX_ANSWER_TOKENS:      # the limit is only a ceiling (you pay for what is written): try once with more room
+            return _json(system, user, schema, effort, min(MAX_ANSWER_TOKENS, max_tokens * 2))
         raise RuntimeError("Gemini's answer was cut off (too long). Try a shorter video or simpler request.")
     return json.loads(text)
 
@@ -212,7 +217,7 @@ SCRIPT_SCHEMA = {
                 "properties": {
                     "id": {"type": "string", "description": "short snake_case id"},
                     "name": {"type": "string"},
-                    "description_en": {"type": "string", "description": "ENGLISH. Precise visual description: species/age, body, clothes, colours, distinctive features."},
+                    "description_en": {"type": "string", "description": "ENGLISH. A design the picture model can repeat exactly: age, height and build, face shape, skin tone, eyes, hair (colour, length, style), one or two DISTINCTIVE features (a scar, a mark, glasses, an accessory), the signature outfit with its exact colours and materials, and the overall silhouette. Facts that never change, not mood or backstory."},
                     "gender": {"type": "string", "enum": ["male", "female"], "description": "for casting the voice"},
                     "age": {"type": "string", "enum": ["child", "young", "adult", "old"]},
                     "personality": {"type": "string", "description": "ENGLISH, 4-10 words: how they sound and behave (for voice casting)"},
@@ -311,6 +316,12 @@ ATTENTION - written for YouTube, where viewers leave in seconds (follow THE CONT
   continue to the next one; end scenes on a small cliffhanger or question.
 - Cut filler: no repetition, no recaps, no slow throat-clearing. Vary rhythm: short punchy lines between longer ones.
 - Make it vivid and concrete (names, places, sensory details) so every line can become a clear picture.
+- Every scene has a SMALL STORY: someone (or the viewer) wants something, something stands in the way, and by the end
+  of the scene something has changed (a new fact, a new fear, a decision). A scene where nothing changes is cut or
+  merged. Show through action and the senses what a character feels, instead of saying it; one clear change in a
+  character or in what the viewer understands across the whole video.
+- Do not force the story into a template: use the beat sheet's turns, but let the theme and the character's change
+  decide what happens.
 - The ending pays off the promise, then teases the next video in one line, then the light call to subscribe.
 - Each scene: one idea, about 30-80 Hindi words (roughly 12-35 seconds spoken). Natural pace ≈ 140 words/minute.
 - The total should match the requested runtime as closely as practical.
@@ -383,7 +394,9 @@ def generate_script(topic: str, duration_min: float, language_style: str, audien
         f"The style_bible MUST fit the genre's look: {g['visual']}\n"
         f"Topic / story idea: {topic}\n"
         f"Target length: {duration_min} minutes → roughly {words} Hindi words of narration in total "
-        f"(this genre is spoken at about {g['wpm']} words per minute).\n"
+        f"(this genre is spoken at about {g['wpm']} words per minute). Plan it as about {max(3, round(words / 55))} scenes of "
+        f"about 55 words each (never fewer than 30 or more than 80 words in a scene) - count as you write: the total must "
+        f"come to {words} words, not more than {int(words * 1.15)}.\n"
         f"Audience: {audience or ('children aged 4-10' if g['id'] == 'kids' else 'general Indian YouTube audience')}\n"
         f"Language style: {style}\n"
         "PACE IN THE VOICE comes only from how you write: the text-to-speech engine reads exactly what you write. "
@@ -649,6 +662,14 @@ EDITING FOR ATTENTION (still pictures must never feel static):
   source in extreme close-up, POV, a face reacting, a reveal) so something new appears every few seconds.
 - image_prompt_en: a complete, self-contained description (subject, action, setting, time, lighting from the
   real light sources, composition, framing). Do NOT repeat the global style - it is added automatically.
+- WRITE IT LIKE A PHOTOGRAPHER'S BRIEF, in sentences (not a list of keywords): the shot type and camera angle, the
+  subject and what they are doing, the place, the ONE real light source and its direction and quality, the lens
+  feel (wide 24-35 mm for places, 50-85 mm for people, macro for small objects, with the depth of field it gives),
+  and the surfaces and textures that make it believable (skin with visible pores and small natural flaws, fabric weave,
+  worn wood or stone, dust, wet or oily sheen). Real life is not perfect or symmetrical: never use "flawless",
+  "perfect", "ultra-detailed" or "8K"; they make pictures look plastic.
+- Say what IS there rather than what is not ("an empty, deserted street" - not "no cars"), except for the fixed rule
+  about text. Keep one clear focal point and a simple, readable composition.
 - motion_prompt_en: simple, physically plausible motion plus a camera move (slow push-in, pan left, static…) and
   the end state. Characters must NOT talk or lip-sync.
 - Keep characters, wardrobe, props, location, colour and screen direction consistent across shots.

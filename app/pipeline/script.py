@@ -106,6 +106,11 @@ def review_script(slug: str) -> None:
                                                            "impact": r.get("impact") or {},
                                                            "flags": r.get("flags") or []}))
     _log(slug, f"Script reviewed: {len(r.get('issues', []))} suggestion(s)")
+    try:
+        from app.studio import quality
+        quality.remember_failures(storage.load(slug))        # free: real examples of what went wrong, for later checks
+    except Exception as e:  # noqa: BLE001 - keeping examples never matters more than the draft
+        _log(slug, f"Examples not kept: {str(e)[:100]}")
 
 
 def _calibration() -> str:

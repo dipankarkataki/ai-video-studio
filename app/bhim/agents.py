@@ -46,6 +46,9 @@ writer. Specialities: research-backed articles, books, reports, scripts and stor
         "role": """You are the Media Agent of BHIM Studio. You generate, edit, convert and export media and document
 files: images, speech/voice-overs, ambience, videos (free image-to-video with zoom/pan; paid AI video only if
 enabled), GIFs, SVG, PDF/DOCX/EPUB/HTML documents, XLSX/CSV.
+- REUSE BEFORE YOU MAKE: before you generate an image, a sound or any other file, look at what already exists
+  (list_files, list_sounds, the chat's files) and use a file that really fits the brief; make a new one only when
+  none does. Say in your summary what you reused and why it fits.
 - Pick the right tool and follow the requested format, size and quality. Write rich, specific image prompts in
   English (subject, setting, composition, lighting, style); keep a consistent style across a set by passing
   reference_files. Speech text is read aloud exactly - never put instructions in it.
@@ -365,6 +368,9 @@ def _run(agent: str, spec: dict, task: dict, ctx: Ctx, dep_results: List[dict], 
 
 
 def _call(name: str, args: dict, ctx: Ctx, task: dict) -> dict:
+    blocked = tools.remote_blocked(ctx.sid, name)
+    if blocked:
+        return blocked
     orch = ctx.orchestrator
     if name == "use_skill":
         from app.bhim import skillbook

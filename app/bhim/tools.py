@@ -722,6 +722,18 @@ def tool_list(agent: Optional[str] = None) -> List[dict]:
     return out
 
 
+REMOTE_BLOCKED = {"run_python", "create_tool", "install_package", "request_tool"}
+REMOTE_MESSAGE = ("Running code, building tools and installing packages can only be done from the studio's own computer, "
+                  "not from a remote device. Do the rest of the task without it and say what needs the computer.")
+
+
+def remote_blocked(sid: str, name: str, dynamic: bool = False) -> Optional[dict]:
+    """A chat turn that came from a remote device may not run code (the sandbox's safety is for this computer's own use)."""
+    if (name in REMOTE_BLOCKED or dynamic) and store.load(sid).get("remote_turn"):
+        return {"ok": False, "error": REMOTE_MESSAGE}
+    return None
+
+
 def execute(ctx: Ctx, name: str, args: dict) -> dict:
     t = REGISTRY.get(name)
     if not t:
@@ -730,6 +742,9 @@ def execute(ctx: Ctx, name: str, args: dict) -> dict:
         return {"ok": False, "error": f"{ctx.agent} is not allowed to use {name}"}
     if ctx.cancelled():
         raise Cancelled()
+    blocked = remote_blocked(ctx.sid, name, t.dynamic)
+    if blocked:
+        return blocked
     ctx.tools_used.append(name)
     if t.dynamic:
         _touch(name, ctx.agent)

@@ -47,8 +47,59 @@ function pubRow(x, mode) {
   return `<div class="pub-row"><a href="#p/${esc(x.slug)}/publish" class="pub-thumb">${thumb}</a>
     <div class="grow pub-main"><a href="#p/${esc(x.slug)}/publish" class="pub-title hi">${pubName(x)}${esc(x.title || "")}</a>
       <div class="meta">${x.series_title ? esc(x.series_title) + " · " : ""}${x.duration ? fmtDur(x.duration) : ""}
-        ${x.launch != null ? ` · launch check <b>${x.launch}/10</b>` : ""}${x.destination ? ` · to 📺 ${esc(x.destination)}` : ""}</div>${shorts}</div>
+        ${x.launch != null ? ` · launch check <b>${x.launch}/10</b>` : ""}${x.destination ? ` · to 📺 ${esc(x.destination)}` : ""}</div>
+      <div class="meta">💰 cost to make: <b>${money(x.cost?.usd || 0)}</b>${x.cost?.per_minute ? ` · ${money(x.cost.per_minute)} per minute` : ""}
+        <button class="small ghost" data-whycost="${esc(x.slug)}">Why this cost?</button></div>${shorts}
+      <div class="cost-detail" id="cost-${esc(x.slug)}" hidden></div></div>
     <div class="pub-act">${right}</div></div>`;
+}
+
+function pubTotals(t) {
+  if (!t) return "";
+  return `<div class="card"><div class="row"><b class="grow">💰 What all your videos cost to make</b>
+      <span class="meta">estimates from your price settings - Google's bill is the truth</span></div>
+    <div class="kpis"><div class="kpi"><div class="n">${money(t.videos_usd)}</div><div class="l">all ${t.videos} video${t.videos === 1 ? "" : "s"}</div></div>
+      <div class="kpi"><div class="n">${t.per_finished_video != null ? money(t.per_finished_video) : "-"}</div><div class="l">per finished video</div></div>
+      <div class="kpi"><div class="n">${t.per_finished_minute != null ? money(t.per_finished_minute) : "-"}</div><div class="l">per finished minute</div></div>
+      <div class="kpi"><div class="n">${money(t.other_usd)}</div><div class="l">not tied to a video (ideas, analysis, chats)</div></div></div>
+    ${t.deleted_videos_usd ? `<div class="meta">Plus ${money(t.deleted_videos_usd)} spent on videos you deleted.</div>` : ""}</div>`;
+}
+
+async function pubCostDetail(slug) {
+  const box = $(`#cost-${CSS.escape(slug)}`);
+  if (!box) return;
+  if (!box.hidden) { box.hidden = true; return; }
+  box.hidden = false;
+  box.innerHTML = `<div class="meta">Counting…</div>`;
+  let r;
+  try { r = await api("GET", `/api/projects/${encodeURIComponent(slug)}/cost-review`); } catch (e) { box.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+  const tip = (t) => `<li class="cost-${t.kind}"><b>${esc(t.title)}</b>${t.usd ? ` <span class="pill ${t.kind === "keep" ? "ok" : "wait"}">${t.kind === "keep" ? "saved" : "wasted"} ~${money(t.usd)}</span>` : ""}
+      <div class="meta">${esc(t.detail)}</div></li>`;
+  const avoid = r.tips.filter((t) => t.kind === "avoid"), keep = r.tips.filter((t) => t.kind === "keep"), info = r.tips.filter((t) => t.kind === "info");
+  const fx = r.fix || {};
+  box.innerHTML = `<div class="card flush" style="margin-top:8px"><div class="card-head">Why it cost ${money(r.usd)} <span class="meta">${r.calls} AI calls${r.minutes ? ` · ${r.minutes} min` : ""}</span></div>
+    <div style="padding:8px 14px"><table class="grid">${r.steps.map((s) => `<tr><td>${esc(s.label)}</td><td style="width:45%"><div class="bar"><i style="width:${Math.max(2, Math.round(s.share * 100))}%"></i></div></td>
+      <td style="text-align:right">${money(s.usd)}</td><td class="meta" style="text-align:right">${Math.round(s.share * 100)}%</td></tr>`).join("")}</table>
+    ${avoid.length ? `<h4>⚠️ Avoid</h4><ul class="cost-list">${avoid.map(tip).join("")}</ul>` : ""}
+    ${keep.length ? `<h4>✅ Keep</h4><ul class="cost-list">${keep.map(tip).join("")}</ul>` : ""}
+    ${info.length ? `<h4>💡 Option</h4><ul class="cost-list">${info.map(tip).join("")}</ul>` : ""}
+    <h4>One-click fix: teach the agents</h4>
+    ${fx.applied ? `<div class="meta">✓ Applied ${new Date(fx.applied.at * 1000).toLocaleString()}: ${fx.applied.rules.map((x) => esc(x.rule)).join(" · ")}</div>
+        <button class="small" data-costundo="${esc(slug)}">↶ Undo</button>`
+      : fx.can_apply ? `<div class="meta">Adds ${fx.plan.length} permanent rule${fx.plan.length > 1 ? "s" : ""} from this video's real numbers. Every script, storyboard, picture and title step reads them from now on. Undo removes exactly these.</div>
+        <ul class="cost-list">${fx.plan.map((x) => `<li>${esc(x.rule)}<div class="meta">${esc(x.evidence)}</div></li>`).join("")}</ul>
+        <button class="small primary" data-costfix="${esc(slug)}">⚡ Teach the agents</button>`
+      : `<div class="meta">Nothing in this video's cost needs a fix.</div>`}
+    <div class="meta" style="margin-top:6px">${esc(r.estimate_note)}</div></div></div>`;
+  $$("[data-costfix]", box).forEach((b) => (b.onclick = async () => {
+    if (!confirm("Add these rules for the agents? You can undo it.")) return;
+    try { await api("POST", `/api/projects/${encodeURIComponent(slug)}/cost-review/fix`); toast("The agents will follow these from the next video"); box.hidden = true; pubCostDetail(slug); }
+    catch (e) { toast("⚠️ " + e.message); }
+  }));
+  $$("[data-costundo]", box).forEach((b) => (b.onclick = async () => {
+    try { await api("POST", `/api/projects/${encodeURIComponent(slug)}/cost-review/undo`); toast("Rules removed"); box.hidden = true; pubCostDetail(slug); }
+    catch (e) { toast("⚠️ " + e.message); }
+  }));
 }
 
 function pubRender() {
@@ -57,6 +108,7 @@ function pubRender() {
   const block = (title, items, mode, empty) => `<div class="card flush"><div class="card-head">${title} <span class="tag">${items.length}</span></div>
     ${items.length ? items.map((x) => pubRow(x, mode)).join("") : `<div class="meta" style="padding:14px 16px">${empty}</div>`}</div>`;
   $("#main").innerHTML = `<div class="ph"><div><h1>Publish</h1><div class="sub">${chName ? `📺 ${esc(chName)} - ` : "All channels - "}videos ready to go out, almost ready, and already on YouTube.</div></div></div>
+    ${pubTotals(p.cost_total)}
     ${block("Ready to publish", p.ready, "ready", "Nothing waiting. Approved videos and episodes appear here.")}
     ${p.almost.length ? block("Almost ready - waiting for your final approval", p.almost, "almost", "") : ""}
     ${block("Scheduled & published", p.done, "done", "Nothing uploaded yet.")}
@@ -76,6 +128,7 @@ function pubRender() {
       } catch (e) { toast("⚠️ " + e.message); }
     };
   });
+  $$("[data-whycost]").forEach((b) => (b.onclick = () => pubCostDetail(b.dataset.whycost)));
   $$("[data-pubshort]").forEach((b) => (b.onclick = async () => {
     const [slug, n] = b.dataset.pubshort.split("|");
     if (!confirm("Upload this Short (private)?")) return;

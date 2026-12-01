@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException
 
 from app.api.deps import _load
 from app.core import costs
+from app.studio import cost_review as cost_review_mod
 from app.studio import prefs
 
 router = APIRouter()
@@ -18,6 +19,34 @@ def spend(month: Optional[str] = None):
     out = costs.summary(month, budget=prefs.budget())
     out["months"] = sorted((p.stem for p in costs.DIR.glob("*.jsonl")), reverse=True) if costs.DIR.exists() else []
     return out
+
+
+@router.get("/api/projects/{slug}/cost-review")
+def cost_review(slug: str):
+    """Why this video cost what it did, what to keep and avoid, and the one-click fix."""
+    _load(slug)
+    return cost_review_mod.review(slug)
+
+
+@router.post("/api/projects/{slug}/cost-review/fix")
+def cost_fix(slug: str):
+    """Teach the agents from this video's real numbers (permanent playbook rules; Undo removes them)."""
+    _load(slug)
+    try:
+        cost_review_mod.apply(slug)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    return cost_review_mod.review(slug)
+
+
+@router.post("/api/projects/{slug}/cost-review/undo")
+def cost_fix_undo(slug: str):
+    _load(slug)
+    try:
+        cost_review_mod.undo(slug)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    return cost_review_mod.review(slug)
 
 
 @router.get("/api/projects/{slug}/spend")

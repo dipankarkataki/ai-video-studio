@@ -13,7 +13,7 @@ from app.media import ffmpeg as media
 from app.studio import series
 from app.media import sfx
 from app.studio import storage
-from app.core.config import GEMINI_FAST_MODEL, GEMINI_TTS_MODEL
+from app.core.config import GEMINI_FAST_MODEL, GEMINI_TTS_MODEL, ROOT
 from app.pipeline.jobs import _log, _p, _progress, delete_rejected
 
 
@@ -76,6 +76,14 @@ def _line_cache(slug: str, text: str, voice: str) -> Path:
     return _p(slug) / "audio" / "lines" / f"{key}.wav"
 
 
+SHARED_LINES = ROOT / "workspace" / "voice-memory"
+
+
+def _shared_line(text: str, voice: str) -> Path:
+    key = hashlib.sha1(f"{GEMINI_TTS_MODEL}|{voice}|{text}".encode(), usedforsecurity=False).hexdigest()[:20]
+    return SHARED_LINES / f"{key}.wav"
+
+
 def _tts(slug: str, text: str, voice: str, out: Path, fresh: bool) -> None:
     """Text → speech, reusing an earlier recording of the very same line and voice unless `fresh` is asked for.
     Editing one line of a scene, recasting one character or adding a scene then only pays for the lines that
@@ -84,7 +92,15 @@ def _tts(slug: str, text: str, voice: str, out: Path, fresh: bool) -> None:
     if not fresh and cached.exists() and cached.stat().st_size > 1000:
         shutil.copyfile(cached, out)
         return
-    gemini.tts(text, voice, out)
+    shared = _shared_line(text, voice)           # the same line in the same voice from any earlier video
+    if not fresh and shared.exists() and shared.stat().st_size > 1000:
+        shutil.copyfile(shared, out)
+        from app.ai import picture_memory
+        picture_memory.count_saving(0.005, "voice line")
+    else:
+        gemini.tts(text, voice, out)
+        shared.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(out, shared)
     cached.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(out, cached)
 

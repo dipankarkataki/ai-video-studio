@@ -494,7 +494,7 @@ def analyze(trend_genres: Optional[List[str]] = None) -> dict:
         "genres_available": [g["id"] for g in genres.public()],
         "instructions_the_studio_gives_its_AI": guidelines.index_for_analysis()}
     user = (channels.brief(channels.get(cid)) + "\n\n" if cid else "") + fit_json(payload, ANALYSIS_CHARS, ANALYSIS_TRIM)
-    res = llm._json(guidelines.get("growth.analyst"), user, ANALYST_SCHEMA, effort="high", max_tokens=24000)
+    res = llm._json(guidelines.get("growth.analyst"), user, ANALYST_SCHEMA, effort="high", max_tokens=40000)
     for c in (res.get("instruction_concerns") or [])[:6]:    # an instruction the data speaks against (free to note)
         if c.get("id") in guidelines.CATALOG and not guidelines.CATALOG[c["id"]].locked:
             guidelines.add_concern(c["id"], c.get("concern", ""), c.get("evidence", ""), by="analysis")

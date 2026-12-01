@@ -254,7 +254,7 @@ def reset(gid: str, confirm: bool = False) -> dict:
 
 # ------------------------------------------------------------------ concerns (free) and drafts (one call, on click)
 
-def add_concern(gid: str, concern: str, evidence: str = "", by: str = "you") -> Optional[dict]:
+def add_concern(gid: str, concern: str, evidence: str = "", by: str = "you", bump: bool = True) -> Optional[dict]:
     """Note that an instruction may be wrong, with evidence. Refused if it looks like an attempt to give orders."""
     from app.bhim import skillbook
     text = " ".join(str(concern or "").split())
@@ -265,7 +265,8 @@ def add_concern(gid: str, concern: str, evidence: str = "", by: str = "you") -> 
         data = {"versions": list(data["versions"]), "concerns": list(data["concerns"])}
         same = next((c for c in data["concerns"] if c["status"] == "open" and c["concern"].lower() == text.lower()), None)
         if same:
-            same["count"] = same.get("count", 1) + 1
+            if bump:
+                same["count"] = same.get("count", 1) + 1
             item = same
         else:
             item = {"id": uuid.uuid4().hex[:8], "at": time.time(), "concern": text, "by": by,
@@ -355,8 +356,59 @@ def performance(gid: str) -> List[dict]:
         at30 = [x for x in at30 if x is not None]
         out.append({"version": v, "videos": len(slugs), "on_youtube": len(got),
                     "avg_pct": round(sum(r["avg_pct"] for r in got) / len(got), 1) if got else None,
-                    "at_30s": round(sum(at30) / len(at30)) if at30 else None})
+                    "at_30s": round(sum(at30) / len(at30)) if at30 else None, **_quality_of(slugs)})
     return out
+
+
+def _quality_of(slugs: List[str]) -> dict:
+    """Free quality numbers of these videos: pictures redrawn, script issues and lint findings per video."""
+    from app.studio import quality, storage
+    rows = []
+    for s in slugs:
+        try:
+            d = storage.load(s)
+        except (FileNotFoundError, ValueError):
+            continue
+        if d.get("script"):
+            rows.append(quality.metrics(d))
+    pics = [r for r in rows if r["redraw_rate"] is not None]
+    return {"scripts": len(rows), "pictures_videos": len(pics),
+            "redraw_pct": round(100 * quality.average(pics, "redraw_rate"), 1) if pics else None,
+            "issues_per_script": quality.average(rows, "script_issues"), "lint_per_script": quality.average(rows, "lint"),
+            "drafts": quality.average(rows, "drafts")}
+
+
+MIN_VIDEOS = 3          # fewer videos per version can only suggest a difference
+WORSE = {"redraw_pct": 10.0, "issues_per_script": 2.0, "lint_per_script": 2.0}     # points worse that earn a concern
+_NAMES = {"redraw_pct": "pictures redrawn (%)", "issues_per_script": "script issues per video",
+          "lint_per_script": "script lint findings per video"}
+
+
+def audit() -> List[dict]:
+    """Self-audit, free: for each instruction that has been amended, compare the videos made under its latest version
+    with those made under the version before (at least MIN_VIDEOS each). When the newer version is clearly worse on a
+    quality number, a concern is raised on that instruction. Other instructions may have changed at the same time,
+    so this is a hint with the numbers, never a verdict. Returns what it found."""
+    found = []
+    for gid in CATALOG:
+        if CATALOG[gid].locked:
+            continue
+        perf = [p for p in performance(gid) if p["scripts"] >= MIN_VIDEOS]
+        if len(perf) < 2:
+            continue
+        new, old = perf[-1], perf[-2]
+        if new["version"] <= old["version"]:
+            continue
+        for k, margin in WORSE.items():
+            a, b = new.get(k), old.get(k)
+            if a is None or b is None or a - b < margin:
+                continue
+            text = (f"Version {new['version']} may have made things worse: {_NAMES[k]} rose from {b:g} to {a:g} "
+                    f"({new['scripts']} videos against {old['scripts']}).")
+            add_concern(gid, text, "Compared from the videos' own files. Other instructions may have changed too.",
+                        by="audit", bump=False)
+            found.append({"id": gid, "metric": k, "from": b, "to": a, "version": new["version"]})
+    return found
 
 
 def detail(gid: str) -> dict:

@@ -13,10 +13,11 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.ai import voices
-from app.api import (approvals, grow, publish_page, assistant, bhim, branding as branding_api, channels as channels_api, doctor as doctor_api, agents as agents_api, guidelines as guidelines_api,
+from app.api import (approvals, grow, publish_page, assistant, bhim, branding as branding_api, channels as channels_api, doctor as doctor_api, agents as agents_api, guidelines as guidelines_api, remote as remote_api,
                      editing, files, health, projects, sounds, spend, system, workspace)
 from app.bhim import store as bstore
 from app.core import config, instance, logs, metrics
+from app.core import remote
 from app.core.security import local_only
 from app.studio import branding, channels, storage
 
@@ -98,8 +99,11 @@ async def lifespan(_app: FastAPI):
     _start_db()
     from app.studio import doctor
     doctor.start_background()            # the Studio Doctor audits in the background (free: local data only)
+    from app.core import remote as _remote
+    _remote.start_listener(app)          # off unless you enabled it: private address, TLS, signed devices only
     logs.get("app").info("AI Video Studio started")
     yield
+    _remote.stop_listener()
     instance.release()
 
 
@@ -117,8 +121,18 @@ async def fresh_ui(request, call_next):
         resp.headers["Cache-Control"] = "no-cache"
     return resp
 
+app.middleware("http")(remote.remote_guard)    # added last = runs first: nothing reaches the app from the remote port unchecked
+
+
+@app.get("/sw.js", include_in_schema=False)
+def service_worker():
+    """The browser's signing helper for remote devices (served from the root so it may cover every page)."""
+    return FileResponse(config.ROOT / "static" / "sw.js", media_type="text/javascript",
+                        headers={"Service-Worker-Allowed": "/", "Cache-Control": "no-cache"})
+
+
 for r in (system, health, workspace, projects, approvals, editing, assistant, sounds, channels_api, branding_api, files, spend,
-          bhim, grow, publish_page, doctor_api, agents_api, guidelines_api):
+          bhim, grow, publish_page, doctor_api, agents_api, guidelines_api, remote_api):
     app.include_router(r.router)
 
 # ---------------------------------------------------------------- files + UI

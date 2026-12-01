@@ -595,7 +595,47 @@ def check_improvements() -> List[dict]:
     return out
 
 
-CHECKS = [check_repeat_pictures, check_full_price_pictures, check_inspector_redraws, check_test_attempts,
+def check_instructions(projects: List[dict]) -> List[dict]:
+    """The instructions the studio gives its AI: open concerns, amendments that made videos worse, and the mistakes
+    scripts keep making (found by free text checks). All local, no AI call."""
+    from app.studio import guidelines, quality
+    out = []
+    drift = guidelines.audit()
+    for x in drift:
+        out.append(_f(f"instruction-worse-{x['id']}-{x['version']}-{x['metric']}", "quality", "medium",
+                      f"Version {x['version']} of '{guidelines.CATALOG[x['id']].title}' may have made videos worse",
+                      f"{x['metric'].replace('_', ' ')} went from {x['from']:g} to {x['to']:g} after the change. "
+                      "Other instructions may have changed at the same time, so check before undoing.",
+                      [f"{x['metric']}: {x['from']:g} → {x['to']:g}"],
+                      {"kind": "steps", "steps": ["Open the instruction on the Guidelines page and read the history.",
+                                                  "Undo the last change, or draft a better one from the concern."],
+                       "link": f"#guidelines/{x['id']}"}))
+    open_n = sum(len(guidelines.detail(g)["concerns"]) for g in guidelines.CATALOG)
+    if open_n and not drift:
+        out.append(_f("instruction-concerns", "quality", "low", f"{open_n} concern(s) wait on the Guidelines page",
+                      "The analysis or an agent flagged instructions that may be wrong. Reading them is free; drafting a "
+                      "change is one AI call and only when you ask.", [f"{open_n} open concern(s)"],
+                      {"kind": "steps", "steps": ["Open Guidelines and read the concerns."], "link": "#guidelines"}))
+    scripts = [d for d in projects if (d.get("script") or {}).get("scenes")][-20:]
+    if len(scripts) >= 5:
+        kinds: Counter = Counter()
+        for d in scripts:
+            for k in set(quality.metrics(d)["lint_kinds"]):
+                kinds[k] += 1
+        common = [(k, n) for k, n in kinds.most_common() if n / len(scripts) >= 0.4 and k != "latin_in_speech"]
+        if common:
+            ev = [f"{k.replace('_', ' ')}: {n} of {len(scripts)} scripts" for k, n in common[:5]]
+            out.append(_f("script-lint-common", "quality", "medium", "The same script mistakes keep appearing",
+                          "Free text checks found these in many recent scripts. If the script writer's instructions "
+                          "already say not to, the wording may need to be firmer or give an example.", ev,
+                          _code("Recent scripts keep breaking rules the script writer is told. Read the examples in "
+                                "workspace/evals/script-failures.jsonl and make the instruction clearer (an example of "
+                                "the right and the wrong way works best). Add a test.", ev,
+                                ["app/ai/llm.py (SCRIPT_SYSTEM)", "app/studio/quality.py", "workspace/evals/script-failures.jsonl"])))
+    return out
+
+
+CHECKS = [check_instructions, check_repeat_pictures, check_full_price_pictures, check_inspector_redraws, check_test_attempts,
           check_script_rewrites, check_errors, check_stuck_batches, check_budget, check_experiments, check_settings,
           check_system, check_memory_working, check_stale_jobs, check_expired_trash, check_ux, check_agents,
           check_tools, check_memory, check_capabilities, check_improvements]
@@ -630,7 +670,8 @@ def audit() -> dict:
         args = {"check_repeat_pictures": (led, projects), "check_full_price_pictures": (led,),
                 "check_inspector_redraws": (projects,), "check_test_attempts": (projects,),
                 "check_script_rewrites": (projects,), "check_stuck_batches": (projects,), "check_budget": (led,),
-                "check_experiments": (led,), "check_stale_jobs": (projects,)}.get(chk.__name__, ())
+                "check_experiments": (led,), "check_stale_jobs": (projects,),
+                "check_instructions": (projects,)}.get(chk.__name__, ())
         try:
             got = chk(*args)
             found += got

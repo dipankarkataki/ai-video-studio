@@ -128,6 +128,7 @@ function route() {
   if (r === "agents") return renderAgentsAndTools();
   if (r === "doctor") return renderDoctorPage();
   if (r === "guidelines") return renderGuidelinesPage(a);
+  if (r === "remote") return renderRemotePage();
   location.hash = "#projects";
 }
 
@@ -182,7 +183,7 @@ function openPalette() {
   const input = $("#palInput");
   input.value = "";
   const pages = [["💬 Chat with BHIM", "#chat"], ["⊕ New video", "#new"], ["📈 Grow - analytics, ideas, playbook", "#grow"], ["🚀 Publish - ready to upload", "#publish"], ["▦ Projects", "#projects"], ["≣ Runs & queue", "#runs"],
-    ["📺 Channels", "#channels"], ["🗂 Library", "#library"], ["🗑 Trash", "#library/trash"], ["🤖 Agents & tools", "#agents"], ["📜 Guidelines - every instruction the AI follows", "#guidelines"], ["🩺 Studio Doctor", "#doctor"],
+    ["📺 Channels", "#channels"], ["🗂 Library", "#library"], ["🗑 Trash", "#library/trash"], ["🤖 Agents & tools", "#agents"], ["📜 Guidelines - every instruction the AI follows", "#guidelines"], ["🌐 Remote access - pair devices", "#remote"], ["🩺 Studio Doctor", "#doctor"],
     ["⚙ Settings", "#settings"], ["💰 Usage & spend", "#settings/usage"], ["🩺 System check", "#settings/system"]];
   let sel = 0;
   const items = () => {

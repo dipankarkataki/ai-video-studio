@@ -4,7 +4,7 @@ import time
 
 from fastapi import APIRouter
 
-from app.studio import growth, series, storage, uploader
+from app.studio import cost_review, growth, series, storage, uploader
 
 router = APIRouter()
 
@@ -48,7 +48,7 @@ def publish_list():
         item = {"slug": d["slug"], "title": title, "duration": f.get("duration"), "stage": d.get("stage"),
                 "thumb": f"/files/{d['slug']}/{f['thumbnail_title']}" if f.get("thumbnail_title") else None,
                 "launch": (f.get("launch") or {}).get("score"), "part": d.get("part_of"),
-                "series_title": (main or {}).get("topic"), "updated": p.get("updated", 0),
+                "series_title": (main or {}).get("topic"), "updated": p.get("updated", 0), "cost": cost_review.brief(d),
                 "shorts": [{"n": i + 1, "title": s["title_hi"], "seconds": s["seconds"],
                             "uploaded": ((d.get("uploads") or {}).get(f"short-{i + 1}") or {}).get("url")}
                            for i, s in enumerate(f.get("shorts") or [])]}
@@ -62,4 +62,4 @@ def publish_list():
             almost.append(item)
     by_part = lambda x: ((x.get("series_title") or ""), (x.get("part") or {}).get("k", 0))  # noqa: E731
     return {"channel": cid, "ready": sorted(ready, key=by_part), "almost": almost,
-            "done": sorted(out, key=lambda x: -x["updated"])}
+            "done": sorted(out, key=lambda x: -x["updated"]), "cost_total": cost_review.overview()}

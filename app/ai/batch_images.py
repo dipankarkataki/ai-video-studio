@@ -29,7 +29,7 @@ def _ref_part(path: Path) -> dict:
     return {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(gemini.ref_jpeg(path)).decode()}}
 
 
-def _request(prompt: str, refs: List[Tuple[str, Path]], aspect: str) -> dict:
+def _request(prompt: str, refs: List[Tuple[str, Path]], aspect: str, size: str = "") -> dict:
     parts: list = []
     text = f"{prompt}\n\n{gemini.NO_TEXT}"
     real = [(lab, p) for lab, p in refs if p and Path(p).exists()]
@@ -40,7 +40,7 @@ def _request(prompt: str, refs: List[Tuple[str, Path]], aspect: str) -> dict:
         parts.append({"text": gemini.ref_caption(lab)})
         parts.append(_ref_part(Path(p)))
     return {"contents": [{"role": "user", "parts": parts}],
-            "generation_config": {"response_modalities": ["TEXT", "IMAGE"], "image_config": {"aspect_ratio": aspect}}}
+            "generation_config": {"response_modalities": ["TEXT", "IMAGE"], "image_config": {"aspect_ratio": aspect, **({"image_size": size} if size else {})}}}
 
 
 def submit(items: List[dict], label: str) -> str:
@@ -48,7 +48,7 @@ def submit(items: List[dict], label: str) -> str:
     from google.genai import types
     with tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False, encoding="utf-8") as f:
         for it in items:
-            f.write(json.dumps({"key": it["key"], "request": _request(it["prompt"], it.get("refs") or [], it.get("aspect", "16:9"))}) + "\n")
+            f.write(json.dumps({"key": it["key"], "request": _request(it["prompt"], it.get("refs") or [], it.get("aspect", "16:9"), it.get("size", ""))}) + "\n")
         path = f.name
     try:
         up = gemini._retry(lambda: gemini.client().files.upload(

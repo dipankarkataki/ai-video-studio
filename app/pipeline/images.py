@@ -118,6 +118,10 @@ def _image_refs(d: dict, slug: str, shot: dict, out: Path) -> List[tuple]:
     if len(vis) <= 2:   # the expression sheets keep faces steady; with a crowd of references they'd only dilute it
         refs += [(f"expressions:{chars[c]['name']}", pdir / chars[c]["face_image"]) for c in vis
                  if chars[c].get("face_image") and (pdir / chars[c]["face_image"]).exists()]
+    chars_only = [r for r in refs if r[0].startswith(("character:", "expressions:"))]
+    if len(chars_only) > MAX_CHARACTER_REFS:        # keep each character's turnaround sheet first, then faces
+        keep = chars_only[:MAX_CHARACTER_REFS]
+        refs = [r for r in refs if r not in chars_only or r in keep]
     style = d.get("style_ref")
     if style and (pdir / style) != out and (pdir / style).exists():
         refs.append(("style", pdir / style))  # the approved test image sets the look for every other image
@@ -170,6 +174,18 @@ def _shot_prompt(d: dict, shot: dict, body: str, avoid: str = "") -> str:
     return "\n".join(lines)
 
 
+def detail_for(d: dict, shot: dict) -> str:
+    """The picture size to ask for ("2K" or "" for the model's default), from the Picture detail setting."""
+    from app.studio import prefs
+    mode = prefs.for_video(d, "IMAGE_DETAIL")
+    scenes = (d.get("script") or {}).get("scenes") or []
+    first = scenes[0]["id"] if scenes else None
+    return "2K" if mode == "all" or (mode == "opening" and shot.get("scene") == first) else ""
+
+
+MAX_CHARACTER_REFS = 4      # the image models take up to 4 character pictures; more are ignored or rejected
+
+
 def _draw(slug: str, shot_id: str, out: Path, avoid: str = "", fresh: bool = False) -> None:
     """Draw one shot's first frame to `out` (safety-rewrites the prompt once if blocked). The same request as before
     comes from the picture memory for free; fresh=True (the creator asked for a new take) always draws."""
@@ -177,10 +193,10 @@ def _draw(slug: str, shot_id: str, out: Path, avoid: str = "", fresh: bool = Fal
     shot = storage.find_shot(d, shot_id)
     refs = _image_refs(d, slug, shot, out)
     try:
-        gemini.image(_shot_prompt(d, shot, shot["image_prompt_en"], avoid), out, refs=refs, fresh=fresh)
+        gemini.image(_shot_prompt(d, shot, shot["image_prompt_en"], avoid), out, refs=refs, fresh=fresh, size=detail_for(d, shot))
     except GenerationBlocked as e:
         safer = llm.rewrite_prompt_safe(shot["image_prompt_en"], str(e))
-        gemini.image(_shot_prompt(d, shot, safer, avoid), out, refs=refs, fresh=fresh)
+        gemini.image(_shot_prompt(d, shot, safer, avoid), out, refs=refs, fresh=fresh, size=detail_for(d, shot))
         _update_shot(slug, shot_id, image_prompt_en=safer)
         _log(slug, f"Shot {shot_id}: image prompt rewritten after a safety block")
 
@@ -308,6 +324,19 @@ def _render_image(slug: str, shot_id: str, fresh: bool = False) -> None:
 
 def generate_images(slug: str, shot_ids: List[str]) -> None:
     d = storage.load(slug)
+    from app.studio import library_reuse, prefs
+    if prefs.for_video(d, "REUSE_LIBRARY"):          # a picture that already exists and fits is used, not drawn again
+        try:
+            got = library_reuse.reuse(slug, shot_ids)
+        except Exception as e:  # noqa: BLE001 - reuse is a saving, never a reason to stop drawing
+            _log(slug, f"Library reuse skipped: {str(e)[:120]}")
+            got = []
+        if got:
+            _log(slug, f"Library: {len(got)} picture(s) reused from your finished videos instead of drawn")
+            shot_ids = [s for s in shot_ids if s not in got]
+            if not shot_ids:
+                return
+    d = storage.load(slug)
     if d["settings"].get("image_mode") == "economy" and len(shot_ids) >= 3:
         return _generate_batch(slug, shot_ids)
     for sid in shot_ids:
@@ -361,7 +390,7 @@ def _generate_batch(slug: str, shot_ids: List[str]) -> None:
         shot = storage.find_shot(d, sid)
         out = storage.image_file(slug, shot)
         memo[sid] = picture_memory.key(GEMINI_IMAGE_MODEL, _shot_prompt(d, shot, shot["image_prompt_en"]),
-                                       "16:9", _image_refs(d, slug, shot, out))
+                                       "16:9", _image_refs(d, slug, shot, out), detail_for(d, shot))
     if not (cur.get("name") and set(shot_ids) <= set(cur.get("ids", []))):
         reused = [sid for sid in shot_ids if picture_memory.recall(memo[sid], storage.image_file(slug, storage.find_shot(d, sid)))]
         for sid in reused:                       # asked for before - free, no batch needed
@@ -384,7 +413,7 @@ def _generate_batch(slug: str, shot_ids: List[str]) -> None:
             shot = storage.find_shot(d, sid)
             out = storage.image_file(slug, shot)
             items.append({"key": sid, "prompt": _shot_prompt(d, shot, shot["image_prompt_en"]),
-                          "refs": _image_refs(d, slug, shot, out), "aspect": "16:9"})
+                          "refs": _image_refs(d, slug, shot, out), "aspect": "16:9", "size": detail_for(d, shot)})
         _progress(slug, 0, len(shot_ids), f"Sending {len(items)} pictures to Google's batch (half price)…")
         name = batch_images.submit(items, f"{slug}-{int(_t.time())}")
         storage.update(slug, lambda x: x.__setitem__("image_batch", {"name": name, "ids": shot_ids, "at": _t.time()}))
@@ -481,7 +510,9 @@ def plan_chars_only(slug: str, chars: List[dict]) -> None:
 
 SHEET_PROMPT = ("{style}\n\nCharacter design turnaround sheet of {who}. Four full-body views side by side in one row: "
                 "front, three-quarter, side profile and back - the SAME person with identical face, hair, build, "
-                "wardrobe, colours and accessories in every view. Neutral pose, plain light background.")
+                "wardrobe, colours and accessories in every view, in the same proportions (head-to-body ratio) and with a "
+                "clear, readable silhouette. Show the distinctive features (a mark, an accessory, a signature item of "
+                "clothing) clearly. Neutral pose, even soft light, plain light background.")
 FACE_PROMPT = ("{style}\n\nExpression sheet of this exact character ({who}): six head-and-shoulders portraits in a "
                "grid of 3 by 2 - neutral, happy, sad, afraid, angry, surprised. The SAME person as the reference "
                "sheet in every portrait (face, hair, wardrobe, colours); only the expression changes. Plain light background.")

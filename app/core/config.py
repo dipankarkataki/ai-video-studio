@@ -93,16 +93,34 @@ TITLE_FONT_FILE = FONTS_DIR / "Mukta-Bold.ttf"
 
 PROJECTS_DIR.mkdir(exist_ok=True)
 
-FFMPEG = shutil.which("ffmpeg") or "ffmpeg"
-FFPROBE = shutil.which("ffprobe") or "ffprobe"
+def _has_filter(binary: str, name: str) -> bool:
+    try:
+        out = subprocess.run([binary, "-hide_banner", "-filters"], capture_output=True, text=True, timeout=20).stdout
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+        return False
+    return any(line.split()[1:2] == [name] for line in out.splitlines() if len(line.split()) > 1)
+
+
+def _pick_ffmpeg() -> str:
+    """The FFmpeg to use: FFMPEG_BIN if set, else the first one that can burn subtitles (libass) - the normal one on
+    the path, or Homebrew's ffmpeg-full (which is installed beside it and never replaces it) - else the normal one."""
+    chosen = _env("FFMPEG_BIN", "")
+    if chosen:
+        return chosen
+    normal = shutil.which("ffmpeg") or "ffmpeg"
+    for cand in (normal, "/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg", "/usr/local/opt/ffmpeg-full/bin/ffmpeg"):
+        if (cand == normal or Path(cand).exists()) and _has_filter(cand, "subtitles"):
+            return cand
+    return normal
+
+
+FFMPEG = _pick_ffmpeg()
+_ff_dir = Path(FFMPEG).parent if "/" in FFMPEG else None
+FFPROBE = (str(_ff_dir / "ffprobe") if _ff_dir and (_ff_dir / "ffprobe").exists() else None) or shutil.which("ffprobe") or "ffprobe"
 
 
 def _ffmpeg_has_filter(name: str) -> bool:
-    try:
-        out = subprocess.run([FFMPEG, "-hide_banner", "-filters"], capture_output=True, text=True).stdout
-    except FileNotFoundError:
-        return False
-    return any(line.split()[1:2] == [name] for line in out.splitlines() if len(line.split()) > 1)
+    return _has_filter(FFMPEG, name)
 
 
 # libass (the "subtitles" filter) shapes Devanagari correctly; without it we only export .srt

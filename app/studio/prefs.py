@@ -72,6 +72,17 @@ SPEC: List[Dict[str, Any]] = [
      "help": "One fast-model call per draft.", "apply": "new videos", "snapshot": True},
     {"key": "INSPECT_PICTURES", "group": "cost", "label": "Picture inspector (auto-redraw bad pictures once)", "type": "bool", "default": True,
      "help": "A fraction of a cent per picture; saves paid rejection rounds.", "apply": "new videos", "snapshot": True},
+    {"key": "REUSE_LIBRARY", "group": "cost", "label": "Reuse a fitting picture from your finished videos", "type": "bool", "default": True,
+     "help": "Before drawing, a place or object shot (nobody in it) can take the picture of an earlier video with the same style "
+             "and almost the same description, and the same setting. Anything less is drawn new. Free: no AI call. "
+             "A reused picture says where it came from and can be redrawn with one click.", "apply": "new videos", "snapshot": True},
+    {"key": "IMAGE_DETAIL", "group": "cost", "label": "Picture detail", "type": "select",
+     "options": [["standard", "Standard (default size)"], ["opening", "Sharper for the opening scene only (+50% on those pictures)"],
+                 ["all", "Sharper for every picture (+50% per picture)"]], "default": "standard",
+     "help": "Pictures are drawn at the model's default size and then enlarged to the video's size and zoomed in by the editor, "
+             "so they can look soft. A sharper (2K) picture is shrunk down instead, which keeps real detail. The opening scene "
+             "is where viewers decide to stay. Not every picture model supports it: if one doesn't, the normal size is used.",
+     "apply": "new videos", "snapshot": True},
     {"key": "EXPRESSION_SHEETS", "group": "cost", "label": "Expression sheet for each main character", "type": "bool", "default": True,
      "help": "One extra picture per character (about 8 cents), drawn once and reused in every part. Faces keep the same look whatever the emotion.", "apply": "new videos", "snapshot": True},
     {"key": "IMAGE_CONCURRENCY", "group": "cost", "label": "Pictures drawn at the same time", "type": "number", "min": 1, "max": 8, "step": 1,

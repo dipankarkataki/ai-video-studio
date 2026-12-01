@@ -19,7 +19,11 @@ AI Video Studio runs on your own computer for one person. These are the protecti
 | Supply-chain changes on reinstall | `requirements.lock` pins exact versions; installs only when it changes | – |
 | Losing work | Delete → 30-day trash; daily backups of all text data; atomic saves; interrupted jobs reconciled | `test_delete_goes_to_trash_and_restores`, `test_backup_has_the_records_but_no_media_or_keys` |
 
-## Before exposing it beyond this computer
+## Remote access (off by default)
+
+A second listener, on a private WireGuard address only, inside your own TLS, serving only devices that sign every request with a key that never leaves their browser; changes need a write passphrase, spending has a daily cap, settings/keys/hard rules/devices are local-only, and every change is audited. See [docs/REMOTE_ACCESS_PLAN.md](docs/REMOTE_ACCESS_PLAN.md), [docs/REMOTE_SETUP.md](docs/REMOTE_SETUP.md) and `tests/test_remote.py`.
+
+## Before exposing it beyond this computer in any other way
 
 Don't put the studio on a network as it is. First add:
 - login (per-user projects),

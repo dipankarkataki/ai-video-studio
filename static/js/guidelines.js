@@ -58,7 +58,8 @@ async function openGuideline(id) {
         ${h.text ? `<button class="small ghost" data-view="${h.v}">Load into the box</button>` : ""}</div>`).join("")
       : `<div class="trow meta">Never amended: the built-in text is in use.</div>`}</div>
     ${perf.length ? `<h2>Videos made with each version</h2><div class="card flush">${perf.map((p) => `<div class="trow"><b>${p.version ? "Version " + p.version : "Built-in text"}</b>
-      <span class="grow meta">${p.videos} video${p.videos > 1 ? "s" : ""} · ${p.on_youtube ? `${p.on_youtube} on YouTube · average watched ${p.avg_pct ?? "?"}%` : "none on YouTube yet"}${p.at_30s != null ? ` · ${p.at_30s}% still watching at 30 s` : ""}</span></div>`).join("")}
+      <span class="grow meta">${p.videos} video${p.videos > 1 ? "s" : ""} · ${p.on_youtube ? `${p.on_youtube} on YouTube · average watched ${p.avg_pct ?? "?"}%` : "none on YouTube yet"}${p.at_30s != null ? ` · ${p.at_30s}% still watching at 30 s` : ""}
+        ${p.scripts ? `<br>Free checks over ${p.scripts} script${p.scripts > 1 ? "s" : ""}: ${p.issues_per_script ?? "?"} review issues and ${p.lint_per_script ?? "?"} lint findings per script${p.redraw_pct != null ? `, ${p.redraw_pct}% of pictures redrawn` : ""}` : ""}</span></div>`).join("")}
       <div class="trow meta">Few videos can only suggest a difference. Compare after several.</div></div>` : ""}`;
   const msg = (t, bad) => { const m = $("#glMsg"); m.textContent = t; m.style.color = bad ? "var(--bad, #c0392b)" : ""; };
   const done = (what) => { toast(what); openGuideline(id); };

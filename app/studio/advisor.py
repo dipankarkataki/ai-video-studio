@@ -100,6 +100,17 @@ def review(d: dict) -> List[dict]:
                  "The Hindi voice may mispronounce them: " + ", ".join(latin[:12])
                  + ". Add a Devanagari spelling under Settings → Pronunciations if one sounds wrong.", key="latin")
 
+    # ---- free script lint: the mistakes the writer is told not to make
+    if scenes and stage == "script":
+        from app.studio import quality
+        lint = [x for x in quality.script_lint(script) if x["kind"] != "latin_in_speech"]
+        if lint:
+            lines = [f"{'Scene ' + str(x['scene']) + ': ' if x['scene'] else ''}{x['detail']}" for x in lint[:8]]
+            _tip(tips, "info", f"Script check: {len(lint)} thing(s) to tidy", " · ".join(lines),
+                 _a("Fix these", "POST", f"{P}/script/revise",
+                    {"feedback": "Fix these problems and keep everything else as it is: " + "; ".join(lines)},
+                    confirm="Revise the script to fix these? A new draft is written and checked again."), "script-lint")
+
     # ---- is it a copy of the channel's own recent videos? (local text comparison, free)
     if scenes and stage == "script":
         from app.studio import variation

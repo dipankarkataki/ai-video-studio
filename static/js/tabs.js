@@ -384,6 +384,7 @@ function bindPublish() {
   if (ms) ms.onclick = () => act(() => api("POST", `/api/projects/${current}/shorts`), "Cutting Shorts from the video…");
   const ub = $("#useBestTitle");
   if (ub) ub.onclick = () => { $("#ytTitle").value = data.final.launch.best_title; $("#ytTitle").dispatchEvent(new Event("input")); toast("Title set - click Save"); };
+  if (!$("#ytTitle")) return;          // the YouTube kit isn't made yet: its fields and buttons don't exist, nothing more to bind
   const tags = () => $$("#tagBox .tag").map((t) => t.firstChild.textContent.trim());
   const count = () => {
     $("#cTitle").textContent = `${[...$("#ytTitle").value].length} / 100`;

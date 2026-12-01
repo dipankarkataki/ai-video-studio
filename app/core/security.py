@@ -16,6 +16,8 @@ SLUG_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,79}")  # what storage.slugify produce
 
 
 async def local_only(request, call_next):
+    if request.scope.get("remote_ok"):       # arrived on the remote listener and was verified by app.core.remote.remote_guard
+        return await call_next(request)
     host = (request.headers.get("host") or "").rsplit(":", 1)[0].strip("[]").lower()
     if host not in LOCAL_HOSTS:
         return JSONResponse({"detail": "This app only accepts requests from this computer"}, status_code=403)

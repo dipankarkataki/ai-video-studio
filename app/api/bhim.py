@@ -3,7 +3,7 @@ import shutil
 from pathlib import Path
 from typing import List
 
-from fastapi import BackgroundTasks, File, HTTPException, UploadFile
+from fastapi import BackgroundTasks, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -62,10 +62,12 @@ def bhim_delete_session(sid: str):
 
 
 @router.post("/api/bhim/sessions/{sid}/messages")
-def bhim_message(sid: str, body: BhimMessage):
+def bhim_message(sid: str, body: BhimMessage, request: Request):
     _bs(sid)
     if not config.GEMINI_API_KEY:
         raise HTTPException(400, "Add GEMINI_API_KEY to .env first")
+    remote_turn = bool(request.scope.get("remote_ok"))      # sent from a remote device: no code runs, no packages, no new tools
+    bstore.update(sid, lambda x: x.__setitem__("remote_turn", remote_turn))
     return bhim.post_message(sid, body.text.strip(), body.files)
 
 

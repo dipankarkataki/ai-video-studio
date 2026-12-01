@@ -40,9 +40,10 @@ def _file_sha(path: Path) -> str:
         return "missing"
 
 
-def key(model: str, prompt: str, aspect: str, refs: Optional[List[Tuple[str, Path]]] = None) -> str:
-    """The fingerprint of one picture request. refs: (label, path) pairs or plain paths."""
-    parts = [model, aspect, prompt]
+def key(model: str, prompt: str, aspect: str, refs: Optional[List[Tuple[str, Path]]] = None, size: str = "") -> str:
+    """The fingerprint of one picture request. refs: (label, path) pairs or plain paths. A different detail level
+    is a different picture (the standard size leaves the fingerprint as it always was)."""
+    parts = [model, aspect, prompt] + ([f"size={size}"] if size else [])
     for r in refs or []:
         lab, p = r if isinstance(r, tuple) else ("reference", r)
         parts.append(f"{lab}={_file_sha(p) if p and Path(p).exists() else 'missing'}")
@@ -108,6 +109,25 @@ def savings(since: float = 0.0) -> dict:
         usd += e.get("saved_usd", 0)
         by_what[e.get("what", "picture")] = by_what.get(e.get("what", "picture"), 0) + 1
     return {"reuses": n, "saved_usd": round(usd, 4), "by_what": by_what}
+
+
+def savings_for(projects) -> dict:
+    """What the picture memory saved on these projects: {reuses, saved_usd}."""
+    want = set(projects)
+    n, usd = 0, 0.0
+    try:
+        lines = (DIR / "savings.jsonl").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        lines = []
+    for line in lines:
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if e.get("project") in want:
+            n += 1
+            usd += e.get("saved_usd", 0)
+    return {"reuses": n, "saved_usd": round(usd, 4)}
 
 
 def one_picture_price() -> float:

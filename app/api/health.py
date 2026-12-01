@@ -23,7 +23,7 @@ def checks() -> list:
         {"name": ".env readable only by you", "ok": env_private, "fix": "Run: chmod 600 .env (run.sh does this)."},
         {"name": "FFmpeg", "ok": bool(shutil.which(config.FFMPEG)), "fix": "brew install ffmpeg"},
         {"name": "Burned-in Hindi subtitles (FFmpeg with libass)", "ok": config.CAN_BURN_SUBTITLES, "optional": True,
-         "fix": "Subtitles are still exported as .srt. For burned-in subtitles install an FFmpeg build with libass."},
+         "fix": "Subtitles are still exported as .srt. For burned-in subtitles run: brew install ffmpeg-full (it is installed beside your ffmpeg, never replaces it, and the studio finds it by itself)."},
         {"name": "Hindi text shaping (Pillow + raqm)", "ok": config.pillow_can_shape_devanagari(),
          "fix": "brew install fribidi harfbuzz, then reinstall Pillow."},
         {"name": f"Free disk space ≥ {MIN_FREE_GB} GB", "ok": free_gb >= MIN_FREE_GB, "value": f"{free_gb:.0f} GB free",

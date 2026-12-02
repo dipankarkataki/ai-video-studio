@@ -16,6 +16,8 @@ from app.core.errors import QuotaExhausted
 
 VIDEOS_AT_ONCE = 8   # videos worked on at the same time (a long economy-batch wait holds one slot)
 QUEUE = KeyedSerialExecutor(VIDEOS_AT_ONCE, "video-job")   # one video's steps in order; videos side by side
+BY = contextvars.ContextVar("approved_by", default="")   # "autopilot" while it takes a step
+AFTER_STEP: List[Callable[[str], None]] = []            # called when a step finished well (Autopilot)
 _active: Dict[str, str] = {}   # slug → the step whose worker is running right now
 
 
@@ -82,6 +84,11 @@ def _after_stop(d: dict) -> None:
 
 def submit(slug: str, name: str, fn: Callable[[], None]) -> None:
     storage.update(slug, lambda d: d.setdefault("queue", []).append(name))
+    import uuid
+
+    from app.studio import tracking
+    run_id = "v" + uuid.uuid4().hex[:11]
+    tracking.run(run_id, "queued", source="video-step", kind=name, name=f"{name} · {slug[:40]}", project=slug)
     tok = (slug, cancel.epoch(slug))   # stopping the project before this job starts cancels it too
 
     def wrapper():
@@ -102,6 +109,7 @@ def submit(slug: str, name: str, fn: Callable[[], None]) -> None:
         if cancel.stale(tok) or _gone(slug):
             return                # stopped (or removed) while it was waiting in the queue
         cancel.token.set(tok)
+        BY.set("")
 
         def start(d):
             q = d.get("queue", [])
@@ -110,16 +118,23 @@ def submit(slug: str, name: str, fn: Callable[[], None]) -> None:
         storage.update(slug, start)
         _active[slug] = name
         _set_job(slug, name=name, state="running", message="Starting…", done=0, total=0, error=None, warnings=None)
+        tracking.run(run_id, "running", source="video-step", kind=name, project=slug)
         try:
             fn()
             cancel.check()        # stopped during the last call: report it as stopped, not finished
             _set_job(slug, state="done", message="Finished")
+            tracking.run(run_id, "done", source="video-step", kind=name, project=slug)
+            _active.pop(slug, None)
+            for hook in AFTER_STEP:
+                hook(slug)
         except cancel.Stopped:
+            tracking.run(run_id, "stopped", source="video-step", kind=name, project=slug, message="Stopped by you")
             storage.update(slug, _after_stop)
             _set_job(slug, state="stopped", message="Stopped by you. Finished work is kept - Resume continues from here.",
                      error=None)
             _log(slug, f"STOPPED by the creator during '{name}'. Nothing more is spent until Resume.")
         except QuotaExhausted as e:
+            tracking.run(run_id, "stopped", source="video-step", kind=name, project=slug, message=f"Paused: {e}")
             _set_job(slug, state="paused", message=f"{e} - paused here. Click Resume when quota is available.",
                      error=None)
             _log(slug, f"PAUSED during '{name}': {e.provider} quota/rate limit. No other provider can produce "
@@ -128,6 +143,8 @@ def submit(slug: str, name: str, fn: Callable[[], None]) -> None:
             if _gone(slug):
                 raise             # the project was removed: handled in wrapper, not recorded as a failure
             eid = logs.record(f"job.{name}", e)  # full traceback → logs/app.log only
+            tracking.run(run_id, "error", source="video-step", kind=name, project=slug, error=str(e),
+                         fp=tracking.failure("step", e, agent=name, step=name, project=slug))
             _set_job(slug, state="error", message=f"{str(e)[:600]} (error {eid})", error=eid)
             _log(slug, f"FAILED during '{name}': {str(e)[:200]} (error {eid})")
 
@@ -246,9 +263,16 @@ def _p(slug: str) -> Path:
 
 def approve(slug: str, key: str, note: str = "") -> None:
     def fn(d):
-        d.setdefault("approvals", {})[key] = {"status": "approved", "at": time.time(), "note": note}
-        d.setdefault("log", []).append({"at": time.time(), "event": f"USER APPROVED: {key.replace('_', ' ')} {note}".strip()})
+        auto = BY.get() == "autopilot"
+        d.setdefault("approvals", {})[key] = {"status": "approved", "at": time.time(), "note": note,
+                                              **({"by": "autopilot"} if auto else {})}
+        d.setdefault("log", []).append({"at": time.time(), "event": f"{approver()} APPROVED: {key.replace('_', ' ')} {note}".strip()})
     storage.update(slug, fn)
+
+
+def approver() -> str:
+    """Who is approving, for the project log."""
+    return "AUTOPILOT" if BY.get() == "autopilot" else "USER"
 
 
 def set_stage(slug: str, stage: str) -> None:
@@ -267,7 +291,10 @@ def delete_rejected(slug: str, rel_path: Optional[str], what: str) -> None:
 
 def _update_shot(slug: str, shot_id: str, **kw) -> None:
     def fn(d):
-        storage.find_shot(d, shot_id).update(kw)
+        sh = storage.find_shot(d, shot_id)
+        sh.update(kw)
+        if "motion_prompt_en" in kw and "camera" not in kw:
+            sh["camera"] = None          # new motion words decide the move (an old planner choice would override them)
     storage.update(slug, fn)
 
 

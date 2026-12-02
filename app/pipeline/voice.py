@@ -1,11 +1,13 @@
 """Step 3 - casting character voices and recording narration, dialogue and sound effects."""
 import hashlib
+import re
 import json
 import shutil
 import time
 from pathlib import Path
 from typing import List, Optional
 
+from app.core.errors import GenerationBlocked
 from app.studio import dialogue
 from app.ai import gemini
 from app.studio import genres
@@ -98,7 +100,11 @@ def _tts(slug: str, text: str, voice: str, out: Path, fresh: bool) -> None:
         from app.ai import picture_memory
         picture_memory.count_saving(0.005, "voice line")
     else:
-        gemini.tts(text, voice, out)
+        try:
+            gemini.tts(text, voice, out)
+        except GenerationBlocked:    # no audio came back: once more, the same words without the delivery tag
+            gemini.tts(re.sub(r"^\[[^\]]*\]\s*", "", text), voice, out)
+            _log(slug, "A voice line was recorded on the second try, without its delivery tag")
         shared.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(out, shared)
     cached.parent.mkdir(parents=True, exist_ok=True)

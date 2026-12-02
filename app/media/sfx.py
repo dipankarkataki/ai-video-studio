@@ -12,6 +12,8 @@ When the exact sound isn't available, a SIMILAR one is used instead (never silen
   - the listening call already scores every candidate: 7+ = the exact sound, 5-6 = a close, similar sound;
   - if a search finds nothing usable, one broader search (e.g. 'iron gate creak' → 'metal creak') is tried;
   - last, the closest sound in your library / the found sounds.
+"Find similar" (and Autopilot) goes one step further for what is still missing: it asks for the main sound only
+('footsteps on mud and bamboo snapping' → 'footsteps on mud'), then searches its bare words ('footsteps mud').
 Similar sounds are marked "≈ similar" in the scene editor; the effect is skipped only if nothing is even close.
 """
 import hashlib
@@ -183,6 +185,22 @@ def _listen_and_pick(desc: str, cands: List[dict], work: Path) -> Optional[dict]
             "similar": j["score"] < 7}
 
 
+_JOINED = re.compile(r",|;|\b(?:and|mixed with|followed by|with|as|while|then)\b", re.I)
+_EXTRA = set("a an the of on in into over through against from to at heavy light soft loud deep slow fast quick gentle "
+             "quiet quietly softly sharp sharply distant dry wet cold warm small large single".split())
+
+
+def main_sound(desc: str) -> str:
+    """The first sound of a combined request - free libraries rarely have two sounds in one file."""
+    first = _JOINED.split(desc, 1)[0].strip()
+    return first if len(first.split()) >= 2 else desc.strip()
+
+
+def bare_words(desc: str) -> str:
+    """Search words only: 'heavy footsteps on wet mud' → 'footsteps mud'."""
+    return " ".join([w for w in _norm(desc).split() if w not in _EXTRA][:3])
+
+
 def _search(keywords: str) -> List[dict]:
     cands = _freesound(keywords) + _commons(keywords)
     words = keywords.split()
@@ -263,6 +281,13 @@ def resolve_many(descs: List[str], log=lambda s: None, similar_first: bool = Fal
         d, kw, broad, similar = item
         try:
             e = _fetch(d, broad or kw) if similar_first else _fetch(d, kw, broad)
+            near = by_id.get(similar)
+            main = main_sound(d)
+            words = bare_words(main)
+            if similar_first and not e and not near and (main != d or words != _norm(d)):   # ask again, simpler
+                e = _fetch(main, main, words)
+                if e:
+                    e = {**e, "asked": d, "similar": True}
         except Exception as ex:  # noqa: BLE001
             log(f"Sound effect '{d}': search failed ({str(ex)[:80]})")
             return d, None
@@ -274,7 +299,6 @@ def resolve_many(descs: List[str], log=lambda s: None, similar_first: bool = Fal
             if e.get("similar"):
                 log(f"Sound effect '{d}': exact sound not found - using a similar one ({e.get('desc', '')})")
             return d, _entry({**e, "file": FOUND / e["file"]})
-        near = by_id.get(similar)
         if near:
             log(f"Sound effect '{d}': not found online - using the similar '{near.get('desc', near['id'])}' from the library")
             return d, {**_entry(near), "similar": True}

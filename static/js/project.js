@@ -22,7 +22,7 @@ function signature(d) {
   // everything except live progress text, so typing isn't interrupted by progress updates
   const j = d.job || {};
   return JSON.stringify([d.stage, d.research, d.script, d.test, d.final, d.preview, d.settings, d.branding, j.state, j.name, d.queue,
-    d.series, d.advice?.length]);
+    d.series, d.advice?.length, d.autopilot_note]);
 }
 
 async function refresh(force = false) {
@@ -110,6 +110,8 @@ function render() {
   setTop([["Projects", "#projects"], ...(mainId ? [[esc(mainCard ? projectTitle(mainCard) : "Long video"), `#p/${mainId}`]] : []),
     [`<span class="hi">${esc(title)}</span>`]],
     `${statusPill(d)}
+     ${d.part_of || (["review", "done"].includes(d.stage) && !d.settings.autopilot) ? "" : `<button class="small ${d.settings.autopilot ? "primary" : ""}" id="autoBtn" aria-pressed="${!!d.settings.autopilot}"
+       title="Approve every step automatically until the video is ready for you">🤖 Autopilot: ${d.settings.autopilot ? "On" : "Off"}</button>`}
      <a href="/api/projects/${encodeURIComponent(d.slug)}/download.zip${d.final ? "?folder=publish" : ""}"><button class="small">⬇ Download</button></a>`);
   const n = d.script?.scenes?.length;
   const tabs = PROJECT_TABS.filter(([k]) => d.kind !== "series" || ["overview", "publish", "files", "history"].includes(k))
@@ -125,7 +127,8 @@ function render() {
         ${d.episode ? `<a class="tag" href="#p/${esc(d.episode.prev)}" title="Continues this video">Episode ${d.episode.n} · «${esc(d.episode.series_title)}»</a>` : ""}<span class="tag">${esc(dur)}</span><span class="tag">16:9</span>
         <span class="tag">${esc(edited(card(d.slug)?.updated))}</span><span class="tag" id="projSpend" style="display:none"></span></div></div></div>
     ${!d.settings.channel_id && d.stage !== "done" && CHANNELS.length ? `<div class="banner">⚠ <span class="grow">No channel assigned - the script, intro, ending and voice use generic defaults.</span>
-      <select id="projChannel" ${busy() ? "disabled" : ""}><option value="">Assign channel…</option>${CHANNELS.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("")}</select></div>` : ""}
+      <select id="projChannel" ${busy() ? "disabled" : ""}><option value="">Assign channel…</option>${channelChoices().map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("")}</select></div>` : ""}
+    ${d.settings.autopilot && d.autopilot_note ? `<div class="banner">🤖 <span class="grow">Autopilot is waiting for you: ${esc(d.autopilot_note)}</span></div>` : ""}
     <nav class="tabs">${tabs}</nav>
     <div id="jobBox"></div>
     <div id="tabBody">${renderTab()}</div>`;
@@ -134,6 +137,15 @@ function render() {
   bindTab();
   loadProjectSpend();
   if (window.bhimButtonUpdate) bhimButtonUpdate();
+  const ab = $("#autoBtn");
+  if (ab) ab.onclick = async () => {
+    const on = !d.settings.autopilot;
+    if (on && !confirm("Turn Autopilot on? Every step is approved without you, including the paid voice and pictures, and missing sound effects are searched for. It switches off when the video is ready: you approve and upload it.")) return;
+    ab.disabled = true;
+    try { await api("POST", `/api/projects/${current}/autopilot`, { on }); toast(`Autopilot ${on ? "on" : "off"}`); }
+    catch (e) { toast("⚠️ " + e.message); }
+    refresh(true);
+  };
   const pc = $("#projChannel");
   if (pc) pc.onchange = async () => {
     try {

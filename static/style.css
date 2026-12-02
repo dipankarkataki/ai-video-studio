@@ -61,10 +61,10 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .bar > div { height: 100%; background: var(--accent); transition: width .4s; }
 .job pre { white-space: pre-wrap; font-size: 11px; color: var(--muted); max-height: 160px; overflow: auto; }
 
-.scene-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.scene-head { display: flex; justify-content: space-between; align-items: center; gap: 6px 10px; flex-wrap: wrap; min-width: 0; }
 .scene-num { font-weight: 700; }
 .meta { color: var(--muted); font-size: 12px; }
-.shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; margin-top: 12px; }
+.shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 12px; margin-top: 12px; }
 .shot { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--bg); }
 .shot .media { aspect-ratio: 16/9; background: #000; display: flex; align-items: center; justify-content: center; color: #aaa; font-size: 13px; }
 .shot img, .shot video { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -77,8 +77,8 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .err { color: var(--bad); font-size: 12px; margin-top: 4px; }
 audio { width: 100%; height: 36px; margin-top: 8px; }
 
-.chars { display: flex; gap: 10px; flex-wrap: wrap; }
-.char { width: 200px; font-size: 12px; }
+.chars { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 200px)); gap: 10px; }
+.chars > .char { width: 100%; min-width: 0; font-size: 12px; }
 .char img { width: 100%; border-radius: 8px; border: 1px solid var(--line); }
 
 .footer-bar { position: fixed; bottom: 0; left: 260px; right: 0; background: var(--panel); border-top: 1px solid var(--line);

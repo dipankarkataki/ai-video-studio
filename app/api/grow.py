@@ -2,7 +2,7 @@
 import time
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
@@ -71,12 +71,21 @@ class ActiveBody(BaseModel):
     channel_id: Optional[str] = None
 
 
+def _remember(request: Request, response: Response, cid: Optional[str]) -> None:
+    """The choice belongs to this browser (a cookie), so another browser or a private window keeps its own channel.
+    The saved default only decides what a browser that has not chosen yet starts with."""
+    growth.set_active(cid)
+    response.set_cookie(growth.COOKIE, cid or "all", max_age=365 * 86400, httponly=True, samesite="lax",
+                        secure=request.url.scheme == "https", path="/")
+    growth._browser.set(cid or "")
+
+
 @router.post("/api/active-channel")
-def set_active(body: ActiveBody):
-    """The profile switcher: the whole studio now shows this channel (None = all channels)."""
+def set_active(body: ActiveBody, request: Request, response: Response):
+    """The profile switcher: this browser now shows this channel (None = all channels)."""
     if body.channel_id and not channels.get(body.channel_id):
         raise HTTPException(400, "Unknown channel")
-    growth.set_active(body.channel_id)
+    _remember(request, response, body.channel_id)
     return get_active()
 
 
@@ -279,10 +288,10 @@ class ChannelPick(BaseModel):
 
 
 @router.post("/api/grow/channel")
-def pick_channel(body: ChannelPick):
+def pick_channel(body: ChannelPick, request: Request, response: Response):
     if body.channel_id and not channels.get(body.channel_id):
         raise HTTPException(400, "Unknown channel")
-    growth.set_active(body.channel_id)
+    _remember(request, response, body.channel_id)
     return {"ok": True}
 
 

@@ -6,6 +6,7 @@ const DOC_SEV = { high: ["bad", "Fix now"], medium: ["wait", "Soon"], low: ["", 
 const DOC_AREA = { cost: "💰 cost", quality: "🎨 quality", reliability: "🛠 reliability", system: "💻 system", ux: "🖥 screens",
   agents: "🤖 agents", memory: "🧠 memory", improvement: "💡 to build" };
 let DOCTOR = null;
+const DOC_NOTE = {};        // finding id -> what the last re-check said (shown on its card while the problem is still there)
 
 async function renderDoctorPage() {
   setTop([["🩺 Studio Doctor"]], `<button class="small" id="docRun">↻ Rescan</button>`);
@@ -55,7 +56,9 @@ function docCard(f) {
       <pre class="doc-brief">${esc(fix.prompt)}</pre></details>` : ""}
     <div class="row" style="margin-top:8px">${action}<span class="grow"></span>
       ${f.id.startsWith("error-") ? `<button class="small" data-resolve="${esc(f.id)}" title="The cause was fixed. The card comes back by itself if the error happens again.">✓ Mark fixed</button>` : ""}
-      ${f.severity !== "good" ? `<button class="small" data-snooze="${esc(f.id)}">Snooze 30 days</button>` : ""}</div></div>`;
+      ${f.severity !== "good" ? `<button class="small" data-recheck="${esc(f.id)}" title="Fixed it? The Doctor checks this problem again now (free). If it is gone, the card is hidden. It comes back by itself if the problem happens again.">🔁 I fixed it - check again</button>` : ""}
+      ${f.severity !== "good" ? `<button class="small" data-snooze="${esc(f.id)}">Snooze 30 days</button>` : ""}</div>
+    ${DOC_NOTE[f.id] ? `<div class="banner" style="margin-top:8px">🔎 ${esc(DOC_NOTE[f.id])}</div>` : ""}</div>`;
 }
 
 function bindDoctor() {
@@ -68,6 +71,17 @@ function bindDoctor() {
   $$("[data-copysteps]").forEach((b) => (b.onclick = () => { const f = find(b.dataset.copysteps); copyText(`${f.title}\n\n${f.detail}\n\n` + f.fix.steps.map((s, i) => `${i + 1}. ${s}`).join("\n"), "📋 Steps copied"); }));
   $$("[data-apply]").forEach((b) => (b.onclick = () => act(`/api/doctor/${encodeURIComponent(b.dataset.apply)}/apply`, "✓ Applied")));
   $$("[data-resolve]").forEach((b) => (b.onclick = () => act(`/api/doctor/${encodeURIComponent(b.dataset.resolve)}/resolve`, "Marked fixed - it comes back if the error happens again")));
+  $$("[data-recheck]").forEach((b) => (b.onclick = async () => {
+    const id = b.dataset.recheck;
+    b.disabled = true; b.textContent = "Checking…";
+    try {
+      const r = await api("POST", `/api/doctor/${encodeURIComponent(id)}/recheck`);
+      DOCTOR = r.report;
+      if (r.fixed) delete DOC_NOTE[id]; else DOC_NOTE[id] = r.message;
+      drawDoctor(); doctorBadge(DOCTOR);
+      toast(r.fixed ? r.message : "Still found - see the card");
+    } catch (e) { toast("⚠️ " + e.message); drawDoctor(); }
+  }));
   $$("[data-snooze]").forEach((b) => (b.onclick = () => act(`/api/doctor/${encodeURIComponent(b.dataset.snooze)}/snooze`, "Snoozed for 30 days")));
   $$("[data-unsnooze]").forEach((b) => (b.onclick = () => act(`/api/doctor/${encodeURIComponent(b.dataset.unsnooze)}/snooze?days=0`)));
   $$("[data-copy]").forEach((b) => (b.onclick = async () => {

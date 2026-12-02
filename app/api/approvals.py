@@ -10,6 +10,7 @@ from app.core import config
 from app.studio import dialogue
 from app.studio import genres
 from app import pipeline
+from app.pipeline import jobs
 from app.studio import series
 from app.studio import storage
 from fastapi import APIRouter
@@ -95,7 +96,8 @@ def revise_script(slug: str, body: Feedback):
     d = _load(slug)
     _require_idle(d)
     _require_stage(d, "script")
-    pipeline.submit(slug, "script", lambda: pipeline.write_script(slug, body.feedback))
+    ids = sorted({i for i in body.scenes if any(sc["id"] == i for sc in (d.get("script") or {}).get("scenes", []))})
+    pipeline.submit(slug, "script", lambda: pipeline.write_script(slug, body.feedback, ids or None))
     return {"ok": True}
 
 
@@ -144,6 +146,7 @@ def back_to_script(slug: str):
 
     def fn(data):
         data["stage"] = "script"
+        data["settings"]["autopilot"] = False     # going back means you want to edit: it must not re-approve
         data.get("approvals", {}).pop("script", None)
         for sc in data["script"]["scenes"]:
             if sc.get("audio"):
@@ -264,7 +267,7 @@ def approve_images(slug: str):
     missing = pipeline.pending_images(slug)
     if missing:
         raise HTTPException(409, f"These shots have no image yet: {', '.join(missing)}")
-    storage.log(slug, "USER APPROVED: all images")
+    storage.log(slug, f"{jobs.approver()} APPROVED: all images")
     if config.STILLS_MODE:  # free mode: no AI video - straight to assembly with zoom/pan on each image
         _build_with_stills(slug, d)
         return {"ok": True}

@@ -58,6 +58,8 @@ def bhim_delete_session(sid: str):
     if bhim.busy(d):
         raise HTTPException(409, "BHIM is still working on this chat - stop it first")
     shutil.rmtree(bstore.sdir(sid))
+    from app.studio import tracking
+    tracking.chat_removed(sid)
     return {"ok": True}
 
 

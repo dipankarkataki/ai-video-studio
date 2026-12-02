@@ -13,13 +13,15 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.ai import voices
-from app.api import (approvals, grow, publish_page, assistant, bhim, branding as branding_api, channels as channels_api, doctor as doctor_api, agents as agents_api, guidelines as guidelines_api, remote as remote_api,
+from app.api import autopilot as autopilot_api
+from app.api import references as references_api
+from app.api import (approvals, grow, publish_page, assistant, bhim, branding as branding_api, channels as channels_api, doctor as doctor_api, agents as agents_api, guidelines as guidelines_api, remote as remote_api, tracking as tracking_api,
                      editing, files, health, projects, sounds, spend, system, workspace)
 from app.bhim import store as bstore
 from app.core import config, instance, logs, metrics
 from app.core import remote
 from app.core.security import local_only
-from app.studio import branding, channels, storage
+from app.studio import branding, channels, growth, storage
 
 
 def recover_interrupted_jobs() -> None:
@@ -59,6 +61,8 @@ def _start_db() -> None:
             from app import db
             db.migrate()
             prefs.startup()
+            from app.studio import tracking
+            tracking.startup()          # close runs the last session left open, load what waited in the spool, copy every chat
         except Exception as e:  # noqa: BLE001
             logs.get("db").warning("database not ready: %s", str(e)[:200])
     threading.Thread(target=go, daemon=True, name="db-migrate").start()
@@ -114,6 +118,16 @@ app.middleware("http")(metrics.middleware)      # local timings for the Doctor's
 
 
 @app.middleware("http")
+async def browser_channel(request, call_next):
+    """Each browser carries its own channel profile (a cookie); everything this request starts works for that channel."""
+    tok = growth._browser.set(growth.browser_choice(request.cookies.get(growth.COOKIE)))
+    try:
+        return await call_next(request)
+    finally:
+        growth._browser.reset(tok)
+
+
+@app.middleware("http")
 async def fresh_ui(request, call_next):
     """The page's own files are always re-checked, so an updated studio never shows an old screen."""
     resp = await call_next(request)
@@ -132,7 +146,7 @@ def service_worker():
 
 
 for r in (system, health, workspace, projects, approvals, editing, assistant, sounds, channels_api, branding_api, files, spend,
-          bhim, grow, publish_page, doctor_api, agents_api, guidelines_api, remote_api):
+          bhim, grow, publish_page, doctor_api, agents_api, guidelines_api, remote_api, tracking_api, references_api, autopilot_api):
     app.include_router(r.router)
 
 # ---------------------------------------------------------------- files + UI

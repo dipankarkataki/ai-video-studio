@@ -22,7 +22,7 @@ import urllib.request
 CHROME = os.environ.get("CHROME") or "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 WIDTHS = [320, 360, 412, 600, 768, 1024, 1280, 1536, 1920, 2560]
 PAGES = ["chat", "new", "grow", "publish", "projects", "runs", "channels", "library", "library/sounds", "library/trash", "agents",
-         "guidelines", "doctor", "remote", "settings", "settings/usage", "settings/system"]
+         "guidelines", "doctor", "tracking", "remote", "settings", "settings/usage", "settings/system"]
 PROJECT_TABS = ["overview", "script", "voice", "images", "publish", "files", "history"]
 
 HARNESS = r"""<!doctype html><meta charset="utf-8"><title>audit</title><body style="margin:0">

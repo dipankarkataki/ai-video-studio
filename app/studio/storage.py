@@ -53,6 +53,9 @@ def create_project(slug: str, data: dict) -> dict:
     data["slug"] = slug
     from app.studio import guidelines
     data.setdefault("guidelines", guidelines.versions())    # which amended instructions this video was made under
+    from app.core import config
+    data.setdefault("made_with", {"text": config.GEMINI_TEXT_MODEL, "images": config.GEMINI_IMAGE_MODEL,
+                                  "voice": config.GEMINI_TTS_MODEL})      # the tools and their versions, for later comparison
     data.setdefault("log", []).append({"at": time.time(), "event": f"Project folder created: projects/{slug}/"})
     save(slug, data)
     return data

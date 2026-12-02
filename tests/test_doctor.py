@@ -173,3 +173,79 @@ def test_waiting_lessons_are_raised_only_after_an_analysis_could_tidy_them(studi
     growth._write("insights.json", {"at": time.time() + 1, "lessons_merged": 0})
     f = doctor.check_memory()
     assert f and "Rescan" not in " ".join(f[0]["fix"]["steps"])            # never advises a paid call
+
+
+def _spend(n, usd, kind="image", step="images", at=None):
+    costs.DIR.mkdir(parents=True, exist_ok=True)
+    f = costs.DIR / f"{time.strftime('%Y-%m')}.jsonl"
+    rows = [_entry("dam", step, kind, usd) | ({"at": at} if at else {}) for _ in range(n)]
+    f.write_text((f.read_text() if f.exists() else "") + "\n".join(json.dumps(r) for r in rows) + "\n")
+
+
+def test_recheck_clears_a_problem_that_was_about_old_data_and_brings_it_back_if_it_happens_again(studio):
+    """'I fixed it - check again' counts only what happens AFTER the fix, so a real fix closes the card; the problem reopens by itself."""
+    from app.studio import doctor, prefs
+    prefs.save({"IMAGE_MODE_DEFAULT": "now"})
+    _spend(30, 0.08)
+    assert "full-price-pictures" in {f["id"] for f in doctor.report()["findings"]}
+    res = doctor.recheck("full-price-pictures")
+    assert res["fixed"] and res["finding"] is None
+    r = doctor.report()
+    assert "full-price-pictures" not in {f["id"] for f in r["findings"]}              # hidden
+    assert r["applied"][-1]["id"] == "full-price-pictures" and "gone" in r["applied"][-1]["did"]     # and written down under Fixed
+    time.sleep(1.1)
+    _spend(30, 0.08, at=time.time())                                                                 # the same waste happens again after the fix
+    assert "full-price-pictures" in {f["id"] for f in doctor.audit()["findings"]}
+
+
+def test_recheck_says_so_when_the_problem_is_still_there(studio):
+    from app.studio import doctor, prefs
+    _spend(30, 0.5, kind="text", step="script")                                       # $15 spent and no budget set
+    assert prefs.budget() == 0 or not prefs.budget()
+    assert "no-budget" in {f["id"] for f in doctor.report()["findings"]}
+    res = doctor.recheck("no-budget")
+    assert not res["fixed"] and res["finding"]["id"] == "no-budget"                   # it measures the current state, so it is still open
+    prefs.save({"MONTHLY_BUDGET_USD": 30})
+    assert doctor.recheck("no-budget")["fixed"]                                       # after the real fix it closes
+
+
+def test_recheck_api_returns_a_plain_message(studio):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.studio import doctor
+    _spend(30, 0.5, kind="text", step="script")
+    doctor.audit()
+    with TestClient(app, base_url="http://127.0.0.1:8000") as c:
+        assert c.post("/api/doctor/nothing/recheck").status_code == 404
+        r = c.post("/api/doctor/no-budget/recheck").json()
+        assert r["fixed"] is False and r["message"].startswith("Still found:") and "findings" in r["report"]
+
+
+def test_the_doctor_names_why_pictures_were_paid_for_twice_from_the_videos_own_log(studio):
+    """Not a guess about re-running the script: the log says the style was changed after the pictures existed."""
+    from app.studio import doctor, storage
+    now = time.time()
+    log = [{"at": now - 900, "event": "Economy batch started for 8 pictures (half price): b/x"},
+           {"at": now - 600, "event": "Video Assistant applied: Visual style updated. Images drawn from now on use it"}] + \
+          [{"at": now - 500 + i, "event": "USER CONFIRMED via Video Assistant: Reject & redraw this image (feedback: x)"} for i in range(6)]
+    storage.create_project("dam", {"slug": "dam", "topic": "dam", "stage": "images", "settings": {}, "log": log,
+                                   "script": {"title_en": "Dam", "characters": [], "scenes": [{"id": 1, "shots": [{"id": f"1{c}"} for c in "abcd"]}]}})
+    _spend(30, 0.08, at=now - 300)
+    f = {x["id"]: x for x in doctor.check_repeat_pictures(doctor._ledger(), doctor._projects())}["repeat-pictures"]
+    text = "\n".join(f["evidence"])
+    assert "visual style was changed after pictures were drawn" in text and "6 picture(s)" in text
+    assert f["fix"]["steps"][0].startswith("Decide the visual style")                 # advice that fits the cause
+    assert "re-running the whole script" not in " ".join(f["fix"]["steps"])           # and not the one that doesn't
+
+
+def test_changing_the_visual_style_after_pictures_exist_says_what_redrawing_would_cost(studio):
+    from app.studio import assistant, storage
+    shots = [{"id": f"1{c}", "image": f"images/{c}.png", "image_status": "done"} for c in "abcd"]
+    storage.create_project("dam", {"slug": "dam", "topic": "dam", "stage": "images", "settings": {},
+                                   "script": {"title_en": "Dam", "style_bible": "old", "characters": [], "scenes": [{"id": 1, "shots": shots}]}})
+    msg = assistant.t_edit_style("dam", {"style_bible": "new look"})
+    assert "4 pictures are already drawn in the old look" in msg and "$" in msg and "Economy" in msg
+    storage.create_project("fresh", {"slug": "fresh", "topic": "f", "stage": "script", "settings": {},
+                                     "script": {"title_en": "F", "style_bible": "old", "characters": [], "scenes": [{"id": 1, "shots": [{"id": "1a"}]}]}})
+    assert assistant.t_edit_style("fresh", {"style_bible": "x"}) == "Visual style updated. Images drawn from now on use it."

@@ -113,6 +113,10 @@ body.as-open[data-view="studio"].in-project #studioView #assistant { display: fl
 #sidebar { display: none !important; }
 .footer-bar { position: sticky; bottom: 0; z-index: 6; margin: 18px -40px -120px; padding: 14px 40px; background: color-mix(in srgb, var(--bg) 92%, transparent);
   backdrop-filter: blur(8px); border-top: 1px solid var(--line); display: flex; gap: 12px; align-items: center; }
+/* the note never gets squeezed to nothing: when the bar is narrow (small screen, or the BHIM panel open) the buttons drop to their own row */
+.footer-bar { flex-wrap: wrap; }
+.footer-bar > .grow, .footer-bar > .meta { flex: 1 1 240px; min-width: min(240px, 100%); overflow-wrap: anywhere; }
+.footer-bar > button, .footer-bar > a { flex: 1 1 130px; min-width: 0; }
 .job { top: calc(var(--top) + 8px); border-radius: 12px; background: var(--panel); }
 .job .bar > div { background: var(--violet); }
 

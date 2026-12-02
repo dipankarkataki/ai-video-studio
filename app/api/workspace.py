@@ -13,7 +13,7 @@ from app.api.deps import _load, _require_idle
 from app.bhim import store as bstore
 from app.core import config, costs
 from app.core.errors import QuotaExhausted
-from app.studio import channels, overview, prefs, storage
+from app.studio import channels, growth, overview, prefs, storage
 
 router = APIRouter()
 
@@ -26,9 +26,10 @@ KINDS = {".mp4": "video", ".mov": "video", ".png": "image", ".jpg": "image", ".j
 
 @router.get("/api/overview")
 def overview_all():
-    cards = overview.cards()
+    cid = growth.active()                  # the profile switcher: only this channel's videos, queues and agents
+    cards = overview.cards(cid)
     chats = bstore.list_sessions()
-    runs = overview.runs(cards, chats)
+    runs = overview.runs(cards, chats, cid)
     spent = costs.month_total()
     return {"projects": cards, "runs": runs["count"],
             "attention": [{"slug": c["slug"], "title": c["title_hi"] or c["topic"], "part_of": c.get("part_of"),
@@ -38,8 +39,8 @@ def overview_all():
 
 @router.get("/api/runs")
 def runs_page():
-    cards = overview.cards()
-    return overview.runs(cards, bstore.list_sessions())
+    cid = growth.active()
+    return overview.runs(overview.cards(cid), bstore.list_sessions(), cid)
 
 
 # ---------------------------------------------------------------- library
@@ -51,7 +52,7 @@ def _kind(p: Path) -> str:
 @router.get("/api/library")
 def library():
     projects = []
-    for c in overview.cards():
+    for c in overview.cards(growth.active()):
         root = storage.project_dir(c["slug"])
         files, total = [], 0
         for f in sorted(root.rglob("*")):

@@ -138,7 +138,7 @@ function detailsCard() {
   const style = { conversational: "Conversational Hindi", hinglish: "Hinglish", shuddh: "Shuddh / formal Hindi" }[s.language_style] || s.language_style || "";
   return `<div class="card"><h3>Details</h3><dl class="kv">
     <dt>Channel${longVideo() ? ` <span class="meta" title="One channel for the whole long video">· all parts</span>` : ""}</dt><dd><select id="detailChannel" class="small" ${busy() || d.stage === "done" ? "disabled" : ""} style="padding:5px 8px">
-      <option value="">- none -</option>${CHANNELS.map((c) => `<option value="${esc(c.id)}" ${c.id === s.channel_id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></dd>
+      <option value="">- none -</option>${channelChoices(s.channel_id).map((c) => `<option value="${esc(c.id)}" ${c.id === s.channel_id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></dd>
     ${SYS.stills_mode ? `<dt>Pictures${longVideo() ? ` <span class="meta">· all parts</span>` : ""}</dt><dd><select id="detailStill" class="small" ${busy() ? "disabled" : ""} style="padding:5px 8px"
         title="How long each picture stays on screen. Used for images not drawn yet; fewer pictures cost less.">
       ${[6, 8, 10, 12, 14, 16, 20].map((v) => `<option value="${v}" ${v === Math.round(s.still_seconds || SYS.still_seconds || 14) ? "selected" : ""}>one every ~${v} s</option>`).join("")}</select></dd>` : ""}

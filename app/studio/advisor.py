@@ -34,6 +34,11 @@ def _fix_request(issues: List[dict]) -> str:
     return ("Apply these fixes from the script check, and keep everything else as it is:\n" + "\n".join(lines))[:4000]
 
 
+def _scoped(feedback: str, scenes) -> dict:
+    """The body of a script fix: only `scenes` are rewritten (empty = the whole script)."""
+    return {"feedback": feedback, "scenes": sorted({int(i) for i in scenes if i}) if all(scenes) else []}
+
+
 def _spoken_words(d: dict) -> int:
     return sum(len((sc.get("narration_hi") or "").split()) for sc in (d.get("script") or {}).get("scenes", []))
 
@@ -103,13 +108,14 @@ def review(d: dict) -> List[dict]:
     # ---- free script lint: the mistakes the writer is told not to make
     if scenes and stage == "script":
         from app.studio import quality
-        lint = [x for x in quality.script_lint(script) if x["kind"] != "latin_in_speech"]
+        lint = [x for x in quality.script_lint(script) if x["kind"] != "latin_in_speech"
+                and not (x["kind"] == "scene_length" and "long time" in x["detail"])]   # "Split them" covers long scenes
         if lint:
             lines = [f"{'Scene ' + str(x['scene']) + ': ' if x['scene'] else ''}{x['detail']}" for x in lint[:8]]
             _tip(tips, "info", f"Script check: {len(lint)} thing(s) to tidy", " · ".join(lines),
                  _a("Fix these", "POST", f"{P}/script/revise",
-                    {"feedback": "Fix these problems and keep everything else as it is: " + "; ".join(lines)},
-                    confirm="Revise the script to fix these? A new draft is written and checked again."), "script-lint")
+                    _scoped("Fix these problems and keep everything else as it is: " + "; ".join(lines), [x["scene"] for x in lint]),
+                    confirm="Rewrite only the scenes named, leaving the rest exactly as it is?"), "script-lint")
 
     # ---- is it a copy of the channel's own recent videos? (local text comparison, free)
     if scenes and stage == "script":
@@ -121,6 +127,16 @@ def review(d: dict) -> List[dict]:
                     confirm="Revise the script to be clearly different from your earlier videos?")
                  if x["level"] == "warn" else None, x["key"])
 
+    # ---- how many characters for this length (more characters = more chances for a face to change between pictures)
+    chars_n = len(script.get("characters") or [])
+    minutes = float(s.get("duration_min") or 0)
+    most = 2 if minutes <= 2 else 3 if minutes <= 6 else 5 if minutes <= 15 else 7
+    if scenes and stage == "script" and minutes and chars_n > most:
+        _tip(tips, "info", f"{chars_n} characters in a {minutes:g}-minute video",
+             f"Videos of this length usually hold {most} or fewer: every extra character is another face that must stay "
+             "the same in every picture, and viewers need time to know each one. Merge or cut the minor ones if the "
+             "pictures start to drift.", key="character-count")
+
     # ---- very long scenes (one picture for too long)
     long_ = [sc["id"] for sc in scenes if len((sc.get("narration_hi") or "").split()) > LONG_SCENE_WORDS]
     if long_ and stage in ("script",):
@@ -128,8 +144,8 @@ def review(d: dict) -> List[dict]:
              "Long scenes keep the same few pictures on screen for a long time. Splitting them at natural breaks "
              "keeps the story moving.",
              _a("Split them", "POST", f"{P}/script/revise",
-                {"feedback": f"Split scene(s) {', '.join(map(str, long_))} into shorter scenes of at most "
-                             f"{LONG_SCENE_WORDS} words each, at natural breaks. Keep the words and everything else the same."}),
+                _scoped(f"Split scene(s) {', '.join(map(str, long_))} into shorter scenes of at most "
+                        f"{LONG_SCENE_WORDS} words each, at natural breaks. Keep the words and everything else the same.", long_)),
              "long-scenes")
 
     # ---- voices
@@ -188,8 +204,9 @@ def review(d: dict) -> List[dict]:
             where = f"Scene {x['scene_id']}: " if x.get("scene_id") else ""
             _tip(tips, {"important": "warn", "warn": "warn"}.get(x["severity"], "info"),
                  f"{where}{x['problem']}", f"Suggestion: {x['suggestion']}",
-                 _a("Apply", "POST", f"{P}/script/revise", {"feedback": _fix_request([x])},
-                    confirm="Revise the script with this suggestion? A new draft is written and checked again.")
+                 _a("Apply", "POST", f"{P}/script/revise", _scoped(_fix_request([x]), [x.get("scene_id")]),
+                    confirm="Rewrite only " + (f"scene {x['scene_id']}" if x.get("scene_id") else "the script as a whole")
+                    + " with this suggestion? Everything else stays as it is.")
                  if fixable else None, key=f"ai-{i}")
         rounds = len(d.get("revisions") or [])
         if fixable and not any(x["severity"] != "info" for x in issues):
@@ -204,9 +221,22 @@ def review(d: dict) -> List[dict]:
             _tip(tips, "warn" if any(x["severity"] != "info" for x in issues) else "info",
                  f"Apply all {len(issues)} suggestions in one revision",
                  "One rewrite fixes them all - cheaper and more consistent than applying them one by one.",
-                 _a(f"Apply all {len(issues)}", "POST", f"{P}/script/revise", {"feedback": _fix_request(issues)},
-                    confirm=f"Revise the script with all {len(issues)} suggestions? A new draft is written and checked again."),
+                 _a(f"Apply all {len(issues)}", "POST", f"{P}/script/revise",
+                    _scoped(_fix_request(issues), [x.get("scene_id") for x in issues]),
+                    confirm=f"Apply all {len(issues)} suggestions? Only the scenes involved are rewritten."),
                  "ai-all")
+
+    # ---- good news is news too: everything about the finished video passed
+    if stage == "review" and final.get("checks") and all(c.get("ok") for c in final["checks"]) and not final.get("stale"):
+        _tip(tips, "fixed", f"All {len(final['checks'])} quality checks passed",
+             "Before approving: watch it once in full on your phone, and listen once without looking.", key="checks-passed")
+
+    # ---- the draft changed after its last check (the automatic check stops after a few rewrites)
+    if scenes and stage == "script" and r and r.get("version") != d.get("script_version") and (d.get("revisions") or []):
+        _tip(tips, "info", "This draft has not been checked since its last rewrite",
+             "The automatic check pauses after a few rewrites so it does not keep finding new things. Check once more "
+             "when you are ready, or approve the script if it reads well.",
+             _a("Check this draft", "POST", f"{P}/review-script"), "recheck")
 
     # ---- account-wide: spend, disk, channel
     from app.studio import prefs
@@ -231,6 +261,24 @@ def review(d: dict) -> List[dict]:
     for f in d.get("autofixes") or []:
         _tip(tips, "fixed", f["title"], f.get("detail", ""), key=f"fix-{f['at']}")
 
+    revise = [t for t in tips if t["action"] and t["action"]["url"].endswith("/script/revise")
+              and not (t["key"].startswith("ai-") and t["key"] != "ai-all" and any(x["key"] == "ai-all" for x in tips))]
+    if len(revise) >= 2:        # each rewrite changes the whole draft: do all the fixes in one, not one after another
+        parts = []
+        for t in revise:
+            fb = t["action"]["body"]["feedback"]
+            body = fb.split("\n", 1)[1] if "\n" in fb and fb.startswith("Apply") else fb.split(":", 1)[-1]
+            parts += [ln.strip().lstrip("- ").strip() for ln in body.split("\n") if ln.strip()]
+        _tip(tips, "warn", "Fix all of these in one rewrite",
+             "One rewrite for everything above is cheaper and safer than rewriting once per point: every rewrite can "
+             "change parts that were already right.",
+             _a("Fix everything", "POST", f"{P}/script/revise",
+                {"feedback": ("Make all of these changes in one revision and keep everything else exactly as it is:\n- "
+                              + "\n- ".join(parts))[:4000],
+                 "scenes": sorted({i for t in revise for i in t["action"]["body"].get("scenes", [])})
+                 if all(t["action"]["body"].get("scenes") for t in revise) else []},
+                confirm="Make all these fixes in one go? Only the scenes involved are rewritten (the whole script if one "
+                        "point is about the story as a whole)."), "fix-everything")
     order = {"error": 0, "warn": 1, "info": 2, "fixed": 3}
     return sorted(tips, key=lambda t: order[t["level"]])
 

@@ -68,6 +68,8 @@ def save(sid: str, d: dict) -> None:
     tmp = p.with_suffix(".tmp")
     tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
     tmp.replace(p)
+    from app.studio import tracking
+    tracking.chat_changed(sid, d)             # a copy for search and restore; the file stays the working copy
 
 
 def update(sid: str, fn: Callable[[dict], None]) -> dict:
@@ -108,17 +110,44 @@ def get_task(d: dict, tid: str) -> Optional[dict]:
     return next((t for t in d["tasks"] if t["id"] == tid), None)
 
 
+_RUN_STATE = {PENDING: "queued", ASSIGNED: "queued", IN_PROGRESS: "running", WAITING: "queued", AWAITING_USER: "done",
+              COMPLETED: "done", FAILED: "error", CANCELLED: "stopped"}
+
+
+def _track_task(sid: str, t: dict) -> None:
+    """A chat task is an agent run; a failed one is recorded with the instructions it was given and why it failed."""
+    from app.studio import tracking
+    status = t.get("status")
+    res = t.get("result") or {}
+    err = ""
+    if status == FAILED:
+        v = (res.get("validation") or {}).get("problems") or []
+        err = res.get("errors") or "; ".join(map(str, v)) or res.get("summary") or "The agent could not finish this task"
+    fp = None
+    if status == FAILED:
+        fp = tracking.failure("chat-task", err, agent=str(t.get("agent") or "agent"), step=str(t.get("agent_name") or ""), session=sid,
+                              prompt=f"{t.get('objective', '')}\n\n{t.get('instructions', '')}\n\nExpected: {t.get('expected_output', '')}")
+    tracking.run(f"{sid}:{t['id']}", _RUN_STATE.get(status, "running"), source="chat-task", kind=str(t.get("agent") or "agent"),
+                 name=str(t.get("objective") or "")[:160], session=sid, message=str(res.get("summary") or "")[:300], error=err,
+                 usd=res.get("usd"), fp=fp)
+
+
 def set_task(sid: str, tid: str, **kw) -> None:
+    snap: dict = {}
+
     def fn(d):
         t = get_task(d, tid)
         if t is None:
             return
         t.update(kw)
+        snap.update(t)
         if kw.get("status") == IN_PROGRESS and not t.get("started"):
             t["started"] = time.time()
         if kw.get("status") in FINAL_STATES:
             t["finished"] = time.time()
     update(sid, fn)
+    if snap and "status" in kw:
+        _track_task(sid, snap)
 
 
 def task_log(sid: str, tid: str, text: str) -> None:

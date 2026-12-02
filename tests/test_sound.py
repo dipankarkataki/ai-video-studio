@@ -24,7 +24,7 @@ def test_similar_sound_when_the_exact_one_is_missing(monkeypatch, tmp_path):
     out = sfx.resolve_many(["iron gate creak", "dragon roar"])
     assert out["iron gate creak"]["similar"] and out["iron gate creak"]["path"].endswith("door.wav")   # library stand-in
     assert out["dragon roar"] is None                                                                   # nothing close
-    assert searched == ["iron gate creak", "metal creak", "dragon roar", "monster roar"]               # one broader try each
+    assert sorted(searched) == sorted(["iron gate creak", "metal creak", "dragon roar", "monster roar"])               # one broader try each
 
 
 def test_mix_levels(tmp_path):
@@ -38,3 +38,15 @@ def test_mix_levels(tmp_path):
     assert -18 <= speaking <= -14                 # a very quiet voice is brought up to the narration level
     assert -31 <= bed_only <= -25                 # a loud background is brought down, but stays audible
     assert speaking - bed_only >= 9               # the narrator is clearly on top
+
+
+def test_find_similar_asks_again_for_the_main_sound_only(monkeypatch, tmp_path):
+    monkeypatch.setattr(sfx, "FOUND", tmp_path)
+    monkeypatch.setattr(sfx, "INDEX", tmp_path / "index.json")
+    monkeypatch.setattr(sfx, "library", lambda: [])
+    monkeypatch.setattr(llm, "_json", lambda *a, **k: {"items": []})
+    asked = []
+    monkeypatch.setattr(sfx, "_fetch", lambda desc, kw, broad="": asked.append((desc, kw, broad)))
+    full = "heavy footsteps on wet mud and bamboo snapping"
+    assert sfx.resolve_many([full], similar_first=True)[full] is None
+    assert asked[-1] == ("heavy footsteps on wet mud", "heavy footsteps on wet mud", "footsteps mud")

@@ -46,6 +46,10 @@ async function switchChannel(id) {
   if (ROUTE[0] === "p") location.hash = "#projects"; else route();
 }
 
+// The channels any picker may offer: while a profile is selected in the switcher, only that channel (plus `keep`, a channel the
+// thing being edited already has), so the whole studio follows the switcher. "All channels" offers every channel.
+const channelChoices = (keep) => (ACTIVE_CH ? CHANNELS.filter((c) => c.id === ACTIVE_CH || c.id === keep) : CHANNELS);
+
 const inActive = (p) => !ACTIVE_CH || p.channel_id === ACTIVE_CH;
 
 // ---------------------------------------------------------------- small screens: the sidebar slides in
@@ -122,6 +126,7 @@ function route() {
   if (r === "grow") return renderGrowPage();
   if (r === "publish") return renderPublishPage();
   if (r === "story" && a) return renderStoryPage(a);
+  if (r === "reference") return renderReferencePage(a);
   if (r === "library") return renderLibraryPage(a || "all");
   if (r === "settings") return renderSettingsPage(a);
   if (r === "channels") { setTop([["Channels"]], `<button class="primary" id="addChannel">＋ Add channel</button>`); return renderChannelsPage(); }
@@ -129,6 +134,7 @@ function route() {
   if (r === "doctor") return renderDoctorPage();
   if (r === "guidelines") return renderGuidelinesPage(a);
   if (r === "remote") return renderRemotePage();
+  if (r === "tracking") return renderTrackingPage(a);
   location.hash = "#projects";
 }
 
@@ -182,8 +188,8 @@ function openPalette() {
   pal.hidden = false;
   const input = $("#palInput");
   input.value = "";
-  const pages = [["💬 Chat with BHIM", "#chat"], ["⊕ New video", "#new"], ["📈 Grow - analytics, ideas, playbook", "#grow"], ["🚀 Publish - ready to upload", "#publish"], ["▦ Projects", "#projects"], ["≣ Runs & queue", "#runs"],
-    ["📺 Channels", "#channels"], ["🗂 Library", "#library"], ["🗑 Trash", "#library/trash"], ["🤖 Agents & tools", "#agents"], ["📜 Guidelines - every instruction the AI follows", "#guidelines"], ["🌐 Remote access - pair devices", "#remote"], ["🩺 Studio Doctor", "#doctor"],
+  const pages = [["💬 Chat with BHIM", "#chat"], ["⊕ New video", "#new"], ["🎬 Study a video", "#reference"], ["📈 Grow - analytics, ideas, playbook", "#grow"], ["🚀 Publish - ready to upload", "#publish"], ["▦ Projects", "#projects"], ["≣ Runs & queue", "#runs"],
+    ["📺 Channels", "#channels"], ["🗂 Library", "#library"], ["🗑 Trash", "#library/trash"], ["🤖 Agents & tools", "#agents"], ["📡 Tracking - agents, failures, chat history", "#tracking"], ["📜 Guidelines - every instruction the AI follows", "#guidelines"], ["🌐 Remote access - pair devices", "#remote"], ["🩺 Studio Doctor", "#doctor"],
     ["⚙ Settings", "#settings"], ["💰 Usage & spend", "#settings/usage"], ["🩺 System check", "#settings/system"]];
   let sel = 0;
   const items = () => {

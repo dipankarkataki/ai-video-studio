@@ -350,8 +350,16 @@ def t_edit_scene(slug: str, a: dict) -> str:
 
 
 def t_edit_style(slug: str, a: dict) -> str:
+    d = storage.load(slug)
+    drawn = [sh for sh in storage.all_shots(d) if sh.get("image_status") == "done" and sh.get("image")] if d.get("script") else []
     storage.update(slug, lambda x: x["script"].__setitem__("style_bible", a["style_bible"].strip()))
-    return "Visual style updated. Images drawn from now on use it; existing images don't change until redrawn."
+    if not drawn:
+        return "Visual style updated. Images drawn from now on use it."
+    from app.ai import picture_memory
+    price = picture_memory.one_picture_price()
+    return (f"Visual style updated. {len(drawn)} pictures are already drawn in the old look and stay as they are until redrawn - "
+            f"redrawing all of them costs about ${len(drawn) * price:.2f} (about ${len(drawn) * price / 2:.2f} in Economy). "
+            "Pictures drawn from now on use the new style.")
 
 
 def t_edit_character(slug: str, a: dict) -> str:
@@ -378,6 +386,8 @@ def t_edit_shot_prompt(slug: str, a: dict) -> str:
         for k in ("image_prompt_en", "motion_prompt_en"):
             if a.get(k):
                 sh[k] = a[k].strip()
+                if k == "motion_prompt_en":
+                    sh["camera"] = None      # the new motion words decide the move
     storage.update(slug, fn)
     return f"Shot {a['shot_id']} prompt updated. Propose reject_image to redraw it with the new prompt."
 

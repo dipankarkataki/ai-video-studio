@@ -113,6 +113,12 @@ def _retry(fn, attempts: int = 4, base_delay: float = 8.0, stoppable: bool = Tru
             (cancel.sleep if stoppable else time.sleep)(base_delay * (2 ** i) * random.uniform(0.8, 1.2))
 
 
+def _track(source: str, e: BaseException, model: str, prompt: str) -> None:
+    """A failed picture or voice call is recorded (with its prompt) for the Tracking page. Never raises."""
+    from app.studio import tracking
+    tracking.failure(source, e, model=model, prompt=prompt)
+
+
 # ---------------------------------------------------------------- TTS
 
 def tts(text_hi: str, voice: str, out_path: Path) -> None:
@@ -132,10 +138,18 @@ def tts(text_hi: str, voice: str, out_path: Path) -> None:
             ),
         )
 
-    resp = _retry(call)
+    try:
+        resp = _retry(call)
+    except QuotaExhausted:
+        raise
+    except Exception as e:
+        _track("voice", e, GEMINI_TTS_MODEL, text_hi)
+        raise
     part = _first_inline_part(resp)
     if part is None:
-        raise GenerationBlocked(f"TTS returned no audio: {_finish_reason(resp)}")
+        e = GenerationBlocked(f"TTS returned no audio: {_finish_reason(resp)}")
+        _track("voice", e, GEMINI_TTS_MODEL, text_hi)
+        raise e
     data, mime = part.inline_data.data, part.inline_data.mime_type or ""
     out_path.parent.mkdir(parents=True, exist_ok=True)
     if "wav" in mime:
@@ -196,7 +210,13 @@ def image(prompt: str, out_path: Path, refs: Optional[List[Path]] = None, aspect
     if mem and not fresh and picture_memory.recall(mem, out_path):
         picture_memory.count_saving(picture_memory.one_picture_price())
         return
-    _draw_image(prompt, out_path, refs, aspect, edit, size)
+    try:
+        _draw_image(prompt, out_path, refs, aspect, edit, size)
+    except QuotaExhausted:
+        raise
+    except Exception as e:
+        _track("image", e, GEMINI_IMAGE_MODEL, prompt)
+        raise
     if mem:
         picture_memory.remember(mem, out_path)
 

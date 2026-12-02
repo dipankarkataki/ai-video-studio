@@ -66,6 +66,16 @@ CATALOG: Dict[str, Entry] = {e.id: e for e in [
     Entry("shots.planner", "Storyboard planner", "craft", "app/ai/llm.py · SHOTS_SYSTEM",
           "Splits each scene into pictures: picture = words, people rules, logic of the place, editing for attention, continuity ledger.",
           _attr("app.ai.llm", "SHOTS_SYSTEM")),
+    Entry("assembly.director", "Video assembly and cinematic motion", "craft", "app/studio/assembly_guide.py · ASSEMBLY_GUIDE",
+          "How pictures, narration, music and effects become a film: the camera move of every shot, scene types, continuity, "
+          "pacing, transitions, sound mix and the quality check. Part A is read by the storyboard planner; Part B describes the editor.",
+          _attr("app.studio.assembly_guide", "ASSEMBLY_GUIDE"),
+          required=("=== PART A", "=== PART B"),
+          notes="The storyboard planner reads Part A only (it sets the camera of every shot). Part B documents what the editor does in "
+                "code and what it cannot do yet; editing it changes the document, not the code."),
+    Entry("reference.analyst", "Study a video", "craft", "app/studio/references.py · SYSTEM",
+          "How an uploaded video is scrutinised and how the plan for a similar, original one is written.",
+          _attr("app.studio.references", "SYSTEM")),
     Entry("research.fact_checker", "Research fact-checker", "craft", "app/ai/llm.py · RESEARCH_SYSTEM",
           "Researches with Google Search: primary sources, cross-checking, never inventing.",
           _attr("app.ai.llm", "RESEARCH_SYSTEM")),

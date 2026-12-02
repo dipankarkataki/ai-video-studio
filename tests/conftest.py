@@ -59,6 +59,14 @@ def fake_script(**k):
                         "est_seconds": 5, "fact_ids": []} for i in (1, 2, 3)]}
 
 
+def fake_revise_scenes(script, ids, feedback, **k):
+    """A section rewrite that keeps each scene's words (so it joins cleanly), as the real one must."""
+    import copy
+    from app.ai import llm as _llm
+    by = {sc["id"]: sc for sc in script["scenes"]}
+    return [{"first": b[0], "last": b[-1], "scenes": [copy.deepcopy(by[i]) for i in range(b[0], b[-1] + 1)]} for b in _llm.scene_blocks(ids)]
+
+
 def fake_plan_shots(script, specs, genre="", channel_brief=""):
     return {s["scene_id"]: [{"image_prompt_en": f"img {s['scene_id']}-{j}", "motion_prompt_en": "push in",
                              "narration_part": "x", "continuity": ""} for j in range(s["n_shots"])] for s in specs}
@@ -113,6 +121,7 @@ def studio(tmp_path, monkeypatch):
                                                             "focus": [{"label": "face", "x": 0.4, "y": 0.2, "w": 0.2, "h": 0.3}]})
     monkeypatch.setattr(llm, "research", fake_research)
     monkeypatch.setattr(llm, "generate_script", fake_script)
+    monkeypatch.setattr(llm, "revise_scenes", fake_revise_scenes)
     monkeypatch.setattr(llm, "plan_shots", fake_plan_shots)
     monkeypatch.setattr(llm, "design_sound", lambda script, genre, catalog: {
         s["id"]: {"layers": [], "mood": "calm"} for s in script["scenes"]})
@@ -206,6 +215,10 @@ def _isolated_settings_and_db(tmp_path, monkeypatch):
     from app.studio import quality as _quality
     monkeypatch.setattr(_voice, "SHARED_LINES", tmp_path / "_voice_memory")      # test audio must never reach the real voice memory
     monkeypatch.setattr(_quality, "FAILURES", tmp_path / "_evals" / "script-failures.jsonl")   # nor test scripts the real examples
+    from app.studio import tracking as _tracking
+    monkeypatch.setattr(_tracking, "SPOOL", tmp_path / "_tracking" / "spool.jsonl")    # test runs must never reach the real tracking spool
+    from app.studio import calibration as _calibration
+    monkeypatch.setattr(_calibration, "FILE", tmp_path / "_calibration.json")          # nor the real length history
     from app.core import remote
     monkeypatch.setattr(remote, "DIR", tmp_path / "_remote")          # never the real devices, passphrase or audit log
     monkeypatch.setattr(remote, "_REMOTE_PORT", None)

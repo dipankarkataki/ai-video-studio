@@ -10,6 +10,7 @@ from app.ai import llm
 from app.media import ffmpeg as media
 from app.media import sounds
 from app.studio import storage
+from app.pipeline import looks
 from app.media import titlecard
 from app.core.config import (MUSIC_DIR, STILLS_MODE)
 from app.pipeline.jobs import _log, _p, _progress
@@ -83,6 +84,12 @@ def assemble(slug: str, preview: bool = False) -> None:
         scenes = d["script"]["scenes"]
 
     beat = _beat(d, g)                        # how often the editor cuts to a new framing (attention model)
+    prev_move = None                          # the previous shot's move, so two neighbours never move the same way by accident
+    from app.studio import prefs as _look_prefs
+    joins = looks.transitions(scenes) if _look_prefs.for_video(d, "TRANSITIONS") else ["black"] * max(0, total - 1)
+    genre_id = d["settings"].get("genre", "")
+    layers = [looks.atmosphere(sc, genre_id) if _look_prefs.for_video(d, "ATMOSPHERE") else [] for sc in scenes]
+    melt = min(1.0, max(0.5, g["fade"] * 1.5))
     for i, sc in enumerate(scenes):
         _progress(slug, i, total, f"Assembling scene {i + 1}/{total}")
         parts = []
@@ -96,7 +103,9 @@ def assemble(slug: str, preview: bool = False) -> None:
                 if not preview and not STILLS_MODE:
                     fallbacks.append(sh["id"])
                 # stills: on screen exactly while its own words are spoken (picture = words)
-                motion = media.kb_motion(sh.get("motion_prompt_en", ""), order[sh["id"]])
+                motion = media.kb_motion(sh.get("motion_prompt_en", ""), order[sh["id"]], camera=sh.get("camera"),
+                                         context=sh.get("image_prompt_en", ""), previous=prev_move)
+                prev_move = motion
                 if STILLS_MODE:
                     parts += media.still_edit(storage.image_file(slug, sh), spans[k] + 0.04, norm, motion=motion,
                                               amount=g["kb"], focus=sh.get("focus"), beat=beat)
@@ -106,7 +115,17 @@ def assemble(slug: str, preview: bool = False) -> None:
         scene_out = work / f"scene_{sc['id']:03}.mp4"
         bed = _scene_bed(sc, work, f"{suffix_tag}{sc['id']:03}", d["settings"].get("genre", "")) if bed_volume > 0 else None
         fx = pdir / sc["sfx_audio"] if sc.get("sfx_audio") and (pdir / sc["sfx_audio"]).exists() else None
+        into = joins[i - 1] if i else None                      # how this scene is entered and left
+        leave = joins[i] if i < len(joins) else "black"
+        last_picture = None
+        if into == "dissolve":
+            last_picture = work / f"dissolve_{sc['id']:03}.png"
+            media.last_frame(scene_files[-1], last_picture)
         media.build_scene(parts, pdir / sc["audio"], sc["scene_duration"], scene_out, fade=g["fade"],
+                          fade_out=0.0 if leave == "dissolve" else None,
+                          in_color="white" if into == "white" else "black",
+                          out_color="white" if leave == "white" else "black",
+                          dissolve_from=last_picture, dissolve=melt, look=layers[i],
                           bed=bed, bed_volume=bed_volume, sfx=fx,
                           sfx_volume=float(d["settings"].get("sfx_volume", 1.0)),
                           fade_in=0.0 if i == 0 else None)    # the story starts at 0:00 - no fade from black
@@ -201,6 +220,9 @@ def assemble(slug: str, preview: bool = False) -> None:
                        "detail": (f"cold open: the story's first {cold:.0f}s play before the intro · " if cold else "")
                                  + (f"intro {intro.name} ({intro_s:.1f}s)" if intro else "no intro") + " · "
                                  + (f"ending {outro.name} ({outro_s:.1f}s)" if outro else "no ending")})
+        used = [f"{joins.count(k)} {n}" for k, n in looks.NAMES.items() if k in joins]
+        used += [f"{looks.LAYERS[k]} on {n} scene(s)" for k in looks.LAYERS if (n := sum(k in x for x in layers))]
+        checks.append({"name": "Transitions and atmosphere", "ok": True, "detail": " · ".join(used) or "one scene, no layers"})
         result["checks"] = checks
         _write_quality_report(slug, checks, result)
 

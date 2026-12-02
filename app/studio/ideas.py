@@ -16,6 +16,7 @@ import time
 import uuid
 from typing import Optional
 
+from app.core import cancel
 from app.core import costs, logs
 from app.studio import genres, growth, guidelines, playbook, policy, storage, youtube
 
@@ -254,6 +255,9 @@ def start_deep_dive(iid: str, cid: Optional[str]) -> dict:
         try:
             with growth.scope(cid):
                 deep_dive(iid, cid, say=tell)
+        except cancel.Stopped:                  # the idea page offers to research it again
+            _save_detail(iid, {**(get(iid) or {}), "state": "error", "message": "Stopped by you before the research finished."})
+            raise
         except Exception as e:  # noqa: BLE001
             _save_detail(iid, {**(get(iid) or {}), "state": "error", "message": str(e)[:300]})
             raise
@@ -262,7 +266,7 @@ def start_deep_dive(iid: str, cid: Optional[str]) -> dict:
     from app.core import tasks
     title = ((get(iid) or {}).get("idea") or {}).get("title_hinglish") or "a story"
     tasks.submit("story", f"Researching the story: {title}"[:120], work, key=f"story:{iid}", scope=cid,
-                 link=f"#story/{iid}")
+                 link=f"#story/{iid}", retry={"type": "story", "id": iid, "profile": cid})
     return {"state": "researching"}
 
 

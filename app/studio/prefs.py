@@ -48,6 +48,12 @@ SPEC: List[Dict[str, Any]] = [
      "min": 3, "max": 14, "step": 0.5, "default": 4.5,
      "help": "A new picture every few seconds while viewers decide whether to stay (about 4-5 extra pictures per video). "
              "The rest of the video uses the normal picture time.", "apply": "new videos", "snapshot": True},
+    {"key": "TRANSITIONS", "group": "video", "label": "Scene transitions by story moment", "type": "bool", "default": True,
+     "help": "Scenes melt into each other; a jump in time fades through black and a flashback through white. "
+             "Off = every scene fades through black.", "apply": "new videos", "snapshot": True},
+    {"key": "ATMOSPHERE", "group": "video", "label": "Atmosphere layers (vignette, film grain)", "type": "bool", "default": True,
+     "help": "Dark corners on horror and mystery scenes, fine film grain on history and flashback scenes. Free.",
+     "apply": "new videos", "snapshot": True},
     {"key": "USE_ATTENTION_MODEL", "group": "video", "label": "Use the learned attention timing", "type": "bool", "default": True,
      "help": "Scene length, picture time and framing cuts from the attention model (Grow → Attention timing).", "apply": "new videos"},
     {"key": "DEFAULT_VOICE", "group": "video", "label": "Fallback narrator voice", "type": "text",
@@ -68,6 +74,9 @@ SPEC: List[Dict[str, Any]] = [
     {"key": "IMAGE_MODE_DEFAULT", "group": "cost", "label": "Default way to draw pictures", "type": "select",
      "options": [["economy", "💰 Economy - half price, ready within minutes to hours"], ["now", "⚡ Now - full price, right away"]],
      "default": "economy", "help": "Which button is highlighted when you approve the test picture.", "apply": "live"},
+    {"key": "AUTO_CALIBRATE", "group": "cost", "label": "The studio corrects the script length by itself", "type": "bool", "default": True,
+     "help": "If the AI keeps writing scripts too long or too short, the next request asks for the corrected length (no extra AI call).",
+     "apply": "live"},
     {"key": "AUTO_SCRIPT_REVIEW", "group": "cost", "label": "AI check + impact prediction of every script draft", "type": "bool",
      "help": "One fast-model call per draft.", "apply": "new videos", "snapshot": True},
     {"key": "INSPECT_PICTURES", "group": "cost", "label": "Picture inspector (auto-redraw bad pictures once)", "type": "bool", "default": True,
@@ -119,7 +128,7 @@ SPEC: List[Dict[str, Any]] = [
      "help": "Every 20 minutes the Doctor checks the studio (free - no AI calls). Safe, reversible fixes (a step left "
              "'running' by a crash, economy pictures as the default, clearing expired trash) are applied by itself and "
              "listed with Undo; anything else waits for you.", "apply": "live"},
-    {"key": "AUTOPILOT", "group": "growth", "label": "Autopilot (sync, analysis, demand map in the background)", "type": "bool", "default": True,
+    {"key": "AUTOPILOT", "group": "growth", "label": "Background growth sync (sync, analysis, demand map)", "type": "bool", "default": True,
      "help": "Needs a connected YouTube channel.", "apply": "live"},
     {"key": "SYNC_EVERY_HOURS", "group": "growth", "label": "Sync YouTube every (hours)", "type": "number", "min": 6, "max": 168, "step": 1, "default": 23, "help": "", "apply": "live"},
     {"key": "ANALYSE_EVERY_DAYS", "group": "growth", "label": "Re-analyse the channel every (days)", "type": "number", "min": 1, "max": 30, "step": 1, "default": 7,

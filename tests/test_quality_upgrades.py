@@ -184,3 +184,194 @@ def test_the_advisor_list_shrinks_as_drafts_improve_instead_of_growing():
     assert "problem number 1 is different" not in texts              # shown last time, not a new finding
     assert "small taste point" not in texts                          # polish is dropped after the first revision
     assert "new real issue here" in texts and "graphic content for kids" in texts
+
+
+def test_a_failed_agent_task_can_be_restarted_from_runs_and_queue(studio, monkeypatch):
+    from fastapi.testclient import TestClient
+    import app.main as m
+    c = TestClient(m.app, base_url="http://127.0.0.1:8000")
+    from app.core import tasks
+    from app.studio import hub
+    started = []
+    monkeypatch.setattr(hub, "start", lambda kind, profile=None, **k: (started.append((kind, profile)), {"state": "queued"})[1])
+    t = tasks.submit("doctor", "Studio Doctor", lambda say: (_ for _ in ()).throw(RuntimeError("boom")), retry={"type": "agent", "kind": "doctor", "profile": None})
+    done = tasks.wait(t["id"])
+    assert done["state"] == "error"
+    assert c.post(f"/api/tasks/{t['id']}/retry").status_code == 200 and started == [("doctor", None)]
+    ok = tasks.submit("x", "fine", lambda say: None, retry={"type": "agent", "kind": "doctor"})
+    tasks.wait(ok["id"])
+    assert c.post(f"/api/tasks/{ok['id']}/retry").status_code == 409          # only a failed one can be restarted
+
+
+def test_the_advisor_offers_one_rewrite_for_everything_and_never_lists_long_scenes_twice():
+    from app.studio import advisor
+    long_text = " ".join(["शब्द"] * 150)
+    d = {"slug": "v", "stage": "script", "settings": {"genre": "horror", "duration_min": 0}, "script_version": 2,
+         "script": {"scenes": [{"id": 1, "narration_hi": long_text, "beats": []}], "characters": []},
+         "review": {"version": 2, "issues": [{"scene_id": 1, "severity": "warn", "problem": "weak hook", "suggestion": "open on a sound"},
+                                             {"scene_id": 0, "severity": "warn", "problem": "flat ending", "suggestion": "add a question"}]}}
+    tips = advisor.review(d)
+    keys = [t["key"] for t in tips]
+    assert "long-scenes" in keys
+    assert not any("long time" in t["detail"] for t in tips if t["key"] == "script-lint")
+    fix = next(t for t in tips if t["key"] == "fix-everything")
+    fb = fix["action"]["body"]["feedback"]
+    assert "weak hook" in fb and "flat ending" in fb and "Split scene(s) 1" in fb
+
+
+def test_too_many_characters_for_the_length_and_a_clean_result_are_both_said(studio):
+    from app.studio import advisor
+    chars = [{"id": f"c{i}", "name": f"N{i}"} for i in range(5)]
+    d = {"slug": "v", "stage": "script", "settings": {"genre": "horror", "duration_min": 2}, "script_version": 1,
+         "script": {"scenes": [{"id": 1, "narration_hi": "एक दो तीन चार पाँच छह सात आठ नौ दस " * 3, "beats": []}], "characters": chars}}
+    assert any(t["key"] == "character-count" for t in advisor.review(d))
+    d["settings"]["duration_min"] = 10
+    assert not any(t["key"] == "character-count" for t in advisor.review(d))          # five is fine for ten minutes
+    ok = {"slug": "v", "stage": "review", "settings": {"genre": "horror"}, "script": {"scenes": []},
+          "final": {"checks": [{"name": "a", "ok": True}, {"name": "b", "ok": True}]}}
+    assert any(t["key"] == "checks-passed" for t in advisor.review(ok))
+    ok["final"]["checks"][1]["ok"] = False
+    assert not any(t["key"] == "checks-passed" for t in advisor.review(ok))
+
+
+def test_the_new_skills_load_and_the_loudness_check_reads_the_meter(tmp_path, monkeypatch):
+    from app.bhim import skillbook
+    from app.media import ffmpeg
+    assert {"accept-or-reject", "youtube-ai-rules"} <= set(skillbook.skills())
+    monkeypatch.setattr(ffmpeg, "probe", lambda p: {"streams": [{"codec_type": "video", "width": 1920, "height": 1080}, {"codec_type": "audio"}],
+                                                    "format": {"duration": "10"}})
+    quiet = "    I:         -27.0 LUFS\n    Peak:       -9.0 dBFS\n"
+    monkeypatch.setattr(ffmpeg, "_analyse", lambda p, f: quiet if any("ebur128" in x for x in f)
+                        else "silence_start: 0\n" if any("silencedetect" in x for x in f) else "")
+    checks = {c["name"]: c for c in ffmpeg.quality_check(tmp_path / "x.mp4", 10, 10)}
+    assert not checks["Overall loudness suits YouTube"]["ok"] and not checks["Starts without dead air"]["ok"]
+
+
+def _scene(i, text, chars=()):
+    return {"id": i, "narration_hi": text, "visual_en": f"v{i}", "characters": list(chars), "space": "none", "est_seconds": 5,
+            "fact_ids": [], "beats": [{"kind": "line", "speaker": "narrator", "text_hi": text, "emotion": ""}]}
+
+
+def test_a_section_rewrite_changes_only_those_scenes_and_keeps_the_links(studio, monkeypatch):
+    from app.pipeline import script as sp
+    from app.ai import llm
+    script = {"title_hi": "t", "characters": [{"id": "meera", "name": "M"}],
+              "scenes": [_scene(i, f"scene {i} words here and more words " * 3, ["meera"]) for i in range(1, 6)]}
+    untouched = {i: script["scenes"][i - 1] for i in (1, 2, 5)}
+    assert llm.scene_blocks([4, 3, 1]) == [[1], [3, 4]]
+    new34 = [_scene(0, "a new scene three with enough words to be a fair replacement " * 2, ["meera"]),
+             _scene(0, "a new scene four that picks up where three ends, also long enough " * 2)]
+    out = sp.splice_scenes(script, [3, 4], [{"first": 3, "last": 4, "scenes": new34}])
+    texts = [sc["narration_hi"] for sc in out["scenes"]]
+    assert len(texts) == 5 and texts[0] == untouched[1]["narration_hi"] and texts[1] == untouched[2]["narration_hi"]
+    assert texts[4] == untouched[5]["narration_hi"] and "new scene three" in texts[2] and "picks up" in texts[3]
+    assert script["scenes"][2]["narration_hi"].startswith("scene 3")                  # the original is not modified
+    import pytest
+    with pytest.raises(ValueError, match="not in the story"):                         # a made-up character is refused
+        sp.splice_scenes(script, [3], [{"first": 3, "last": 3, "scenes": [_scene(0, "word " * 20, ["ghost"])]}])
+    with pytest.raises(ValueError, match="instead of about"):                         # a rewrite that loses the scene is refused
+        sp.splice_scenes(script, [3], [{"first": 3, "last": 3, "scenes": [_scene(0, "one")]}])
+    with pytest.raises(ValueError, match="does not match"):
+        sp.splice_scenes(script, [3], [{"first": 2, "last": 2, "scenes": [_scene(0, "word " * 20)]}])
+
+
+def test_the_review_does_not_raise_new_points_about_scenes_it_already_passed():
+    from app.pipeline import script as sp
+    mk = lambda sid, p, sev="warn", cat="language": {"scene_id": sid, "severity": sev, "category": cat, "problem": p, "suggestion": "x"}
+    got = sp.converge([mk(2, "fresh taste point on a passed scene"), mk(3, "a real problem in a changed scene"),
+                       mk(2, "unsafe detail", "important", "safety"), mk(0, "whole script opinion")],
+                      ["Apply: something else"] * 2, [], passed_ids=[1, 2])
+    texts = [x["problem"] for x in got]
+    assert texts == ["unsafe detail", "a real problem in a changed scene"] or set(texts) == {"unsafe detail", "a real problem in a changed scene"}
+    assert sp.scene_hash(_scene(1, "a")) == sp.scene_hash(_scene(1, "a")) != sp.scene_hash(_scene(1, "b"))
+
+
+def test_every_script_fix_names_the_scenes_it_needs_and_the_api_accepts_them(studio):
+    from app.studio import advisor
+    d = {"slug": "v", "stage": "script", "settings": {"genre": "horror", "duration_min": 0}, "script_version": 2,
+         "script": {"scenes": [_scene(i, "शब्द " * 20) for i in range(1, 5)], "characters": []},
+         "review": {"version": 2, "issues": [{"scene_id": 2, "severity": "warn", "category": "hook", "problem": "p2", "suggestion": "s"},
+                                             {"scene_id": 4, "severity": "warn", "category": "hook", "problem": "p4", "suggestion": "s"}]}}
+    by = {t["key"]: t["action"]["body"]["scenes"] for t in advisor.review(d) if t["action"] and t["action"]["url"].endswith("revise")}
+    assert by["ai-0"] == [2] and by["ai-1"] == [4] and by["ai-all"] == [2, 4] and by["fix-everything"] in ([2, 4], [])   # [] when a point is about the whole script
+    from app.api.schemas import Feedback
+    assert Feedback(feedback="fix it", scenes=[2, 4]).scenes == [2, 4] and Feedback(feedback="fix it").scenes == []
+
+
+def test_write_script_with_scenes_rewrites_only_them_and_keeps_the_draft_if_the_rewrite_is_unsafe(studio, monkeypatch):
+    import pytest
+    from app.ai import llm
+    from app.pipeline import script as sp
+    from app.studio import storage
+    scenes = [_scene(i, f"scene {i} " + "word " * 25, ["a"]) for i in range(1, 5)]
+    storage.create_project("sec", {"stage": "script", "topic": "t", "script_version": 3,
+                                   "settings": {"genre": "horror", "language_style": "conversational", "duration_min": 2, "AUTO_SCRIPT_REVIEW": False},
+                                   "script": {"title_hi": "t", "title_en": "t", "slug_en": "t", "style_bible": "s",
+                                              "characters": [{"id": "a", "name": "A"}], "scenes": scenes}})
+    seen = []
+    monkeypatch.setattr(llm, "revise_scenes", lambda script, ids, fb, **k: (seen.append((ids, fb)), [
+        {"first": 2, "last": 2, "scenes": [_scene(0, "fresh scene two " + "word " * 25, ["a"])]}])[1])
+    sp.write_script("sec", "fix scene two", [2])
+    d = storage.load("sec")
+    assert [sc["id"] for sc in d["script"]["scenes"]] == [1, 2, 3, 4] and d["script_version"] == 4
+    assert d["script"]["scenes"][1]["narration_hi"].startswith("fresh scene two")
+    assert d["script"]["scenes"][0]["narration_hi"].strip() == scenes[0]["narration_hi"].strip() and d["script"]["scenes"][2]["narration_hi"].strip() == scenes[2]["narration_hi"].strip()
+    assert d["revisions"][-1]["scenes"] == [2] and seen[0][0] == [2]
+    monkeypatch.setattr(llm, "revise_scenes", lambda *a, **k: [{"first": 3, "last": 3, "scenes": [_scene(0, "x")]}])
+    with pytest.raises(RuntimeError, match="unchanged"):
+        sp.write_script("sec", "fix scene three", [3])
+    assert storage.load("sec")["script_version"] == 4                                   # nothing was replaced
+
+
+def test_switching_channel_shows_only_that_channels_videos_and_queues(studio, monkeypatch):
+    """Projects, counts, queues and agents of other channels never show while one channel is selected."""
+    from app.studio import channels, overview, storage as st
+    monkeypatch.setattr(channels, "get", lambda cid: {"id": cid, "name": cid} if cid in ("chA", "chB") else None)
+    for slug, ch in (("va", "chA"), ("vb", "chB"), ("vn", None)):
+        st.create_project(slug, {"stage": "script", "topic": slug, "settings": {"channel_id": ch} if ch else {}, "queue": ["images"] if ch == "chB" else []})
+    st.create_project("pb", {"stage": "script", "topic": "pb", "settings": {}, "part_of": {"id": "vb", "k": 1}})
+    assert {c["slug"] for c in overview.cards("chA")} == {"va"}
+    assert {c["slug"] for c in overview.cards("chB")} == {"vb", "pb"}            # a part follows its long video
+    assert len(overview.cards()) == 4
+    rows = overview.runs(overview.cards("chA"), [], "chA")["rows"]
+    assert all(r["id"] != "vb" for r in rows)                                    # chB's queued step is not in chA's queue
+    assert any(r["id"] == "vb" for r in overview.runs(overview.cards("chB"), [], "chB")["rows"])
+
+
+def test_two_browsers_can_work_on_two_channels_at_the_same_time(studio, monkeypatch):
+    """The channel choice lives in each browser's own cookie: a private window never follows the other window."""
+    from fastapi.testclient import TestClient
+    import app.main as m
+    from app.studio import channels, storage as st
+    monkeypatch.setattr(channels, "get", lambda cid: {"id": cid, "name": cid} if cid in ("chA", "chB") else None)
+    for slug, ch in (("va", "chA"), ("vb", "chB")):
+        st.create_project(slug, {"stage": "script", "topic": slug, "settings": {"channel_id": ch}})
+    one = TestClient(m.app, base_url="http://127.0.0.1:8000")
+    two = TestClient(m.app, base_url="http://127.0.0.1:8000")          # its own cookie jar = a private window
+    assert one.post("/api/active-channel", json={"channel_id": "chA"}).status_code == 200
+    assert two.post("/api/active-channel", json={"channel_id": "chB"}).status_code == 200
+    slugs = lambda c: {p["slug"] for p in c.get("/api/overview").json()["projects"]}
+    assert slugs(one) == {"va"} and slugs(two) == {"vb"}               # not the last one that switched
+    assert one.get("/api/active-channel").json()["channel_id"] == "chA" and two.get("/api/active-channel").json()["channel_id"] == "chB"
+    assert one.post("/api/active-channel", json={"channel_id": None}).status_code == 200
+    assert slugs(one) == {"va", "vb"} and slugs(two) == {"vb"}         # "All channels" in one window leaves the other alone
+
+
+def test_the_script_writer_is_told_the_exact_sentence_limit_with_a_wrong_and_a_right_example():
+    """The Doctor's finding: scripts keep writing 31-42 word sentences. The instruction now gives the number and examples that match the checker."""
+    import re
+    from app.ai import llm
+    from app.studio import quality
+    text = llm.SCRIPT_SYSTEM
+    assert "SENTENCE LENGTH" in text and "never more than 25 words" in text
+    assert 25 < quality.LONG_SENTENCE_WORDS                                 # the instruction is stricter than the check, so obeying it always passes
+    pairs = re.findall(r'WRONG \((\d+) words[^)]*\): "([^"]+)"\n\s+RIGHT: "([^"]+)"', text)
+    assert len(pairs) == 2
+    assert all(int(n) == len(w.split()) for n, w, _ in pairs)                  # the labels tell the truth
+    pairs = [(w, r) for _, w, r in pairs]
+    for wrong, right in pairs:
+        bad = quality.script_lint({"scenes": [{"id": 1, "narration_hi": wrong}]})
+        good = quality.script_lint({"scenes": [{"id": 1, "narration_hi": right}]})
+        assert any(f["kind"] == "long_sentence" for f in bad)                # the wrong example really is flagged by the checker
+        assert not any(f["kind"] == "long_sentence" for f in good)           # the right one passes
+        assert max(len(s.split()) for s in quality._sentences(right)) <= 25

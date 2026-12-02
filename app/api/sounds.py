@@ -71,7 +71,8 @@ def find_similar(body: FindSimilar):
     return tasks.submit("sounds", "Finding similar sound effects",
                         lambda say: ms.find_similar(sounds, say),
                         key="missing-sounds:" + ("|".join(sorted(sounds)) or "all"), joins=["missing-sounds:all"],
-                        locks=["sfx-library"], link="#library/sounds")
+                        locks=["sfx-library"], link="#library/sounds",
+                        retry={"type": "sounds", "sounds": sounds[:100]})
 
 
 @router.post("/api/sounds/missing/upload")

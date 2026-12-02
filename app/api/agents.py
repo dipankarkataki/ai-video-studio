@@ -56,6 +56,47 @@ def task(tid: str):
     return t
 
 
+@router.post("/api/tasks/{tid}/stop")
+def stop_task(tid: str):
+    """Stop a queued or running agent task before its next paid call."""
+    before = tasks.get(tid)
+    if not before:
+        raise HTTPException(404, "No such task")
+    tasks.stop(tid)
+    return {"stopped": before["state"] in tasks.ACTIVE}
+
+
+@router.post("/api/tasks/{tid}/retry")
+def retry_task(tid: str):
+    """Start a failed or interrupted agent task again, the same way it was started the first time."""
+    t = tasks.get(tid)
+    if not t:
+        raise HTTPException(404, "No such task")
+    if t["state"] not in ("error", "interrupted", "stopped"):
+        raise HTTPException(409, "Only a task that failed, was stopped or was interrupted can be restarted")
+    r = t.get("retry") or {}
+    try:
+        if r.get("type") == "agent":
+            return hub.start(r["kind"], r.get("profile"))
+        if r.get("type") == "reference":
+            from app.studio import references
+            references.start(r["id"])
+            return next((x for x in tasks.listing("*") if x["key"] == f"reference:{r['id']}"), t)
+        if r.get("type") == "story":
+            from app.studio import ideas
+            ideas.start_deep_dive(r["id"], r.get("profile"))
+            return next((x for x in tasks.listing("*") if x["key"] == f"story:{r['id']}"), t)
+        if r.get("type") == "sounds":
+            from app.studio import missing_sounds as ms
+            sounds = list(r.get("sounds") or [])
+            return tasks.submit("sounds", t["title"], lambda say: ms.find_similar(sounds, say),
+                                key="missing-sounds:" + ("|".join(sorted(sounds)) or "all"), joins=["missing-sounds:all"],
+                                locks=["sfx-library"], link=t.get("link", ""), retry=r)
+    except hub.NotConnected as e:
+        raise HTTPException(409, str(e))
+    raise HTTPException(409, "This task can't be restarted from here - start it again from its own page")
+
+
 class LessonState(BaseModel):
     status: str          # active | off | proposed
 

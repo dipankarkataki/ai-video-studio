@@ -16,7 +16,7 @@ from app.studio import genres, guidelines
 from app.ai import llm
 from app.core import costs
 from app.core.errors import QuotaExhausted
-from app.bhim import agents, factory, store, tools
+from app.bhim import agents, factory, memory, store, tools
 from app.core.executors import KeyedSerialExecutor
 from app.bhim.store import (ASSIGNED, AWAITING_USER, CANCELLED, COMPLETED, FAILED, IN_PROGRESS, PENDING, WAITING)
 from app.bhim.tools import Cancelled, Ctx
@@ -46,6 +46,7 @@ PLAN_SCHEMA = {
                                 "the request is materially ambiguous. execute: needs agents/tools/files."},
         "reply": {"type": "string", "description": "answer/question for the user, or a 1-2 sentence plan summary"},
         "title": {"type": "string", "description": "3-6 word chat title"},
+        "memory": {"type": "string", "description": "Only when older messages are handed over for summarising: the updated running summary of the chat."},
         "objective": {"type": "string"}, "deliverable": {"type": "string"},
         "tasks": {"type": "array", "items": {"type": "object", "properties": {
             "key": {"type": "string", "description": "t1, t2…"},
@@ -241,7 +242,7 @@ def _turn(sid: str) -> None:
 def _context(sid: str) -> str:
     d = store.load(sid)
     msgs = [m for m in d["messages"] if not m.get("steer")][-8:]
-    return "\n".join(f"{m['role']}: {m['text'][:800]}" for m in msgs)
+    return memory.block(d) + "\n".join(f"{m['role']}: {m['text'][:800]}" for m in msgs)
 
 
 def _plan(sid: str) -> dict:
@@ -255,23 +256,29 @@ def _plan(sid: str) -> dict:
         else:
             t = t[:2500]
         return f"{m['role'].upper()}: {t}" + (f" [files: {', '.join(m['files'])}]" if m.get("files") else "")
-    history = "\n".join(line(m) for m in d["messages"][-14:])
+    win = memory.window(d)
+    history = "\n".join(line(m) for _, m in win)
     recent = [{"agent": t["agent"], "objective": t["objective"][:120], "status": t["status"],
-               "files": (t.get("result") or {}).get("files", [])} for t in d["tasks"][-12:]]
-    user = (f"Conversation so far:\n{history}\n\nFiles in this chat: "
-            + (", ".join(f"{f['path']} ({f['kind']}, by {f['by']})" for f in d["files"][-80:]) or "none")
-            + f"\n\nRecent tasks: {json.dumps(recent, ensure_ascii=False)}"
-            + f"\n\nRegistered tools: {', '.join(t['name'] for t in tools.tool_list())}"
+               "files": (t.get("result") or {}).get("files", [])} for t in memory.tasks_in_view(d["tasks"])]
+    older, covered = memory.to_summarise(d, win)
+    # What rarely changes (tools, channels, agents) comes FIRST and what changes every message (the chat) LAST: Gemini
+    # reuses a repeated start of a prompt at a quarter of the price, so this order makes the long fixed part nearly free.
+    user = (f"Registered tools: {', '.join(t['name'] for t in tools.tool_list())}"
             + "\n\nThe user's YouTube channels (use one when the request mentions it; include its brief in the "
               "task instructions so agents write for that audience; otherwise write for a broad audience): "
             + (" | ".join(f"{c['name']} (id {c['id']}): {c.get('about', '')[:150]}; audience: {c.get('audience', '')[:100]}"
                           for c in _channels()) or "none yet")
-            + "\n\n" + _video_context(sid)
             + "\n\n" + _agents_context()
+            + "\n\n" + _video_context(sid)
+            + "\n\n" + memory.block(d) + (older + "\n\n" if older else "") + f"Conversation so far:\n{history}\n\nFiles in this chat: "
+            + (", ".join(f"{f['path']} ({f['kind']}, by {f['by']})" for f in d["files"][-80:]) or "none")
+            + f"\n\nRecent tasks: {json.dumps(recent, ensure_ascii=False)}"
             + "\n\nDecide how to handle the LAST user message.")
     plan = llm._json(bhim_system(), user, _plan_schema(), effort="medium", max_tokens=16000)
     if d["title"] == "New chat" and plan.get("title"):
         store.update(sid, lambda x: x.__setitem__("title", plan["title"][:60]))
+    if older and plan.get("memory"):
+        store.update(sid, lambda x: memory.store(x, plan["memory"], covered))      # what scrolled out is kept, for free
     return plan
 
 

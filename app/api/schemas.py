@@ -24,6 +24,7 @@ class NewProject(BaseModel):
     brief: Optional[dict] = None   # the Strategist's plan made on the New video page (kept, not made again)
     story_mode: Optional[str] = None   # scripture | inspired | fiction | factual (None = from the genre / plan)
     disclaimer: Optional[bool] = None  # a disclaimer clip after the intro (None = the Settings default)
+    autopilot: bool = False   # approve every step by itself (app/api/autopilot.py)
     parts_mode: str = "episodes"   # over 15 min: "episodes" (each part its own video) | "one" (joined into one)
 
 
@@ -45,6 +46,7 @@ class ScriptEdit(BaseModel):
 
 class Feedback(BaseModel):
     feedback: str = Field(min_length=2)
+    scenes: List[int] = Field(default_factory=list, max_length=60)     # rewrite only these scenes (empty = the whole script)
 
 
 class Rejection(BaseModel):

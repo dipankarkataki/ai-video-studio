@@ -117,10 +117,10 @@ def test_profile_switcher_keeps_channels_apart(studio, yt, monkeypatch):
     with youtube.use("UCb"):
         youtube._write(youtube._data_name(), {"channel": {"title": "Hindi Short Videos"}, "videos": []})
 
-    grow.set_active(grow.ActiveBody(channel_id=b["id"]))
+    _pick(b["id"])
     g = grow.overview()
     assert g["channel"]["title"] == "Hindi Short Videos" and g["profile"]["name"] == "Hindi Short Videos"
-    grow.set_active(grow.ActiveBody(channel_id=a["id"]))
+    _pick(a["id"])
     assert grow.overview()["channel"]["title"] == "GyanHiMoksh"
 
     with growth.scope(b["id"]):                       # insights and lessons are kept per channel too
@@ -128,7 +128,7 @@ def test_profile_switcher_keeps_channels_apart(studio, yt, monkeypatch):
     with growth.scope(a["id"]):
         assert growth.insights() == {}
     assert grow.get_active()["name"] == "Gyan Hi Moksh"
-    grow.set_active(grow.ActiveBody(channel_id=None))
+    _pick(None)
     assert grow.get_active()["channel_id"] is None
 
 
@@ -151,3 +151,12 @@ def test_demand_map_numbers():
     s = trends._stats(now, prev)
     assert s["big_videos_30d"] == 4 and s["median_per_day"] == 15_000 and s["top3_share"] > 0.8
     assert s["momentum"] == 3.0 and s["shorts_share"] == 0.6
+
+
+def _pick(cid):
+    """What the channel switcher does: saves the choice and sets this browser's cookie."""
+    from fastapi import Response
+    from starlette.requests import Request
+    req = Request({"type": "http", "method": "POST", "path": "/", "headers": [], "scheme": "http", "server": ("127.0.0.1", 8000)})
+    grow.set_active(grow.ActiveBody(channel_id=cid), req, Response())
+    growth._browser.set("__saved__")        # a test has no browser: later reads use the saved choice

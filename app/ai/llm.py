@@ -10,10 +10,11 @@ from typing import Dict, List, Optional
 
 from google.genai import types
 
-from app.studio import genres, policy, guidelines
+from app.studio import assembly_guide, genres, policy, guidelines
 from app.studio.dialogue import EMOTIONS
 from app.core.config import GEMINI_FAST_MODEL, GEMINI_TEXT_MODEL
 from app.ai.gemini import _retry, client
+from app.core.errors import QuotaExhausted
 
 LANGUAGE_STYLES = {
     "conversational": "Simple, warm, conversational spoken Hindi like a popular Indian YouTube "
@@ -58,6 +59,18 @@ MAX_ANSWER_TOKENS = 65536
 
 
 def _json(system: str, user: str, schema: dict, effort: str = "high", max_tokens: int = MAX_ANSWER_TOKENS) -> dict:
+    try:
+        return _json_once(system, user, schema, effort, max_tokens)
+    except QuotaExhausted:
+        raise                                   # a pause, not a failure: the step resumes
+    except Exception as e:
+        from app.studio import tracking
+        tracking.failure("prompt", e, model=GEMINI_FAST_MODEL if effort == "low" else GEMINI_TEXT_MODEL,
+                         finish=getattr(e, "finish_reason", ""), prompt=f"[system]\n{system}\n\n[user]\n{user}")
+        raise
+
+
+def _json_once(system: str, user: str, schema: dict, effort: str, max_tokens: int) -> dict:
     resp = _generate(user, system, effort, response_mime_type="application/json",
                      response_json_schema=schema, max_output_tokens=max_tokens)
     reason = str(resp.candidates[0].finish_reason) if resp.candidates else "no candidates"
@@ -66,7 +79,7 @@ def _json(system: str, user: str, schema: dict, effort: str = "high", max_tokens
         raise RuntimeError(f"Gemini returned no answer ({reason})")
     if "MAX_TOKENS" in reason:
         if max_tokens < MAX_ANSWER_TOKENS:      # the limit is only a ceiling (you pay for what is written): try once with more room
-            return _json(system, user, schema, effort, min(MAX_ANSWER_TOKENS, max_tokens * 2))
+            return _json_once(system, user, schema, effort, min(MAX_ANSWER_TOKENS, max_tokens * 2))
         raise RuntimeError("Gemini's answer was cut off (too long). Try a shorter video or simpler request.")
     return json.loads(text)
 
@@ -292,8 +305,17 @@ Rules for every spoken text_hi (it goes straight to a Hindi text-to-speech engin
 - Write acronyms phonetically (NASA → नासा, AI → ए आई) unless the style says to keep English words in Latin script.
 - No stage directions, emojis, brackets, markdown or speaker labels inside text_hi (speaker and emotion are
   separate fields; sounds are sfx beats).
-- Spoken Hindi, not written Hindi: short sentences with one idea each, a rhythm that varies, no line too long to say
-  in one breath, no run of sentences that all start or end the same way.
+- Spoken Hindi, not written Hindi: short sentences with one idea each, a rhythm that varies, no run of sentences that
+  all start or end the same way.
+- SENTENCE LENGTH (the most common mistake - the studio checks it and flags every sentence over 30 words): aim for 8-18
+  words, never more than 25 words between two full stops (।). One idea per sentence. Count numbers, years and
+  scripture references written out as words - they add up fast. Do not chain clauses with "और", "लेकिन", "क्योंकि" or
+  commas into one long sentence: end it with । and start a new one. A claim and its source are two sentences.
+  WRONG (41 words, cannot be said in one breath): "क्योंकि मीरा उस रात ज़िंदा बच गई थी, और उसे लगा कि अब सब ठीक हो जाएगा, लेकिन उसे नहीं पता था कि जो उसके पीछे खड़ा है वह उसी का इंतज़ार कर रहा है, और वह अब भी वहीं है।"
+  RIGHT: "मीरा उस रात ज़िंदा बच गई थी। उसे लगा, अब सब ठीक हो जाएगा। लेकिन उसे नहीं पता था कि कोई उसके पीछे खड़ा है। और वह अब भी वहीं है।"
+  WRONG (38 words, a source stuffed into the claim): "रघुवंशम् के छठे सर्ग के उनचासवें श्लोक में कवि कालिदास ने लिखा है कि नाग अपने फन की मणि से अंधेरे को रोशन कर देता है, और यही बात बाद के कई ग्रंथों में भी दोहराई गई है।"
+  RIGHT: "कालिदास ने रघुवंशम् में एक बात लिखी है। छठे सर्ग का उनचासवाँ श्लोक कहता है, नाग अपनी मणि से अंधेरा रोशन करता है। यही बात बाद के कई ग्रंथों में दोहराई गई।"
+  Before you finish, re-read every sentence of every scene and split any that runs past 25 words.
 - A new video must differ from the channel's earlier ones in its opening, structure and wording (the lessons and
   the content plan say what was already done) - template-like repeats are not paid for by YouTube.
 - Let the story/topic END properly first; then put the light call to like/subscribe in its OWN final narrator
@@ -385,7 +407,11 @@ def generate_script(topic: str, duration_min: float, language_style: str, audien
                     previous: Optional[dict] = None, feedback: str = "", genre: str = "",
                     channel_brief: str = "") -> dict:
     g = genres.get(genre)
-    words = int(duration_min * g["wpm"])
+    from app.studio import calibration
+    target_words = int(duration_min * g["wpm"])
+    # A fresh draft asks for the corrected amount when the AI has been writing too long/short (learned, free); a rewrite
+    # follows the creator's feedback instead.
+    words = target_words if previous else calibration.words_to_ask(target_words, genre)
     style = LANGUAGE_STYLES.get(language_style, LANGUAGE_STYLES["conversational"])
     user = (
         (channel_brief + "\n\n" if channel_brief else "")
@@ -432,6 +458,63 @@ def generate_script(topic: str, duration_min: float, language_style: str, audien
             "Keep what works; change what the feedback asks for."
         )
     return _json(script_system(), user, SCRIPT_SCHEMA, effort="high")
+
+
+SCENE_FIX_SCHEMA = {"type": "object", "properties": {"blocks": {"type": "array", "items": {"type": "object", "properties": {
+    "first": {"type": "integer"}, "last": {"type": "integer"}, "scenes": SCRIPT_SCHEMA["properties"]["scenes"]},
+    "required": ["first", "last", "scenes"]}}}, "required": ["blocks"]}
+
+
+def scene_blocks(ids: List[int]) -> List[List[int]]:
+    """Scene numbers grouped into runs that follow each other: [2, 3, 7] -> [[2, 3], [7]]."""
+    out: List[List[int]] = []
+    for i in sorted(set(ids)):
+        if out and i == out[-1][-1] + 1:
+            out[-1].append(i)
+        else:
+            out.append([i])
+    return out
+
+
+def revise_scenes(script: dict, ids: List[int], feedback: str, genre: str = "", language_style: str = "conversational") -> List[dict]:
+    """Rewrite ONLY the given scenes of a draft (one call). The rest of the story is given as fixed context, and each
+    rewritten run of scenes must join the scene before it and the scene after it without a seam.
+    Returns [{first, last, scenes}] in the same order as scene_blocks(ids)."""
+    from app.studio import dialogue
+    scenes = script["scenes"]
+    by_id = {sc["id"]: sc for sc in scenes}
+    blocks = scene_blocks(ids)
+    target = set(ids)
+    story = "\n".join(f"Scene {sc['id']}{' [TO REWRITE]' if sc['id'] in target else ''}: "
+                      f"{sc.get('narration_hi') or ' '.join(b.get('text_hi', '') for b in dialogue.lines(sc))}" for sc in scenes)
+    chars = [{k: c.get(k) for k in ("id", "name", "description_en", "gender", "age")} for c in script.get("characters", [])]
+
+    def say(sc):
+        return [{"kind": b["kind"], "speaker": b.get("speaker", ""), "text_hi": b.get("text_hi", ""), "sound_en": b.get("sound_en", "")}
+                for b in dialogue.beats_of(sc)]
+    parts = []
+    for blk in blocks:
+        before, after = by_id.get(blk[0] - 1), by_id.get(blk[-1] + 1)
+        parts.append({"scenes_to_rewrite": [{"id": i, "visual_en": by_id[i].get("visual_en"), "characters": by_id[i].get("characters"),
+                                             "space": by_id[i].get("space"), "beats": say(by_id[i])} for i in blk],
+                      "the_scene_just_before_it_ends_with": say(before)[-3:] if before else "(this is the first scene)",
+                      "the_scene_just_after_it_begins_with": say(after)[:3] if after else "(this is the last scene)"})
+    g = genres.get(genre)
+    user = (f"GENRE: {g['label']}. Language style: {LANGUAGE_STYLES.get(language_style, LANGUAGE_STYLES['conversational'])}\n"
+            f"Visual style (fixed): {script.get('style_bible', '')}\nCharacters (fixed): {json.dumps(chars, ensure_ascii=False)}\n\n"
+            f"THE WHOLE STORY SO FAR (read-only context; only the scenes marked [TO REWRITE] may change):\n{story}\n\n"
+            f"WHAT TO CHANGE (apply it only to the scenes marked):\n{feedback}\n\n"
+            "Return one block per item below, in the same order, with first/last set to the first and last scene number of "
+            "that item. Each block's 'scenes' REPLACES those scenes (it may be one or more scenes).\n"
+            + json.dumps(parts, ensure_ascii=False, indent=1))
+    system = (script_system() + "\nYOU ARE REVISING A FEW SCENES OF AN EXISTING STORY, not writing a new one. Rules: (1) change only "
+              "what the feedback asks for; keep everything in those scenes that already works, including the facts, the names "
+              "and the characters' voices; (2) the rewritten scenes must continue from exactly where the scene before ends and "
+              "hand over to the scene after: same place, time, mood and open questions, nothing introduced that the later scenes "
+              "do not expect, nothing resolved that the later scenes still need open; (3) use only the characters listed, with "
+              "their ids; (4) keep about the same length unless the feedback asks otherwise; (5) never mention these rules.")
+    res = _json(system, user, SCENE_FIX_SCHEMA, effort="high", max_tokens=32000)
+    return res.get("blocks", [])
 
 
 # ================================================================ the creator's own script
@@ -607,13 +690,15 @@ SHOTS_SCHEMA = {
                             "properties": {
                                 "image_prompt_en": {"type": "string", "description": "Detailed still-frame description for the FIRST frame of this shot."},
                                 "motion_prompt_en": {"type": "string", "description": "What moves during the shot: action + camera move, and the end state. Short and concrete."},
+                                "camera": {"type": "string", "enum": list(assembly_guide.CAMERAS),
+                                           "description": "The ONE camera move the editor performs on this picture, chosen by the scene type, the composition and the words (see the camera language). Vary it from the shots next to it."},
                                 "narration_part": {"type": "string", "description": "The part of the scene's Hindi narration this shot covers (copied exactly)."},
                                 "continuity": {"type": "string", "description": "Continuity notes with the previous/next shot (same props, lighting, screen direction)."},
                                 "people_in_frame": {"type": "array", "items": {"type": "string"}, "description": "Ids of the named characters VISIBLE in this picture, each once. Empty if none is visible."},
                                 "extra_people": {"type": "integer", "description": "Roughly how many unnamed background people (0 if none) - ambience only, never exact."},
                                 "setting": {"type": "string", "description": "Exact place, time and the light sources that really exist there (e.g. 'inside a moving 1960s car at night: dashboard glow, headlights, moonlight')."},
                             },
-                            "required": ["image_prompt_en", "motion_prompt_en", "narration_part", "continuity",
+                            "required": ["image_prompt_en", "motion_prompt_en", "camera", "narration_part", "continuity",
                                          "people_in_frame", "extra_people", "setting"],
                         },
                     },
@@ -692,7 +777,9 @@ def plan_shots(script: dict, scene_specs: List[dict], genre: str = "", channel_b
         f"Characters:\n{chars or '- none'}\n\nScenes:\n"
         + json.dumps(scene_specs, ensure_ascii=False, indent=1)
     )
-    result = _json(guidelines.get("shots.planner"), user, SHOTS_SCHEMA, effort="medium")
+    # the camera language (Part A of the assembly guideline) follows the storyboard rules: one stable, cacheable prompt start
+    system = guidelines.get("shots.planner") + "\n\n" + assembly_guide.planner_part(guidelines.get("assembly.director"))
+    result = _json(system, user, SHOTS_SCHEMA, effort="medium")
     by_id = {int(s["scene_id"]): s["shots"] for s in result.get("scenes", [])}
     ledgers = {int(s["scene_id"]): s.get("ledger") for s in result.get("scenes", [])}
     out: Dict[int, List[dict]] = {}
@@ -700,12 +787,13 @@ def plan_shots(script: dict, scene_specs: List[dict], genre: str = "", channel_b
         shots = list(by_id.get(spec["scene_id"], []))
         n = spec["n_shots"]
         if not shots:
-            shots = [{"image_prompt_en": spec["visual_en"], "motion_prompt_en": "slow cinematic push-in",
+            shots = [{"image_prompt_en": spec["visual_en"], "motion_prompt_en": "slow cinematic push-in", "camera": "push_in",
                       "narration_part": spec["narration_hi"], "continuity": "",
                       "people_in_frame": list(spec.get("characters") or [])[:2], "extra_people": 0, "setting": ""}]
         while len(shots) < n:  # pad by reusing the last shot idea with a different camera move
             last = dict(shots[-1])
             last["motion_prompt_en"] += ", camera slowly pans to reveal more of the scene"
+            last["camera"] = "pan_right" if last.get("camera") != "pan_right" else "pan_left"
             shots.append(last)
         led = ledgers.get(spec["scene_id"])
         if led:
@@ -893,13 +981,14 @@ REVIEW_SCHEMA = {
 
 
 def review_script(script: dict, genre: str, settings: dict, research: Optional[dict], channel_brief: str = "",
-                  already_done: Optional[List[str]] = None) -> dict:
+                  already_done: Optional[List[str]] = None, passed_scenes: Optional[List[int]] = None) -> dict:
     """An editor's check of a draft: facts not backed by research, safety and YouTube policy risks, a weak hook,
     pacing against the target length, unnatural Hindi, continuity, words the voice may mispronounce.
     It only suggests - the creator decides."""
     g = genres.get(genre)
     facts = "\n".join(f"{f['id']}: {f['claim']}" for f in (research or {}).get("facts", [])) or "(no research)"
-    scenes = [{"id": s["id"], "text": s.get("narration_hi", ""), "visual": s.get("visual_en", "")}
+    scenes = [{"id": s["id"], "text": s.get("narration_hi", ""), "visual": s.get("visual_en", ""),
+               **({"already_checked_and_fine": True} if s["id"] in (passed_scenes or []) else {})}
               for s in script.get("scenes", [])]
     if scenes:   # how the video opens: the first beats of scene 1 (sound or line)
         scenes[0]["opens_with"] = [(b.get("sound_en") and f"[sfx] {b['sound_en']}") or b.get("text_hi", "")[:120]
@@ -924,10 +1013,16 @@ def review_script(script: dict, genre: str, settings: dict, research: Optional[d
         "lines that sound written, not spoken (formal or bookish Hindi where a person would say it simply), "
         "sentences too long to say in one breath, and the same sentence shape or opening word repeated line after "
         "line; flag (category 'pacing') any stretch of about 15 seconds with no new fact, turn or question.\n"
+        "ALSO CHECK (category 'youtube_policy', severity 'important' when it clearly fails): (a) a clear story arc - a "
+        "want, an obstacle, a change and an ending - not unrelated scenes stitched together to shock or surprise; (b) the "
+        "video does not put characters in the same situation with the same outcome again and again, or read like a "
+        "template; (c) no AI character is presented as a real human expert (doctor, lawyer, financial or political "
+        "adviser) giving advice.\n"
         "KEEP THE LIST SHORT AND HONEST: list a point only if an ordinary viewer would notice it or it breaks a rule; "
         "leave out taste, polish and alternative phrasings. When changes were already asked for (given below), treat "
         "them as done: do not raise them again unless the draft still clearly fails at them (say so once, as "
-        "important). Do not invent new minor problems to replace fixed ones; a draft that is good enough returns no issues.",
+        "important). Scenes marked already_checked_and_fine were checked before and are unchanged: raise a point about one "
+        "only if it is a safety, factual or YouTube-policy problem. Do not invent new minor problems to replace fixed ones; a draft that is good enough returns no issues.",
         (channel_brief + "\n\n" if channel_brief else "") + f"Genre: {g['label']}. Target length: {settings.get('duration_min')} min. "
         f"Audience: {settings.get('audience') or 'general'}. Language style: {settings.get('language_style')}.\n\n"
         + (sheet + "\n\n" if sheet else "")

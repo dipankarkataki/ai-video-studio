@@ -54,10 +54,24 @@ def settings() -> dict:
 _profile: contextvars.ContextVar = contextvars.ContextVar("profile", default="__saved__")
 
 
+# This browser's own choice (its cookie), so two browsers - or a private window - can work on two channels at once.
+# "__saved__" = this request carries no choice: use the studio's last saved one.
+_browser: contextvars.ContextVar = contextvars.ContextVar("browser_channel", default="__saved__")
+COOKIE = "hvs_channel"
+
+
 def active() -> Optional[str]:
     from app.studio import channels
-    s = settings().get("active")
+    b = _browser.get()
+    s = settings().get("active") if b == "__saved__" else b
     return s if s and channels.get(s) else None
+
+
+def browser_choice(cookie: Optional[str]) -> str:
+    """The cookie's value as the request's channel: "" = all channels, an id = that channel, missing = the saved default."""
+    if cookie is None:
+        return "__saved__"
+    return "" if cookie == "all" else cookie[:64]
 
 
 def set_active(cid: Optional[str]) -> None:

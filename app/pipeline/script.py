@@ -11,7 +11,42 @@ from app.core.errors import QuotaExhausted
 from app.pipeline.jobs import _channel_brief, _log, _p, _progress, delete_rejected, ensure_brief
 
 
-def write_script(slug: str, feedback: str = "") -> None:
+def splice_scenes(script: dict, ids: list, blocks: list) -> dict:
+    """A copy of the script where each run of the given scenes is replaced by the rewritten scenes and every other scene is
+    exactly as it was (so work you did by hand elsewhere is kept). Raises ValueError when the rewrite cannot be trusted."""
+    want = llm.scene_blocks(ids)
+    if len(blocks) != len(want):
+        raise ValueError("the rewrite did not return every section that was asked for")
+    known = {c["id"] for c in script.get("characters", [])}
+    by_first = {}
+    for blk, new in zip(want, blocks):
+        if (new.get("first"), new.get("last")) != (blk[0], blk[-1]) or not new.get("scenes"):
+            raise ValueError("the rewrite does not match the sections that were asked for")
+        old_words = sum(len((sc.get("narration_hi") or "").split()) for sc in script["scenes"] if sc["id"] in blk)
+        new_words = sum(len(" ".join(b.get("text_hi", "") for b in sc.get("beats", []) if b.get("kind") == "line").split())
+                        for sc in new["scenes"])
+        if new_words == 0 or (old_words and not 0.3 <= new_words / old_words <= 3.0):
+            raise ValueError(f"scenes {blk[0]}-{blk[-1]} came back {new_words} words instead of about {old_words}")
+        for sc in new["scenes"]:
+            unknown = (set(sc.get("characters") or []) | {b.get("speaker") for b in sc.get("beats", []) if b.get("kind") == "line"}) \
+                - known - {dialogue.NARRATOR, "", None}
+            if unknown:
+                raise ValueError(f"the rewrite uses characters that are not in the story: {', '.join(sorted(unknown))}")
+        by_first[blk[0]] = (blk, new["scenes"])
+    out, skip = [], set()
+    for sc in script["scenes"]:
+        if sc["id"] in skip:
+            continue
+        if sc["id"] in by_first:
+            blk, new = by_first[sc["id"]]
+            out.extend(new)
+            skip.update(blk)
+        else:
+            out.append(sc)
+    return {**script, "scenes": out}
+
+
+def write_script(slug: str, feedback: str = "", scenes: Optional[list] = None) -> None:
     ensure_brief(slug)
     d = storage.load(slug)
     s = d["settings"]
@@ -32,15 +67,29 @@ def write_script(slug: str, feedback: str = "") -> None:
         _log(slug, f"Your script adapted: {chk.get('words_kept', 0):.1%} of your words kept"
                    + (f"; parts narrated exactly as written: {[c['part'] for c in chk.get('parts', []) if c['fallback']]}"
                       if any(c["fallback"] for c in chk.get("parts", [])) else ""))
+    elif feedback and scenes and d.get("script") and all(any(sc["id"] == i for sc in d["script"]["scenes"]) for i in scenes):
+        # only these scenes are rewritten; the others stay exactly as they are, and the new ones must join them without a seam
+        _progress(slug, 0, 1, f"Gemini is rewriting scene{'s' if len(scenes) > 1 else ''} {', '.join(map(str, sorted(set(scenes))))} only…")
+        blocks = llm.revise_scenes(d["script"], scenes, feedback, genre=s.get("genre", ""), language_style=s["language_style"])
+        try:
+            script = splice_scenes(d["script"], scenes, blocks)
+        except ValueError as e:
+            _log(slug, f"Section rewrite not used: {e}. The draft is unchanged - try again or ask for a whole-script rewrite")
+            raise RuntimeError(f"The rewrite of those scenes could not be joined safely ({e}). Your draft is unchanged.") from e
     else:
         _progress(slug, 0, 1, "Gemini is writing the Hindi script…" if not feedback else "Gemini is revising the script…")
         research = None if (d.get("research") or {}).get("skipped") else d.get("research")
+        from app.studio import calibration
+        asked = calibration.words_to_ask(int(s["duration_min"] * genres.get(s.get("genre"))["wpm"]), s.get("genre", ""))
         script = llm.generate_script(
             topic=d["topic"], duration_min=s["duration_min"], language_style=s["language_style"],
             audience=s.get("audience", ""), research_brief=research, notes=s.get("notes", ""),
             previous=_script_for_llm(d.get("script")) if feedback else None, feedback=feedback,
             genre=s.get("genre", ""), channel_brief=_channel_brief(d),
         )
+        if not feedback:        # a fresh first draft: how many words came back for the words ASKED (the AI's own habit, so the
+            calibration.record_length(s.get("genre", ""), asked,           # correction never cancels itself out)
+                                      sum(len((sc.get("narration_hi") or "").split()) for sc in script.get("scenes", [])))
     script = series.inherit_script(d, script)  # a later part of a long video: same look, same characters
     char_ids = [c["id"] for c in script.get("characters", [])]
     g = genres.get(s.get("genre"))
@@ -64,13 +113,14 @@ def write_script(slug: str, feedback: str = "") -> None:
         data["script_version"] = version
         data["stage"] = "script"
         if feedback:     # what was asked for, so the next check knows what is already dealt with
-            data["revisions"] = [*data.get("revisions", []), {"v": version, "feedback": feedback[:2500]}][-8:]
+            data["revisions"] = [*data.get("revisions", []), {"v": version, "feedback": feedback[:2500],
+                                                              "scenes": sorted(set(scenes or []))}][-8:]
         data.setdefault("log", []).append({"at": time.time(), "event": f"Script draft v{version} written"
                                            + (f" (feedback: {feedback[:150]})" if feedback else "")})
     storage.update(slug, fn)
     from app.studio import prefs
-    if prefs.for_video(storage.load(slug), "AUTO_SCRIPT_REVIEW"):   # as when this video was created
-        review_script(slug)
+    if prefs.for_video(storage.load(slug), "AUTO_SCRIPT_REVIEW") and len(storage.load(slug).get("revisions") or []) < MAX_AUTO_CHECKS:
+        review_script(slug)         # as when this video was created; after a few rewrites it waits to be asked (Advisor: "Check this draft")
 
 
 def _record_intake(slug: str, und: dict, notes: str) -> None:
@@ -95,16 +145,24 @@ def review_script(slug: str) -> None:
     _progress(slug, 1, 1, "Checking the draft for facts, safety, hook and pronunciation…")
     done = [x["feedback"] for x in d.get("revisions", [])]
     rounds = len(done)
+    passed = set(d.get("passed_scenes") or [])                    # scenes a check already found fine, and nobody has changed since
+    ok_ids = [sc["id"] for sc in d["script"]["scenes"] if scene_hash(sc) in passed]
     try:
         r = llm.review_script(d["script"], d["settings"].get("genre", ""), d["settings"],
                               None if (d.get("research") or {}).get("skipped") else d.get("research"),
-                              channel_brief=_channel_brief(d) + _calibration(), already_done=done)
+                              channel_brief=_channel_brief(d) + _calibration(), already_done=done, passed_scenes=ok_ids)
     except QuotaExhausted:
         raise
     except Exception as e:  # noqa: BLE001 - a failed review must never cost the creator the draft
         _log(slug, f"Script review skipped: {str(e)[:150]}")
         return
-    issues = converge(r.get("issues", []), done, (d.get("review") or {}).get("issues", []))
+    issues = converge(r.get("issues", []), done, (d.get("review") or {}).get("issues", []), passed_ids=ok_ids)
+    flagged = {i.get("scene_id") for i in r.get("issues", [])}      # anything the checker raised is not "fine"
+    newly = [scene_hash(sc) for sc in d["script"]["scenes"] if sc["id"] not in flagged]
+
+    def remember(x):
+        x["passed_scenes"] = list(dict.fromkeys([*(x.get("passed_scenes") or []), *newly]))[-600:]
+    storage.update(slug, remember)
     storage.update(slug, lambda x: x.__setitem__("review", {"version": d.get("script_version"), "at": time.time(),
                                                            "summary": r.get("summary", ""), "round": rounds,
                                                            "issues": issues,
@@ -119,6 +177,7 @@ def review_script(slug: str) -> None:
         _log(slug, f"Examples not kept: {str(e)[:100]}")
 
 
+MAX_AUTO_CHECKS = 4          # rewrites after which the automatic check stops (a check can still be asked for)
 MAX_ISSUES = (8, 5, 3)       # how many suggestions a first, second and later check may show
 
 
@@ -128,7 +187,15 @@ def _same(a: str, b: str) -> bool:
     return a == b or difflib.SequenceMatcher(None, a, b).ratio() > 0.6
 
 
-def converge(issues: list, applied: list, earlier: list) -> list:
+def scene_hash(sc: dict) -> str:
+    """A fingerprint of what a scene says and shows: it changes when the scene is rewritten or edited."""
+    import hashlib
+    import json
+    return hashlib.sha1(json.dumps([sc.get("beats") or sc.get("narration_hi"), sc.get("visual_en")],
+                                   ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def converge(issues: list, applied: list, earlier: list, passed_ids: Optional[list] = None) -> list:
     """Make the list shrink as the draft improves (free, no AI): leave out a point that was already applied or already
     shown for an earlier draft and not repeated verbatim as important; after the first revision only real problems
     (not "info" polish) are shown; each round shows fewer, most important first."""
@@ -144,6 +211,11 @@ def converge(issues: list, applied: list, earlier: list) -> list:
             continue                                              # shown before for the last draft: not a new finding
         if rounds >= 1 and x.get("severity") == "info" and x.get("category") not in ("safety", "youtube_policy"):
             continue
+        if x.get("scene_id") in (passed_ids or []) and not (x.get("severity") == "important"
+                                                           and x.get("category") in ("safety", "facts", "youtube_policy")):
+            continue                              # this exact scene was checked before and nobody changed it: not a new finding
+        if rounds >= 2 and not x.get("scene_id") and x.get("severity") != "important":
+            continue                              # whole-script opinions stop once the draft has been rewritten a few times
         keep.append(x)
     return keep[:MAX_ISSUES[min(rounds, len(MAX_ISSUES) - 1)]]
 

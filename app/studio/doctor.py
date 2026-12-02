@@ -77,6 +77,41 @@ def _month_factor(days: int = WINDOW_DAYS) -> float:
 
 # ------------------------------------------------------------------ the checks
 
+def _why_extra_pictures(d: dict) -> Dict[str, int]:
+    """Why a video drew pictures more than once, read from its own log (free): {cause: how many times}.
+    Causes: style (the visual style was changed after pictures existed), your_redraws (you rejected pictures),
+    auto_redraws (the inspector redrew a bad one), reruns (the script or the pictures step was run again after pictures existed)."""
+    log = [e for e in (d.get("log") or []) if isinstance(e, dict)]
+    first_pic = next((e["at"] for e in log if "Economy batch started" in e.get("event", "") or "Images generated" in e.get("event", "")
+                      or "Test image #" in e.get("event", "")), None)
+    out: Dict[str, int] = Counter()
+    for e in log:
+        t = e.get("event", "")
+        if "Visual style updated" in t and first_pic and e["at"] > first_pic:
+            out["style"] += 1
+        if "Reject & redraw this image" in t:
+            out["your_redraws"] += 1
+        if "inspector found" in t and "redrawing once" in t:
+            out["auto_redraws"] += 1
+        if first_pic and e["at"] > first_pic and re.match(r"Script draft v\d+ written", t):
+            out["reruns"] += 1
+    return {k: v for k, v in out.items() if v}
+
+
+def _why_text(why: Dict[str, int]) -> List[str]:
+    lines = []
+    if why.get("style") and why.get("your_redraws"):
+        lines.append(f"The visual style was changed after pictures were drawn, and {why['your_redraws']} picture(s) were rejected and "
+                     "redrawn one by one. Settle the look on the test picture: every picture drawn before a style change is drawn again.")
+    elif why.get("your_redraws"):
+        lines.append(f"{why['your_redraws']} picture(s) were rejected and redrawn at your request.")
+    if why.get("reruns"):
+        lines.append(f"The script was written again {why['reruns']} time(s) after pictures existed - new descriptions mean every picture is drawn again.")
+    if why.get("auto_redraws"):
+        lines.append(f"{why['auto_redraws']} picture(s) were redrawn by the picture inspector (it found a problem).")
+    return lines
+
+
 def check_repeat_pictures(led: List[dict], projects: List[dict]) -> List[dict]:
     """Pictures paid for more than once: a project paying for many more pictures than it shows."""
     from app.studio import storage
@@ -97,17 +132,25 @@ def check_repeat_pictures(led: List[dict], projects: List[dict]) -> List[dict]:
     if not rows:
         return []
     waste = sum(r[3] for r in rows)
-    ev = [f"'{(d.get('script') or {}).get('title_en') or d['slug']}': needs ~{need} pictures, paid for {n} "
-          f"(~${w:.2f} extra)" for d, need, n, w in sorted(rows, key=lambda r: -r[3])[:5]]
+    ev, causes = [], Counter()
+    for d, need, n, w in sorted(rows, key=lambda r: -r[3])[:5]:
+        ev.append(f"'{(d.get('script') or {}).get('title_en') or d['slug']}': needs ~{need} pictures, paid for {n} (~${w:.2f} extra)")
+        why = _why_extra_pictures(d)
+        causes.update(why)
+        ev += [f"   why: {x}" for x in _why_text(why)] or ["   why: the log shows no single cause (several runs of the pictures step)"]
+    steps = []
+    if causes.get("style") or causes.get("your_redraws"):
+        steps.append("Decide the visual style before you approve the test picture. Changing it later redraws every picture already drawn.")
+    if causes.get("reruns"):
+        steps.append("Change words on the Script/Voice step, or rewrite only the scenes that need it, instead of re-running the whole script.")
+    steps += ["Redraw single pictures you don't like instead of restarting the pictures step.",
+              "The picture memory already reuses any picture asked for again with the same description, for free."]
     return [_f("repeat-pictures", "cost", "high" if waste > 3 else "medium",
                "Pictures were paid for more than once",
-               "Some videos paid for their pictures two or three times. The picture memory now reuses any picture "
-               "asked for again with the same description for free. Re-running research or the script writes new "
-               "descriptions, so every picture is drawn again - to change a few words, edit the lines instead of "
-               "re-running the script.", ev,
-               {"kind": "steps", "steps": ["Change words on the Script/Voice step instead of re-running the whole script.",
-                                           "Redraw single pictures you don't like instead of restarting the pictures step.",
-                                           "The picture memory now covers identical re-runs automatically."]},
+               "Some videos paid for their pictures two or three times. The reasons found in each video's own log are listed "
+               "under it. The picture memory reuses any picture asked for again with the same description for free; a changed "
+               "look or a new script means new descriptions, so those pictures are drawn again.", ev,
+               {"kind": "steps", "steps": steps},
                waste * _month_factor())]
 
 
@@ -635,10 +678,98 @@ def check_instructions(projects: List[dict]) -> List[dict]:
     return out
 
 
+def check_auto_corrections() -> List[dict]:
+    """What the studio is correcting by itself right now (learned from its own results, no AI call). Shown so it is never silent."""
+    from app.studio import calibration
+    st = calibration.status("")
+    if not st:
+        return []
+    way = "long" if st["ratio"] > 1 else "short"
+    pct = abs(round((st["ratio"] - 1) * 100))
+    return [_f("auto-length", "quality", "good", f"The studio is correcting script length by itself ({pct}% too {way})",
+               f"The AI's first drafts have been coming back about {pct}% too {way}, so each new script now asks for "
+               f"{round(st['asks'] * 100)}% of the target length. This saves the rewrite you would otherwise ask for.",
+               [f"Median of the last {st['samples']} first drafts: {st['ratio']:.2f} × the length asked for",
+                "Switch it off in Settings: 'The studio corrects the script length by itself'"])]
+
+
+def check_ai_efficiency(led: List[dict]) -> List[dict]:
+    """Which kinds of AI call send a lot of text and get none of it back at the cached price. Measured from the spend
+    ledger (no AI call). A repeated START of a prompt is billed at a quarter; so a step that sends thousands of tokens every
+    time with none cached has a prompt whose changing part comes before its fixed part, or whose fixed part is too short."""
+    steps: Dict[str, dict] = {}
+    for e in led:
+        if e.get("kind") != "text":
+            continue
+        name = re.sub(r"\s*\d+[a-z]?$", "", (e.get("step") or "other")).strip() or "other"
+        if name.startswith("agent:"):
+            name = "agents"
+        b = steps.setdefault(name, {"n": 0, "in": 0, "cached": 0, "usd": 0.0})
+        b["n"] += 1
+        b["in"] += int(e.get("in", 0))
+        b["usd"] += float(e.get("usd", 0))
+        m = re.match(r"(\d+) cached", e.get("note", "") or "")
+        b["cached"] += int(m.group(1)) if m else 0
+    out = []
+    for name, b in sorted(steps.items(), key=lambda x: -x[1]["usd"]):
+        avg = b["in"] // max(1, b["n"])
+        share = b["cached"] / max(1, b["in"])
+        # what caching could save: about half of such a prompt is fixed text, billed at a quarter instead of in full
+        save = b["in"] / 1e6 * config.PRICES["text"][0] * 0.5 * 0.75 * (30 / WINDOW_DAYS)
+        if b["n"] < 15 or avg < 4000 or share >= 0.05 or save < 1.0:        # not worth a finding below $1 a month
+            continue
+        out.append(_f(f"ai-prefix-{_slug(name)}", "cost", "medium", f"'{name}' AI calls send {avg:,} tokens each, none at the cached price",
+                      "Gemini bills the repeated start of a prompt at a quarter of the price, but only when that start is identical "
+                      "every time. Here nothing was reused, so each call pays full input price.",
+                      [f"{b['n']} calls in {WINDOW_DAYS} days, about {avg:,} input tokens each ({b['in'] / 1e6:.2f}M in total)",
+                       f"Spent ${b['usd']:.2f}; cached input: {share * 100:.0f}%"],
+                      _code(f"Reorder the '{name}' prompt so everything that stays the same between calls (instructions, rules, "
+                            "rosters, the channel brief) comes first and everything that changes (the chat, the topic, the newest "
+                            "feedback) comes last. Keep the first part byte-identical between calls. Then check the cached share here.",
+                            [f"{b['n']} calls, ~{avg:,} input tokens each, {share * 100:.0f}% cached"], ["app/ai/llm.py", "app/bhim/orchestrator.py"]), save))
+    return out[:4]
+
+
+def check_ai_failures() -> List[dict]:
+    """Prompts and runs that keep failing (from the Tracking page), each with why it fails and what to do. Needs the database."""
+    try:
+        from app.studio import tracking
+        rows = tracking.failures("open", 50) if tracking._db_on() else []
+    except Exception:  # noqa: BLE001
+        return []
+    out = []
+    for r in [x for x in rows if x["occurrences"] >= 3][:5]:
+        out.append(_f(f"track-{r['id']}", "reliability", "high" if r["occurrences"] >= 6 else "medium",
+                      f"{r['agent'] or r['source']} keeps failing ({r['occurrences']} times): {r['why'][:80]}", r["why"],
+                      [f"What to do: {r['fix']}", f"Error: {str(r['error'])[:200]}"],
+                      {"kind": "steps", "steps": [r["fix"], "Details and the prompt that failed: Tracking → Failures."], "link": "#tracking"}))
+    return out
+
+
+def check_chat_memory() -> List[dict]:
+    """BHIM chats that grew very large. The AI only sees a trimmed view of them, but the file is read and written on every message."""
+    from app.bhim import store as bstore
+    out = []
+    try:
+        for s in bstore.list_sessions():
+            p = bstore.sdir(s["id"]) / "session.json"
+            mb = p.stat().st_size / 1e6 if p.exists() else 0
+            if mb >= 2:
+                out.append(_f(f"chat-big-{s['id']}", "memory", "low", f"The chat '{s['title'][:40]}' has grown to {mb:.1f} MB",
+                              "Every message rewrites this file, so it gets slower as it grows. BHIM still sees only its recent part plus a summary.",
+                              [f"{mb:.1f} MB on disk"],
+                              {"kind": "steps", "steps": ["Start a new chat for new work; BHIM carries nothing over except what you tell it.",
+                                                          "Nothing is deleted from this chat."], "link": f"#chat/{s['id']}"}))
+    except Exception:  # noqa: BLE001
+        return []
+    return out[:3]
+
+
 CHECKS = [check_instructions, check_repeat_pictures, check_full_price_pictures, check_inspector_redraws, check_test_attempts,
           check_script_rewrites, check_errors, check_stuck_batches, check_budget, check_experiments, check_settings,
           check_system, check_memory_working, check_stale_jobs, check_expired_trash, check_ux, check_agents,
-          check_tools, check_memory, check_capabilities, check_improvements]
+          check_tools, check_memory, check_capabilities, check_improvements, check_ai_efficiency, check_ai_failures,
+          check_chat_memory, check_auto_corrections]
 ORDER = {"high": 0, "medium": 1, "low": 2, "good": 3}
 
 
@@ -658,22 +789,48 @@ def _write(data: dict) -> None:
     tmp.replace(FILE)
 
 
+HISTORY_CHECKS = {"check_repeat_pictures": ("led", "projects"), "check_full_price_pictures": ("led",), "check_inspector_redraws": ("projects",),
+                  "check_test_attempts": ("projects",), "check_script_rewrites": ("projects",), "check_budget": ("led",),
+                  "check_experiments": ("led",), "check_ai_efficiency": ("led",), "check_instructions": ("projects",)}
+STATE_ARGS = {"check_stuck_batches": ("projects",), "check_stale_jobs": ("projects",)}
+FIXED_KEEP_DAYS = 60
+
+
+def _touched(d: dict) -> float:
+    """When a video last had a script draft written or was created (what a fix can have changed)."""
+    t = 0.0
+    try:
+        t = time.mktime(time.strptime(str(d.get("created_at")), "%Y-%m-%d %H:%M:%S"))
+    except (ValueError, TypeError):
+        pass
+    return max([t] + [float(e.get("at", 0)) for e in (d.get("log") or []) if isinstance(e, dict)])
+
+
+def _args(chk, led: List[dict], projects: List[dict], since: float = 0.0) -> tuple:
+    """The data a check reads; with `since`, only what happened after that moment (after the creator's fix)."""
+    if since:
+        led = [e for e in led if e.get("at", 0) >= since]
+        projects = [d for d in projects if _touched(d) >= since]
+    pool = {"led": led, "projects": projects}
+    return tuple(pool[k] for k in {**HISTORY_CHECKS, **STATE_ARGS}.get(chk.__name__, ()))
+
+
 def audit() -> dict:
     """Run every check (free - local data only) and store the report."""
     led = _ledger()
     projects = _projects()
     from app.core import metrics
     metrics.save()                  # the UX evidence survives a restart
+    fixed_at = _read().get("fixed_at") or {}
     found: List[dict] = []
     coverage = []
     for chk in CHECKS:
-        args = {"check_repeat_pictures": (led, projects), "check_full_price_pictures": (led,),
-                "check_inspector_redraws": (projects,), "check_test_attempts": (projects,),
-                "check_script_rewrites": (projects,), "check_stuck_batches": (projects,), "check_budget": (led,),
-                "check_experiments": (led,), "check_stale_jobs": (projects,),
-                "check_instructions": (projects,)}.get(chk.__name__, ())
         try:
-            got = chk(*args)
+            got = chk(*_args(chk, led, projects))
+            if chk.__name__ in HISTORY_CHECKS:
+                # a problem the creator said they fixed counts only what happened AFTER the fix: it stays closed until it happens again
+                got = [f for f in got if f["id"] not in fixed_at
+                       or any(g["id"] == f["id"] for g in chk(*_args(chk, led, projects, since=fixed_at[f["id"]])))]
             found += got
             coverage.append({"check": chk.__name__.replace("check_", ""), "ok": True, "found": len(got)})
         except Exception as e:  # noqa: BLE001 - one broken check never hides the others
@@ -684,7 +841,8 @@ def audit() -> dict:
         old = _read()
         snoozed = {k: v for k, v in (old.get("snoozed") or {}).items() if v > time.time()}
         resolved = {k: v for k, v in (old.get("resolved") or {}).items() if v > time.time() - 8 * 86400}
-        report = {"at": time.time(), "findings": found, "snoozed": snoozed, "applied": old.get("applied", [])[-50:],
+        fixed_keep = {k: v for k, v in fixed_at.items() if v > time.time() - FIXED_KEEP_DAYS * 86400}
+        report = {"at": time.time(), "fixed_at": fixed_keep, "findings": found, "snoozed": snoozed, "applied": old.get("applied", [])[-50:],
                   "declined": old.get("declined", []), "resolved": resolved, "coverage": coverage}
         _write(report)
     return report
@@ -761,6 +919,33 @@ def apply(fid: str, by: str = "you", recheck: bool = True) -> dict:
         r.setdefault("applied", []).append(entry)
         _write(r)
     return audit() if recheck else r
+
+
+def recheck(fid: str) -> dict:
+    """'I fixed it - check again': look at this problem again now. Problems that count history (old scripts, old spend) count only
+    what happened after this moment, so a real fix clears them; a problem that is about the studio's current state is simply
+    measured again. Fixed -> it is logged under Fixed and hidden (it comes back by itself if it happens again).
+    Returns {"fixed": bool, "finding": the problem if it is still there, else None}."""
+    r = _read()
+    before = next((f for f in r.get("findings", []) if f["id"] == fid), None)
+    if before is None:
+        raise KeyError(fid)
+    with _lock:
+        r = _read()
+        r.setdefault("fixed_at", {})[fid] = time.time()
+        if fid.startswith("error-"):
+            r.setdefault("resolved", {})[fid] = time.time()          # an error is closed the same way as 'Mark fixed'
+        _write(r)
+    after = audit()
+    still = next((f for f in after["findings"] if f["id"] == fid), None)
+    if still is None:
+        with _lock:
+            r = _read()
+            r.setdefault("applied", []).append({"key": uuid.uuid4().hex[:12], "at": time.time(), "id": fid, "title": before["title"],
+                                                "by": "you", "changes": {}, "old": {}, "undoable": False,
+                                                "did": "Checked again: the problem is gone"})
+            _write(r)
+    return {"fixed": still is None, "finding": still}
 
 
 def undo(key: str) -> dict:

@@ -93,6 +93,7 @@ function renderNewVideo(tplId, fromSlug) {
 
     <aside class="card what-next"><h3>What happens next</h3><ol id="nextSteps"></ol>
       <div class="est"><span>Estimated AI cost</span><b id="estCost">-</b><span>Your approvals</span><b id="estApprovals">-</b><span>Queue</span><b id="estQueue">-</b></div>
+      <label class="check" style="margin:10px 0"><input type="checkbox" id="nAuto"> <span><b>🤖 Autopilot</b> <span class="meta">- makes the whole video; you only approve and upload the final one</span></span></label>
       <button class="primary wide" id="createBtn">Create video</button>
       <div class="meta" style="margin-top:8px">Costs are estimates; you see the real spend per project as it happens.</div></aside></div>`;
 
@@ -232,8 +233,8 @@ function renderNewVideo(tplId, fromSlug) {
   };
   // channel → fills the form (everything can still be changed)
   const chSel = $("#nChannel");
-  chSel.innerHTML = `<option value="">No channel - broad general audience</option>`
-    + CHANNELS.map((c) => `<option value="${esc(c.id)}">📺 ${esc(c.name)}${c.handle ? " · " + esc(c.handle) : ""}</option>`).join("");
+  chSel.innerHTML = (ACTIVE_CH ? "" : `<option value="">No channel - broad general audience</option>`)      // a selected profile = that channel
+    + channelChoices().map((c) => `<option value="${esc(c.id)}">📺 ${esc(c.name)}${c.handle ? " · " + esc(c.handle) : ""}</option>`).join("");
   const last = ACTIVE_CH || localStorage.getItem("lastChannel");   // the switcher's channel first
   if (last && CHANNELS.some((c) => c.id === last)) chSel.value = last;
   const applyChannel = () => {
@@ -341,7 +342,7 @@ function renderNewVideo(tplId, fromSlug) {
         still_seconds: $("#nStill") ? +$("#nStill").value : null,
         story_mode: $("#nMode").value, disclaimer: $("#nDisc").checked,
         parts_mode: $("[name=partsMode]:checked")?.value || "episodes",
-        brief: st.brief || null,
+        brief: st.brief || null, autopilot: $("#nAuto").checked,
       });
       await loadOverview();
       openProject(r.slug);

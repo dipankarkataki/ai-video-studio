@@ -98,7 +98,18 @@ def card(d: dict) -> dict:
     return out
 
 
-def cards() -> List[dict]:
+def in_channel(c: dict, by: dict, cid: Optional[str]) -> bool:
+    """Does this card belong to channel `cid`? (None = every channel; a part follows its long video.)"""
+    if not cid:
+        return True
+    ch = c.get("channel_id")
+    if not ch and c.get("part_of"):
+        ch = (by.get(c["part_of"]["id"]) or {}).get("channel_id")
+    return ch == cid
+
+
+def cards(channel: Optional[str] = None) -> List[dict]:
+    """Every project card, or only the ones of one channel profile."""
     out = []
     for p in sorted(storage.PROJECTS_DIR.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
         if not (p / "project.json").exists() or not storage.valid_slug(p.name):
@@ -112,10 +123,10 @@ def cards() -> List[dict]:
     for c in out:
         if c.get("part_of") and c["part_of"]["id"] in by:
             c["series_title"] = by[c["part_of"]["id"]]["title_hi"] or by[c["part_of"]["id"]]["topic"]
-    return out
+    return [c for c in out if in_channel(c, by, channel)]
 
 
-def runs(project_cards: List[dict], chats: List[dict]) -> dict:
+def runs(project_cards: List[dict], chats: List[dict], channel: Optional[str] = None) -> dict:
     today = time.strftime("%Y-%m-%d")
     rows = []
     for c in project_cards:
@@ -142,11 +153,11 @@ def runs(project_cards: List[dict], chats: List[dict]) -> dict:
             rows.append({"type": "chat", "id": ch["id"], "title": ch["title"], "status": "waiting", "step": "BHIM",
                          "message": "BHIM needs your answer", "progress": None})
     from app.core import tasks             # the agents (sync, analysis, story scout, Doctor…) run side by side
-    agents = tasks.listing("*")
+    agents = tasks.listing(channel or "*")      # one channel: its own agents plus the shared ones
     for t in agents:
-        if t["state"] in tasks.ACTIVE or (t["state"] == "error" and time.time() - (t["finished"] or 0) < 86400):
+        if t["state"] in tasks.ACTIVE or (t["state"] in ("error", "stopped") and time.time() - (t["finished"] or 0) < 86400):
             rows.append({"type": "agent", "id": t["id"], "title": t["title"], "kind": t["kind"], "link": t["link"],
-                         "status": {"queued": "queued", "running": "running"}.get(t["state"], "failed"),
+                         "status": {"queued": "queued", "running": "running", "stopped": "stopped"}.get(t["state"], "failed"),
                          "step": AGENT_NAMES.get(t["kind"], t["kind"]), "message": t["error"] or t["message"],
                          "progress": None, "started": t["started"]})
     count = {k: sum(1 for r in rows if r["status"] == k) for k in ("running", "waiting", "queued", "failed", "paused", "stopped")}
@@ -155,4 +166,4 @@ def runs(project_cards: List[dict], chats: List[dict]) -> dict:
 
 AGENT_NAMES = {"sync": "YouTube sync", "analyze": "Growth analysis", "stories": "Story scout", "story": "Story research",
                "demand": "Demand map", "selfcheck": "Self-check", "attention": "Attention model", "autopilot": "Autopilot",
-               "doctor": "Studio Doctor"}
+               "doctor": "Studio Doctor", "reference": "Video study"}

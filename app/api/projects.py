@@ -95,7 +95,7 @@ def create(body: NewProject):
         base = {"topic": body.topic.strip(), "settings": {
             "language_style": body.language_style, "audience": body.audience, "notes": body.notes, "voice": body.voice,
             "pronunciations": {}, "burn_subtitles": bool(prefs.value("BURN_SUBTITLES")), "music_volume": 0.18, "title_card": True,
-            "studio": prefs.snapshot(), "story_mode": mode, "disclaimer": disclaimer,
+            "studio": prefs.snapshot(), "story_mode": mode, "disclaimer": disclaimer, "autopilot": body.autopilot,
             "intro_mode": "channel" if ch and ch.get("intro") else "default",
             "outro_mode": "channel" if ch and ch.get("outro") else "default",
             "genre": body.genre, "ambience_volume": g["bed"], "channel_id": ch["id"] if ch else None,
@@ -112,7 +112,7 @@ def create(body: NewProject):
         "settings": {"duration_min": body.duration_min, "language_style": body.language_style,
                      "audience": body.audience, "notes": body.notes, "voice": body.voice,
                      "pronunciations": {}, "burn_subtitles": bool(prefs.value("BURN_SUBTITLES")), "music_volume": 0.18,
-                     "studio": prefs.snapshot(), "story_mode": mode, "disclaimer": disclaimer,
+                     "studio": prefs.snapshot(), "story_mode": mode, "disclaimer": disclaimer, "autopilot": body.autopilot,
                      "intro_mode": "channel" if ch and ch.get("intro") else "default",
                      "outro_mode": "channel" if ch and ch.get("outro") else "default",
                      "genre": body.genre, "ambience_volume": g["bed"], "channel_id": ch["id"] if ch else None,
@@ -399,6 +399,7 @@ def reopen(slug: str):
 
     def fn(x):
         x["stage"] = "review"
+        x["settings"]["autopilot"] = False        # re-opened to edit by hand
         (x.get("approvals") or {}).pop("final", None)
     storage.update(slug, fn)
     storage.log(slug, "Re-opened for editing by the creator (back to review; approve again when done)")

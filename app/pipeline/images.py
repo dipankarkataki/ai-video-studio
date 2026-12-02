@@ -70,8 +70,10 @@ def framing_fields(sh: dict, script: dict) -> dict:
     """Who is in the picture (known character ids, each once), unnamed extras and the real setting."""
     known = {c["id"] for c in script.get("characters", [])}
     people = list(dict.fromkeys(c for c in (sh.get("people_in_frame") or []) if c in known))
+    from app.studio.assembly_guide import CAMERAS
     return {"people_in_frame": people, "extra_people": max(0, int(sh.get("extra_people") or 0)),
-            "setting": str(sh.get("setting") or "")[:300]}
+            "setting": str(sh.get("setting") or "")[:300],
+            "camera": sh.get("camera") if sh.get("camera") in CAMERAS else None}      # the planner's camera move (None = the editor decides)
 
 
 def write_scene_plan(slug: str, d: dict) -> None:
@@ -199,6 +201,15 @@ def _draw(slug: str, shot_id: str, out: Path, avoid: str = "", fresh: bool = Fal
         gemini.image(_shot_prompt(d, shot, safer, avoid), out, refs=refs, fresh=fresh, size=detail_for(d, shot))
         _update_shot(slug, shot_id, image_prompt_en=safer)
         _log(slug, f"Shot {shot_id}: image prompt rewritten after a safety block")
+
+
+def image_or_reword(slug: str, what: str, prompt: str, out: Path, **kw) -> None:
+    """A picture that was blocked or not returned is asked for once more with a reworded prompt."""
+    try:
+        gemini.image(prompt, out, **kw)
+    except GenerationBlocked as e:
+        gemini.image(llm.rewrite_prompt_safe(prompt, str(e)), out, **kw)
+        _log(slug, f"{what}: drawn after rewording the prompt")
 
 
 def _maybe_revise(slug: str, shot_id: str, kind: str, feedback: str, prompt: Optional[str]) -> None:
@@ -529,7 +540,7 @@ def _draw_character(slug: str, d: dict, ch: dict) -> None:
     if sheet:  # drawn in an earlier part - reuse it so the character looks the same
         shutil.copyfile(sheet, out)
     else:
-        gemini.image(SHEET_PROMPT.format(style=style, who=ch["description_en"]), out)
+        image_or_reword(slug, f"Character {ch['name']}", SHEET_PROMPT.format(style=style, who=ch["description_en"]), out)
         series.save_asset(d, f"char-{ch['id']}", out)
     face = None
     if prefs.for_video(d, "EXPRESSION_SHEETS"):

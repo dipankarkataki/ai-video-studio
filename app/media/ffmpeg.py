@@ -3,7 +3,7 @@ import json
 import re
 import subprocess
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from app.core.config import (BURN_SUBTITLES, FFMPEG, FFPROBE, FONTS_DIR, FPS, HEIGHT, SUBTITLE_FONT_NAME,
                      TITLE_FONT_FILE, WIDTH, pillow_can_shape_devanagari)
@@ -46,11 +46,31 @@ def normalize_clip(src: Path, dst: Path) -> None:
 
 
 KEN_BURNS = ("in", "out", "right", "left")
+# the planner's camera words (app/studio/assembly_guide.py CAMERAS) -> the move the editor performs
+CAMERA_MOVE = {"push_in": "in", "pull_out": "out", "pan_left": "left", "pan_right": "right", "tilt_up": "up", "tilt_down": "down",
+               "static": "static"}
+# what a picture shows -> the move that serves it, when nobody named one (first match wins). Checked on the picture's own description.
+_SCENE_MOVES = (
+    ("up", ("temple", "tower", "statue", "palace", "fort ", "skyscraper", "minaret", "spire", "towering", "monument", "gopuram", "tall ")),
+    ("in", ("close-up", "close up", "extreme close", "portrait", "face", "eyes", "tears", "document", "manuscript", "letter", "scroll",
+            "map ", "clue", "symbol", "amulet", "gem", "stone", "talisman")),
+    ("right", ("wide shot", "establishing", "landscape", "panorama", "aerial", "village", "street", "battlefield", "crowd", "skyline", "market")),
+)
 
 
-def kb_motion(motion_prompt: str, index: int) -> str:
-    """Pick a zoom/pan direction from the shot's motion prompt, else vary it shot by shot."""
+def kb_motion(motion_prompt: str, index: int, camera: Optional[str] = None, context: str = "", previous: Optional[str] = None) -> str:
+    """The move for one still: the planner's `camera` when it set one, else the camera word in the motion text, else what the
+    picture itself calls for (a temple tilts up, a face pushes in, a wide street pans), else a rotation that never repeats the
+    previous move. Returns in | out | left | right | up | down | static."""
+    if camera in CAMERA_MOVE:
+        return CAMERA_MOVE[camera]
     m = (motion_prompt or "").lower()
+    if any(k in m for k in ("tilt up", "tilts up", "crane up", "crane-up", "pans up", "rises to reveal")):
+        return "up"
+    if any(k in m for k in ("tilt down", "tilts down", "crane down", "crane-down", "pans down")):
+        return "down"
+    if any(k in m for k in ("static", "locked off", "locked-off", "holds still", "stays still", "no camera movement", "camera still")):
+        return "static"
     if "pan left" in m or "pans left" in m:
         return "left"
     if "pan right" in m or "pans right" in m:
@@ -59,21 +79,39 @@ def kb_motion(motion_prompt: str, index: int) -> str:
         return "out"
     if any(k in m for k in ("push in", "push-in", "pushes in", "zoom in", "zooms in", "dolly in")):
         return "in"
-    return KEN_BURNS[index % len(KEN_BURNS)]
+    c = (context or "").lower()
+    for move, words in _SCENE_MOVES:
+        if c and any(w in c for w in words):
+            if move == "right" and previous in ("right", "left"):
+                return "left" if previous == "right" else "right"          # one clear direction at a time, alternating
+            return move if move != previous else KEN_BURNS[index % len(KEN_BURNS)]
+    pick = KEN_BURNS[index % len(KEN_BURNS)]
+    return pick if pick != previous else KEN_BURNS[(index + 1) % len(KEN_BURNS)]
+
+
+def _eased(frames: int) -> str:
+    """Progress 0 -> 1 over the shot with ease-in and ease-out (smoothstep): a move starts gently and settles without a stop."""
+    p = f"(on/{frames})"
+    return f"({p}*{p}*(3-2*{p}))"
 
 
 def still_to_clip(image: Path, seconds: float, dst: Path, motion: str = "in", amount: float = 0.12) -> None:
     """Animate a still with a smooth Ken Burns move: zoom in/out or pan left/right."""
     frames = max(1, int(seconds * FPS))
-    p = f"(on/{frames})"  # 0 → 1 over the shot
-    z, x = {
-        "in":    (f"1+{amount}*{p}", "iw/2-(iw/zoom/2)"),
-        "out":   (f"{1 + amount}-{amount}*{p}", "iw/2-(iw/zoom/2)"),
-        "right": (f"{1 + amount}", f"(iw-iw/zoom)*{p}"),
-        "left":  (f"{1 + amount}", f"(iw-iw/zoom)*(1-{p})"),
-    }.get(motion, (f"1+{amount}*{p}", "iw/2-(iw/zoom/2)"))
+    p = _eased(frames)  # 0 → 1 over the shot, easing in and out
+    mid_y = "ih/2-(ih/zoom/2)"
+    still = round(min(0.02, amount / 4), 4)         # a 'static' shot still breathes a little, so it is never a frozen frame
+    z, x, y = {
+        "in":     (f"1+{amount}*{p}", "iw/2-(iw/zoom/2)", mid_y),
+        "out":    (f"{1 + amount}-{amount}*{p}", "iw/2-(iw/zoom/2)", mid_y),
+        "right":  (f"{1 + amount}", f"(iw-iw/zoom)*{p}", mid_y),
+        "left":   (f"{1 + amount}", f"(iw-iw/zoom)*(1-{p})", mid_y),
+        "up":     (f"{1 + amount}", "iw/2-(iw/zoom/2)", f"(ih-ih/zoom)*(1-{p})"),     # the view rises: top of the picture last
+        "down":   (f"{1 + amount}", "iw/2-(iw/zoom/2)", f"(ih-ih/zoom)*{p}"),
+        "static": (f"1+{still}*{p}", "iw/2-(iw/zoom/2)", mid_y),
+    }.get(motion, (f"1+{amount}*{p}", "iw/2-(iw/zoom/2)", mid_y))
     # upscale first so the slow move is smooth (no pixel jitter)
-    vf = (f"scale={WIDTH * 2}:-2,zoompan=z='{z}':x='{x}':y='ih/2-(ih/zoom/2)':"
+    vf = (f"scale={WIDTH * 2}:-2,zoompan=z='{z}':x='{x}':y='{y}':"
           f"d={frames}:s={WIDTH}x{HEIGHT}:fps={FPS},format=yuv420p")
     run(["-loop", "1", "-i", str(image), "-vf", vf, "-frames:v", str(frames), *V_ENC, str(dst)])
 
@@ -82,7 +120,7 @@ def _punch(box: dict, amount: float, frames: int) -> Tuple[str, str, str]:
     """zoompan z/x/y for a punch-in framing on a focal box (x, y, w, h as 0-1), with a slow drift in."""
     span = max(box["w"], box["h"] * 0.9)
     z0 = min(1.4, max(1.15, 0.55 / max(span, 0.05)))     # ≤1.4x keeps a 1920px picture sharp
-    p = f"(on/{frames})"
+    p = _eased(frames)
     z = f"{z0:.3f}+{amount * 0.5:.3f}*{p}"
     cx, cy = box["x"] + box["w"] / 2, box["y"] + box["h"] / 2
     x = f"max(0,min(iw-iw/zoom,{cx:.4f}*iw-iw/zoom/2))"
@@ -143,22 +181,43 @@ MASTER_LUFS = -15.0     # the finished video (YouTube plays at about -14)
 DUCK = "sidechaincompress=threshold=0.06:ratio=2:attack=80:release=700"   # ~3 dB dip while someone speaks
 
 
+# quiet atmosphere layers: dark corners, and a fine moving grain on brightness only
+LOOK_FILTERS = {"vignette": "vignette=angle=PI/6", "grain": "noise=c0s=5:c0f=t+u"}
+
+
 def build_scene(clips: List[Path], audio: Path, total: float, dst: Path, fade: float = 0.35,
                 bed: Optional[Path] = None, bed_volume: float = 0.2, sfx: Optional[Path] = None,
-                sfx_volume: float = 1.0, fade_in: Optional[float] = None) -> None:
+                sfx_volume: float = 1.0, fade_in: Optional[float] = None, fade_out: Optional[float] = None,
+                in_color: str = "black", out_color: str = "black", dissolve_from: Optional[Path] = None,
+                dissolve: float = 0.0, look: Sequence[str] = ()) -> None:
     """Join a scene's clips, then trim/extend the picture to exactly match its narration (+pad).
     `bed` (background sounds for this scene) is mixed under the narration and ducks while someone speaks.
-    `sfx` (this scene's sound effects track) sits on top, not ducked."""
+    `sfx` (this scene's sound effects track) sits on top, not ducked.
+    Joins (the scene's length never changes): fade_in/fade_out seconds through in_color/out_color (0 = none), or
+    `dissolve_from` (a picture: the last frame of the scene before) melting away over the first `dissolve` seconds.
+    `look`: atmosphere layers from LOOK_FILTERS, applied under the fades."""
     list_file = dst.with_suffix(".txt")
     _concat_list(clips, list_file)
-    out_fade = max(0.0, total - fade)
     fin = fade if fade_in is None else fade_in
-    vf = (f"[0:v]tpad=stop_mode=clone:stop_duration={total + 2:.2f},trim=duration={total:.3f},"
-          f"setpts=PTS-STARTPTS,{f'fade=t=in:st=0:d={fin},' if fin > 0 else ''}fade=t=out:st={out_fade:.3f}:d={fade}[v];"
-          f"[1:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I={VOICE_LUFS}:TP=-1.5:LRA=11,"
-          f"aresample=48000,apad,atrim=duration={total:.3f},asetpts=PTS-STARTPTS")
+    fout = fade if fade_out is None else fade_out
+    melt = min(dissolve, total / 3) if dissolve_from else 0.0
+    if melt:
+        fin = 0.0
+    picture = [f"tpad=stop_mode=clone:stop_duration={total + 2:.2f}", f"trim=duration={total:.3f}", "setpts=PTS-STARTPTS",
+               *[LOOK_FILTERS[x] for x in look]]
+    fades = ([f"fade=t=in:st=0:d={fin}:color={in_color}"] if fin > 0 else []) + (
+        [f"fade=t=out:st={max(0.0, total - fout):.3f}:d={fout}:color={out_color}"] if fout > 0 else [])
+    audio_chain = (f"[1:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I={VOICE_LUFS}:TP=-1.5:LRA=11,"
+                   f"aresample=48000,apad,atrim=duration={total:.3f},asetpts=PTS-STARTPTS")
+    vf = f"[0:v]{','.join(picture + ([] if melt else fades))}"
     inputs = ["-f", "concat", "-safe", "0", "-i", str(list_file), "-i", str(audio)]
     mixes, k = ["[voice]"], 2
+    if melt:
+        inputs += ["-loop", "1", "-framerate", str(FPS), "-t", f"{melt:.3f}", "-i", str(dissolve_from)]
+        vf += (f"[base];[{k}:v]{SCALE},format=yuva420p,fade=t=out:st=0:d={melt:.3f}:alpha=1[old];"
+               f"[base][old]overlay=eof_action=pass,{','.join(['format=yuv420p', *fades])}")
+        k += 1
+    vf += f"[v];{audio_chain}"
     if bed and bed_volume > 0:
         inputs += ["-i", str(bed)]
         vf += (f",asplit=2[voice][sc];"
@@ -397,6 +456,19 @@ def quality_check(video: Path, expected_seconds: float, requested_seconds: float
                        "detail": f"peak {mx.group(1)} dB"})
         checks.append({"name": "Narration loud enough", "ok": float(mean.group(1)) > -35,
                        "detail": f"mean {mean.group(1)} dB"})
+    log = _analyse(video, ["-af", "ebur128=peak=true", "-vn"])           # YouTube plays at about -14 LUFS: far off = too quiet or squashed
+    lufs = re.findall(r"I:\s+(-?[\d.]+) LUFS", log)
+    peak = re.findall(r"Peak:\s+(-?[\d.]+) dBFS", log)
+    if lufs:
+        v = float(lufs[-1])
+        checks.append({"name": "Overall loudness suits YouTube", "ok": -20.0 <= v <= -10.0,
+                       "detail": f"{v:.1f} LUFS (YouTube plays at about -14; between -20 and -10 is fine)"
+                                 + (f", true peak {peak[-1]} dB" if peak else "")})
+    log = _analyse(video, ["-t", "6", "-af", "silencedetect=n=-50dB:d=1.5", "-vn"])
+    dead = any(float(x) < 0.2 for x in re.findall(r"silence_start: (-?[\d.]+)", log))
+    checks.append({"name": "Starts without dead air", "ok": not dead,
+                   "detail": "the first 1.5 seconds are silent - viewers may think it is broken" if dead
+                   else "sound begins in the first 1.5 seconds"})
     return checks
 
 

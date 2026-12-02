@@ -8,6 +8,8 @@ the autopilot): each runs on its own worker, so one agent never blocks another.
 - Every task is listed on Runs & queue: queued, running, done or failed, with its latest message.
 - History survives a restart (workspace/agent-tasks.json, last KEEP tasks); a task that was running when the studio
   stopped is listed as interrupted - never shown as still running.
+- A queued or running task can be stopped: it uses the same checkpoints as a video's Stop (before every AI call and at
+  each progress message), so nothing more is paid for; a call already in flight finishes.
 Video steps have their own per-video queue (app/pipeline/jobs.py): different videos run side by side.
 """
 import contextvars
@@ -19,7 +21,7 @@ from collections import OrderedDict
 from contextlib import contextmanager
 from typing import Callable, Dict, Iterable, List, Optional
 
-from app.core import config, logs
+from app.core import cancel, config, logs
 
 MAX_RUNNING = 4
 KEEP = 60                       # finished tasks kept for the Runs page
@@ -98,14 +100,34 @@ def find(key: str) -> Optional[dict]:
         return _public(t) if t else None
 
 
+def stop(tid: str) -> Optional[dict]:
+    """Ask a queued or running task to stop. None = no such task; a finished one is returned unchanged."""
+    with _guard:
+        t = _tasks.get(tid)
+        if not t:
+            return None
+        if t["state"] in ACTIVE:
+            cancel.stop(f"task:{tid}")
+            t["message"] = "Stopping… (the call already in progress finishes first)"
+        return _public(t)
+
+
+def _acquire(lock) -> None:
+    """Wait for a lock or a free slot, giving up at once if the task is stopped meanwhile."""
+    while not lock.acquire(timeout=0.2):
+        cancel.check()
+
+
 def submit(kind: str, title: str, fn: Callable[[Callable[[str], None]], Optional[str]], *, key: str = "",
            locks: Iterable[str] = (), scope: Optional[str] = None, link: str = "", joins: Iterable[str] = (),
-           quiet: bool = False) -> dict:
+           quiet: bool = False, retry: Optional[dict] = None) -> dict:
     """Start `fn(say)` in the background and return the task at once.
     key   - identity: asking again while it's queued/running returns the same task (default: kind + scope);
     joins - other keys that already cover this work (e.g. an analysis is part of a running sync);
     locks - data it touches: tasks sharing a lock run one after the other;
-    quiet - a routine check: forgotten when it finishes with nothing to report (fn returned None)."""
+    quiet - a routine check: forgotten when it finishes with nothing to report (fn returned None);
+    retry - how to start it again (kept with the history, so a failed or interrupted task can be restarted even after
+            the studio was restarted): {"type": "agent"|"story"|"sounds", ...}."""
     key = key or f"{kind}:{scope or 'all'}"
     with _guard:
         for k in (key, *joins):
@@ -114,33 +136,53 @@ def submit(kind: str, title: str, fn: Callable[[Callable[[str], None]], Optional
                 return _public(same)
         t = {"id": uuid.uuid4().hex[:12], "kind": kind, "key": key, "title": title, "scope": scope, "link": link,
              "state": "queued", "message": "Waiting to start…", "created": time.time(), "started": None,
-             "finished": None, "error": None, "result": None, "_quiet": quiet}
+             "finished": None, "error": None, "result": None, "retry": retry, "_quiet": quiet}
         _tasks[t["id"]] = t
         _trim()
     _persist()
+    from app.studio import tracking
+    tracking.run(t["id"], "queued", kind=kind, name=title, scope=scope)
     ctx = contextvars.copy_context()           # keeps the caller's channel/YouTube account scope
     names = sorted(set(n for n in locks if n))
 
+    token = (f"task:{t['id']}", cancel.epoch(f"task:{t['id']}"))
+
     def say(msg: str) -> None:
+        cancel.check()                          # a checkpoint: stop here if the creator pressed Stop
         t["message"] = str(msg)[:300]
 
+    def run_it():
+        cancel.token.set(token)                 # inside ctx: every AI call of this task checks it too
+        return fn(say)
+
     def work():
+        cancel.token.set(token)
         try:
             for n in names:                    # wait for any task using the same data
                 lk = _lock(n)
                 if not lk.acquire(blocking=False):
                     say("Queued - waiting for another task on the same data to finish…")
-                    lk.acquire()
+                    _acquire(lk)
                 t.setdefault("_held", []).append(lk)
-            with _slots:
+            _acquire(_slots)
+            try:
+                cancel.check()
                 t.update(state="running", started=time.time(), message="Starting…")
                 _persist()
-                result = ctx.run(fn, say)
+                tracking.run(t["id"], "running", kind=kind)
+                result = ctx.run(run_it)
+            finally:
+                _slots.release()
             t.update(state="done", finished=time.time(), result=(str(result)[:300] if result else None),
                      message=(str(result)[:300] if result else "Finished"))
+            tracking.run(t["id"], "done", kind=kind, message=t["message"])
+        except cancel.Stopped:
+            t.update(state="stopped", finished=time.time(), message="Stopped by you - nothing more is spent")
+            tracking.run(t["id"], "stopped", kind=kind, message=t["message"])
         except Exception as e:  # noqa: BLE001 - a failed task is reported, never crashes the studio
             eid = logs.record(f"task.{kind}", e)
             t.update(state="error", finished=time.time(), error=f"{str(e)[:300]} (error {eid})", message="Failed")
+            tracking.run(t["id"], "error", kind=kind, error=str(e), fp=tracking.failure("agent-task", e, agent=kind, step=kind))
             log.warning("task %s failed: %s", kind, str(e)[:200])
         finally:
             for lk in reversed(t.pop("_held", [])):

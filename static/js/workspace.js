@@ -146,15 +146,29 @@ async function renderRunsPage() {
         <td><span class="pill ${pill[x.status]}">${esc(x.status === "waiting" ? "waiting on you" : x.status)}</span></td>
         <td>${x.progress != null ? `<div class="progress"><span style="width:${Math.round(x.progress * 100)}%"></span></div>` : x.status === "running" ? `<div class="progress"><span style="width:12%"></span></div>` : ""}</td>
         <td class="meta">${esc(x.step || "")}${x.queue?.length ? ` · next: ${esc(x.queue.join(", "))}` : ""}</td>
-        <td style="text-align:right;white-space:nowrap">${x.type === "agent" ? `<button class="small">Open</button>` : ["running", "queued"].includes(x.status)
-          ? (x.type === "chat" ? `<button class="small danger" data-action='${esc(JSON.stringify({ label: "Stop", method: "POST", url: `/api/bhim/sessions/${x.id}/cancel` }))}'>■ Stop</button>`
+        <td style="text-align:right;white-space:nowrap">${["running", "queued"].includes(x.status)
+          ? (x.type === "agent" ? `<button class="small danger" data-tstop="${esc(x.id)}">■ Stop</button>`
+            : x.type === "chat" ? `<button class="small danger" data-action='${esc(JSON.stringify({ label: "Stop", method: "POST", url: `/api/bhim/sessions/${x.id}/cancel` }))}'>■ Stop</button>`
             : `<button class="small danger" data-stop="${esc(x.id)}">■ Stop</button>`) + " " : ""}${x.attention && !x.attention.action.open ? actBtn(x.attention.action) : `<button class="small">Open</button>`}</td></tr>`).join("")
         || `<tr><td colspan="5" class="meta" style="text-align:center;padding:28px">${RFILTER === "active" ? "Nothing running right now." : RFILTER === "waiting" ? "Nothing is waiting for you." : "Nothing has stopped."}</td></tr>`}</table></div>
     ${runsAgents(r.agents || [])}<div id="factoryBox"></div>`;
   loadFactory();
   $$("[data-rtab]").forEach((b) => (b.onclick = () => { RFILTER = b.dataset.rtab; renderRunsPage(); }));
-  $$("[data-go]").forEach((tr) => (tr.onclick = (e) => { if (!e.target.closest("[data-action]")) location.hash = tr.dataset.go; }));
-  $$("[data-ago]").forEach((tr) => (tr.onclick = () => { location.hash = tr.dataset.ago; }));
+  $$("[data-go]").forEach((tr) => (tr.onclick = (e) => { if (!e.target.closest("[data-action],[data-tstop]")) location.hash = tr.dataset.go; }));
+  $$("[data-ago]").forEach((tr) => (tr.onclick = (e) => { if (!e.target.closest("[data-retry],[data-tstop]")) location.hash = tr.dataset.ago; }));
+  $$("[data-tstop]").forEach((b) => (b.onclick = async () => {
+    b.disabled = true;
+    try {
+      const s = await api("POST", `/api/tasks/${b.dataset.tstop}/stop`);
+      toast(s.stopped ? "Stopping - nothing more is spent" : "It had already finished");
+    } catch (e) { toast("⚠️ " + e.message); }
+    renderRunsPage();
+  }));
+  $$("[data-retry]").forEach((b) => (b.onclick = async () => {
+    b.disabled = true;
+    try { await api("POST", `/api/tasks/${b.dataset.retry}/retry`); toast("Restarted - it is running again"); } catch (e) { toast("⚠️ " + e.message); }
+    renderRunsPage();
+  }));
   runsTimer = setTimeout(() => { if (ROUTE[0] === "runs") renderRunsPage(); }, c.running || c.queued ? 4000 : 15000);
 }
 
@@ -191,16 +205,19 @@ async function loadFactory() {
 
 // the agents: each runs on its own worker, side by side; tasks on the same data take turns
 function runsAgents(list) {
-  const icon = { queued: "⏳", running: "▶", done: "✓", error: "⚠️" };
-  const pill = { queued: "", running: "run", done: "ok", error: "bad" };
+  const icon = { queued: "⏳", running: "▶", done: "✓", error: "⚠️", stopped: "■" };
+  const pill = { queued: "", running: "run", done: "ok", error: "bad", interrupted: "bad", stopped: "wait" };
   const ago = (t) => { const s = Math.max(0, Date.now() / 1000 - t); return s < 60 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`; };
   return `<h2>🤖 Agents</h2><div class="meta" style="margin:-6px 0 10px">Every agent works in the background on its own - starting one never waits for
       another, except two that use the same channel's data (they take turns, so nothing collides). Asking for the same work twice joins the one already running.</div>
-    <div class="card flush"><table class="grid"><tr><th>Agent task</th><th>Status</th><th>Latest</th><th>When</th></tr>
+    <div class="card flush"><table class="grid"><tr><th>Agent task</th><th>Status</th><th>Latest</th><th>When</th><th></th></tr>
     ${list.map((t) => `<tr class="click" data-ago="${esc(t.link || "#runs")}"><td><b>${esc(t.title)}</b></td>
       <td><span class="pill ${pill[t.state] || ""}">${icon[t.state] || ""} ${esc(t.state)}</span></td>
-      <td class="meta">${esc(t.error || t.message || "")}</td><td class="meta">${ago(t.finished || t.started || t.created)}</td></tr>`).join("")
-      || `<tr><td colspan="4" class="meta" style="text-align:center;padding:20px">No agent tasks yet.</td></tr>`}</table></div>`;
+      <td class="meta">${esc(t.error || t.message || "")}</td><td class="meta">${ago(t.finished || t.started || t.created)}</td>
+      <td style="text-align:right;white-space:nowrap">${["queued", "running"].includes(t.state)
+        ? `<button class="small danger" data-tstop="${esc(t.id)}">■ Stop</button>` : ["error", "interrupted", "stopped"].includes(t.state) && t.retry
+        ? `<button class="small primary" data-retry="${esc(t.id)}">↻ Restart</button>` : ""}</td></tr>`).join("")
+      || `<tr><td colspan="5" class="meta" style="text-align:center;padding:20px">No agent tasks yet.</td></tr>`}</table></div>`;
 }
 
 // ------------------------------------------------------------------ Library

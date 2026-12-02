@@ -32,6 +32,19 @@ def apply_fix(fid: str):
     return doctor.report()
 
 
+@router.post("/api/doctor/{fid}/recheck")
+def recheck(fid: str):
+    """'I fixed it - check again': the Doctor looks at this problem again (free). Fixed → it is hidden and logged."""
+    try:
+        res = doctor.recheck(fid)
+    except KeyError:
+        raise HTTPException(404, "That finding is gone - check again.")
+    f = res["finding"]
+    msg = ("✓ Fixed - the Doctor checked again and found nothing. It comes back by itself if the problem returns." if res["fixed"] else
+           f"Still found: {(f['evidence'] or [f['detail']])[0]}")
+    return {"fixed": res["fixed"], "message": msg, "report": doctor.report(max_age_h=1e9)}
+
+
 @router.post("/api/doctor/undo")
 def undo_fix(key: str):
     try:

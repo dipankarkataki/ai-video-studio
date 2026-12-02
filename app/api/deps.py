@@ -20,6 +20,9 @@ def _busy(d: dict) -> bool:
 
 
 def _require_idle(d: dict) -> None:
+    # Autopilot takes its step from inside the one that just finished, so only recorded work counts then
+    if jobs.BY.get() == "autopilot" and not d.get("queue") and (d.get("job") or {}).get("state") != "running":
+        return
     if _busy(d):
         raise HTTPException(409, "A step is already running for this project - wait for it to finish.")
 

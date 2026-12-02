@@ -110,7 +110,8 @@ def start(kind: str, profile: Optional[str] = None, title: str = "", quiet: bool
             return a.run(say)
 
     return tasks.submit(kind, title or a.title, work, scope=scope, link=a.link, quiet=quiet,
-                        locks=[x.format(p=p) for x in a.locks], joins=[x.format(p=p) for x in a.joins])
+                        locks=[x.format(p=p) for x in a.locks], joins=[x.format(p=p) for x in a.joins],
+                        retry={"type": "agent", "kind": kind, "profile": scope})
 
 
 def status(profile: Optional[str] = "*") -> List[dict]:

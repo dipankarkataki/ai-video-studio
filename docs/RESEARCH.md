@@ -59,3 +59,29 @@ and many paid calls.
 Faceless channels and AI-drama pipelines lock a reference set per character, keep scenes to one or two characters, and
 check every picture; the "AI slop" policy risk is real, so variation across videos matters (the variation guard covers it).
 See [REMOTE_ACCESS_PLAN.md](REMOTE_ACCESS_PLAN.md) for the paused remote-access work.
+
+## 6. AI videos made for posting online (2 Dec 2026)
+
+What was read: a quality-check checklist for AI video ([Magic Hour](https://magichour.ai/blog/ai-video-quality-assurance-checklist)),
+a story-and-character guide ([Genra on DEV](https://dev.to/genra_ai/how-to-create-ai-animated-stories-complete-guide-to-ai-storytelling-videos-in-2026-i1j);
+vendor article), and YouTube's own pages ([disclosing GenAI content](https://support.google.com/youtube/answer/14328491),
+[monetization policies](https://support.google.com/youtube/answer/1311392)). Two other pages could not be read (one 404, one
+403) and a checklist behind a sign-up form was not read. Almost all production advice is from vendors; the YouTube pages are
+the firm part.
+
+| What the sources say | What the studio already did | Gap | Done |
+|---|---|---|---|
+| Freeze the brief; split hard requirements from preferences; approve in order (story, identity, motion, text, sound, delivery) | Content rules, checks and an approval step at every stage | The order and the accept / fix-once / reject rule were not written down for the agents | New skill `accept-or-reject` |
+| Settle still pictures before motion; storyboard as quality control | Pictures are inspected and approved before the video is made; one automatic redraw | none | - |
+| Identity must hold at start, middle and end; hands, text, clothing are where AI breaks | Picture inspector, character sheets, same-person check | none | - |
+| Fewer characters for short videos (1-2 for a minute, 2-3 for 3-5 min, 3-5 for 8-15 min); extra characters are the main cause of drift | Nothing | **Gap** | Advisor tip when the cast is larger than the length suits |
+| Loudness near YouTube's playback level; audible at the start; check the finished file | Clipping, narration level, black and frozen frames | Overall loudness and a silent start were not checked | Two new free checks (measured on two finished videos: -15 LUFS, both pass) |
+| Disclose realistic AI content; exempt: clearly unreal content and small edits; disclosing does not cost reach | Every upload declares altered/synthetic; a line in the publish notes | none (the default is the safe one) | Written into skill `youtube-ai-rules` |
+| Not paid: template-like, repetitive, same-situation-same-outcome, stitched clips with no arc, AI "experts" | Variation guard compares each script with the channel's last 8 | The review did not look for a missing arc, the same situation repeated, or an AI expert persona | Added to the existing script review (no extra call); skill `youtube-ai-rules` |
+| Log tools, versions, settings, rejected attempts | Guideline versions and every paid call are kept | Which models made a video was not kept | `made_with` is stored on every new video |
+| Good news should be visible | Only failures were shown | - | "All quality checks passed" with a final watch-once reminder |
+| Use your own channel's retention as the baseline; no universal number | Report card measures predictions against real results | none | - |
+
+Not done, on purpose: AI-video generation settings (out of scope for now), a vision-model check of every picture beyond the
+existing inspector (paid calls), and automatic audio fade checks (both finished videos end with the outro clip at normal
+level, so such a check would only raise false alarms).

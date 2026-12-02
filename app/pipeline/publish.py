@@ -13,6 +13,7 @@ from app.media import ffmpeg as media
 from app.studio import series
 from app.media import sfx
 from app.studio import episodes, storage
+from app.pipeline.images import image_or_reword
 from app.pipeline.jobs import _channel_brief, _log, _p, _progress
 
 
@@ -329,8 +330,8 @@ def make_thumbnails(slug: str, d: dict, meta: dict) -> dict:
     """Two copies: publish/thumbnail.jpg (no text) and publish/thumbnail-title.jpg (with the video title)."""
     pub = _p(slug) / "publish"
     raw = pub / ".thumbnail.png"
-    gemini.image(f"{d['script']['style_bible']}\n\nYouTube thumbnail, bold, high contrast, dramatic lighting. "
-                 f"{meta['thumbnail_prompt_en']}", raw)
+    image_or_reword(slug, "Thumbnail", f"{d['script']['style_bible']}\n\nYouTube thumbnail, bold, high contrast, "
+                    f"dramatic lighting. {meta['thumbnail_prompt_en']}", raw)
     _save_jpg(raw, pub / "thumbnail.jpg")
     raw.unlink(missing_ok=True)
     title = d["settings"].get("thumbnail_title") or d["script"]["title_hi"]

@@ -43,7 +43,7 @@ def ask_bhim(slug: str, task: str, upload_ids: List[str]) -> str:
     files = []
     pdir = storage.project_dir(slug)
     for uid in upload_ids or []:
-        u = next((x for x in d.get("uploads", []) if x["id"] == uid), None)
+        u = next((x for x in d.get("attachments", []) if x["id"] == uid), None)
         if not u:
             continue
         src = pdir / u["path"]

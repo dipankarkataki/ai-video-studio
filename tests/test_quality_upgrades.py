@@ -167,3 +167,20 @@ def test_video_features_are_counted_from_the_project(studio):
     assert f["pictures_per_minute"] == 6.0 and f["sound_effects_per_minute"] == 1.0
     assert f["dialogue_share_pct"] == 50 and f["emotional_lines"] == 1 and f["opening_pictures"] == 3
     assert growth.video_features(None) == {}
+
+
+def test_the_advisor_list_shrinks_as_drafts_improve_instead_of_growing():
+    from app.pipeline import script as sp
+    mk = lambda p, sev="warn", cat="language": {"scene_id": 1, "severity": sev, "category": cat, "problem": p, "suggestion": "x"}
+    first = [mk(f"problem number {i} is different", "warn") for i in range(10)] + [mk("tiny polish", "info")]
+    shown = sp.converge(first, [], [])
+    assert len(shown) == 8                                           # the first check is capped
+    applied = ["Apply these fixes: Scene 1: problem number 0 is different -> x"]
+    again = [mk("problem number 0 is different"), mk("problem number 1 is different"), mk("small taste point", "info"),
+             mk("graphic content for kids", "info", "safety"), mk("new real issue here", "important")]
+    out = sp.converge(again, applied, shown)
+    texts = [x["problem"] for x in out]
+    assert "problem number 0 is different" not in texts              # already applied
+    assert "problem number 1 is different" not in texts              # shown last time, not a new finding
+    assert "small taste point" not in texts                          # polish is dropped after the first revision
+    assert "new real issue here" in texts and "graphic content for kids" in texts

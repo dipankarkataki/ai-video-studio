@@ -124,3 +124,21 @@ def test_publish_page_lists_ready_then_published(ready):
     p = publish_page.publish_list()
     assert not any(x["slug"] == ready for x in p["ready"])
     assert next(x for x in p["done"] if x["slug"] == ready)["status"]["state"] == "scheduled"
+
+
+def test_attached_files_and_youtube_uploads_no_longer_share_one_key(studio):
+    """The assistant's attached files and the YouTube upload records both lived in project['uploads'] (a list and a dict): a
+    video that was uploaded broke the assistant and its page, and one with attached files broke the upload."""
+    from app.studio import assistant, storage
+    storage.create_project("old", {"stage": "review", "topic": "t", "settings": {},
+                                   "uploads": [{"id": "a1", "name": "x.png", "mime": "image/png", "path": "uploads/a1.png"}]})
+    d = storage.load("old")                                    # a project written before the fix is converted when it is read
+    assert d["attachments"][0]["id"] == "a1" and d["uploads"] == {}
+    storage.update("old", lambda x: x["uploads"].__setitem__("video", {"video_id": "abc", "url": "https://youtu.be/abc"}))
+    d = storage.load("old")
+    assert d["uploads"]["video"]["video_id"] == "abc" and d["attachments"][0]["id"] == "a1"
+    import base64
+    item = assistant.save_upload("old", "n.txt", "text/plain", base64.b64encode(b"hello").decode())   # attaching after an upload works
+    d = storage.load("old")
+    assert [a["id"] for a in d["attachments"]] == ["a1", item["id"]] and d["uploads"]["video"]["video_id"] == "abc"
+    assert assistant._upload(d, item["id"])["name"] == "n.txt"

@@ -191,6 +191,15 @@ def review(d: dict) -> List[dict]:
                  _a("Apply", "POST", f"{P}/script/revise", {"feedback": _fix_request([x])},
                     confirm="Revise the script with this suggestion? A new draft is written and checked again.")
                  if fixable else None, key=f"ai-{i}")
+        rounds = len(d.get("revisions") or [])
+        if fixable and not any(x["severity"] != "info" for x in issues):
+            _tip(tips, "fixed", "The check found nothing that needs fixing",
+                 (f"Checked after {rounds} revision(s). " if rounds else "") + "Anything left is a matter of taste: "
+                 "approve the script, or tell BHIM what you would still change.", key="review-clean")
+        elif rounds >= 3:
+            _tip(tips, "info", f"This is draft {d.get('script_version')} after {rounds} rewrites",
+                 "Each rewrite can change things that were already right. If the draft is close, approve it and fix "
+                 "the last points by hand or with the Video Assistant.", key="diminishing")
         if fixable and len(issues) > 1:
             _tip(tips, "warn" if any(x["severity"] != "info" for x in issues) else "info",
                  f"Apply all {len(issues)} suggestions in one revision",

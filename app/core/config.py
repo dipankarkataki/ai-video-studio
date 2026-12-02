@@ -93,6 +93,13 @@ TITLE_FONT_FILE = FONTS_DIR / "Mukta-Bold.ttf"
 
 PROJECTS_DIR.mkdir(exist_ok=True)
 
+def _works(binary: str) -> bool:
+    try:
+        return subprocess.run([binary, "-version"], capture_output=True, timeout=20).returncode == 0
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+        return False
+
+
 def _has_filter(binary: str, name: str) -> bool:
     try:
         out = subprocess.run([binary, "-hide_banner", "-filters"], capture_output=True, text=True, timeout=20).stdout
@@ -108,10 +115,12 @@ def _pick_ffmpeg() -> str:
     if chosen:
         return chosen
     normal = shutil.which("ffmpeg") or "ffmpeg"
-    for cand in (normal, "/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg", "/usr/local/opt/ffmpeg-full/bin/ffmpeg"):
-        if (cand == normal or Path(cand).exists()) and _has_filter(cand, "subtitles"):
+    cands = [c for c in (normal, "/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg", "/usr/local/opt/ffmpeg-full/bin/ffmpeg")
+             if (c == normal or Path(c).exists()) and _works(c)]
+    for cand in cands:
+        if _has_filter(cand, "subtitles"):
             return cand
-    return normal
+    return cands[0] if cands else normal
 
 
 FFMPEG = _pick_ffmpeg()

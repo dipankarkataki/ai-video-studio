@@ -63,6 +63,8 @@ def write_script(slug: str, feedback: str = "") -> None:
         data["script"] = script
         data["script_version"] = version
         data["stage"] = "script"
+        if feedback:     # what was asked for, so the next check knows what is already dealt with
+            data["revisions"] = [*data.get("revisions", []), {"v": version, "feedback": feedback[:2500]}][-8:]
         data.setdefault("log", []).append({"at": time.time(), "event": f"Script draft v{version} written"
                                            + (f" (feedback: {feedback[:150]})" if feedback else "")})
     storage.update(slug, fn)
@@ -91,26 +93,59 @@ def review_script(slug: str) -> None:
     """The Advisor's AI check of the current draft (one light text call). Suggestions only; never blocks."""
     d = storage.load(slug)
     _progress(slug, 1, 1, "Checking the draft for facts, safety, hook and pronunciation…")
+    done = [x["feedback"] for x in d.get("revisions", [])]
+    rounds = len(done)
     try:
         r = llm.review_script(d["script"], d["settings"].get("genre", ""), d["settings"],
                               None if (d.get("research") or {}).get("skipped") else d.get("research"),
-                              channel_brief=_channel_brief(d) + _calibration())
+                              channel_brief=_channel_brief(d) + _calibration(), already_done=done)
     except QuotaExhausted:
         raise
     except Exception as e:  # noqa: BLE001 - a failed review must never cost the creator the draft
         _log(slug, f"Script review skipped: {str(e)[:150]}")
         return
+    issues = converge(r.get("issues", []), done, (d.get("review") or {}).get("issues", []))
     storage.update(slug, lambda x: x.__setitem__("review", {"version": d.get("script_version"), "at": time.time(),
-                                                           "summary": r.get("summary", ""),
-                                                           "issues": r.get("issues", [])[:12],
+                                                           "summary": r.get("summary", ""), "round": rounds,
+                                                           "issues": issues,
                                                            "impact": r.get("impact") or {},
                                                            "flags": r.get("flags") or []}))
-    _log(slug, f"Script reviewed: {len(r.get('issues', []))} suggestion(s)")
+    _log(slug, f"Script reviewed: {len(issues)} suggestion(s)" + (f" ({len(r.get('issues', [])) - len(issues)} repeats or "
+         "minor points left out)" if len(r.get("issues", [])) > len(issues) else ""))
     try:
         from app.studio import quality
         quality.remember_failures(storage.load(slug))        # free: real examples of what went wrong, for later checks
     except Exception as e:  # noqa: BLE001 - keeping examples never matters more than the draft
         _log(slug, f"Examples not kept: {str(e)[:100]}")
+
+
+MAX_ISSUES = (8, 5, 3)       # how many suggestions a first, second and later check may show
+
+
+def _same(a: str, b: str) -> bool:
+    import difflib
+    a, b = a.lower().strip(), b.lower().strip()
+    return a == b or difflib.SequenceMatcher(None, a, b).ratio() > 0.6
+
+
+def converge(issues: list, applied: list, earlier: list) -> list:
+    """Make the list shrink as the draft improves (free, no AI): leave out a point that was already applied or already
+    shown for an earlier draft and not repeated verbatim as important; after the first revision only real problems
+    (not "info" polish) are shown; each round shows fewer, most important first."""
+    rounds = len(applied)
+    seen = [x.get("problem", "") for x in earlier]
+    rank = {"important": 0, "warn": 1, "info": 2}
+    keep = []
+    for x in sorted(issues, key=lambda i: rank.get(i.get("severity"), 2)):
+        p = x.get("problem", "")
+        if any(p and p[:60] in fb for fb in applied):
+            continue                                              # the creator already asked for exactly this
+        if x.get("severity") != "important" and any(_same(p, q) for q in seen if q):
+            continue                                              # shown before for the last draft: not a new finding
+        if rounds >= 1 and x.get("severity") == "info" and x.get("category") not in ("safety", "youtube_policy"):
+            continue
+        keep.append(x)
+    return keep[:MAX_ISSUES[min(rounds, len(MAX_ISSUES) - 1)]]
 
 
 def _calibration() -> str:

@@ -50,6 +50,7 @@ def test_an_ffmpeg_that_can_burn_subtitles_is_found_by_itself(monkeypatch, tmp_p
     monkeypatch.setattr(config.shutil, "which", lambda n: "/usr/bin/ffmpeg" if n == "ffmpeg" else None)
     monkeypatch.setattr(config, "_has_filter", lambda binary, name: binary == str(full))
     monkeypatch.delenv("FFMPEG_BIN", raising=False)
+    monkeypatch.setattr(config, "_works", lambda binary: True)
     real_exists = config.Path.exists
     monkeypatch.setattr(config.Path, "exists", lambda self: True if str(self) == "/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg" else real_exists(self))
     assert config._pick_ffmpeg() == "/usr/bin/ffmpeg"                  # neither has the filter in this case: keep the normal one
@@ -57,6 +58,9 @@ def test_an_ffmpeg_that_can_burn_subtitles_is_found_by_itself(monkeypatch, tmp_p
     assert config._pick_ffmpeg() == "/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg"
     monkeypatch.setattr(config, "_has_filter", lambda binary, name: True)
     assert config._pick_ffmpeg() == "/usr/bin/ffmpeg"                  # the normal one already can: nothing changes
+    monkeypatch.setattr(config, "_works", lambda binary: binary != "/usr/bin/ffmpeg")     # the normal one is broken (a bad install)
+    monkeypatch.setattr(config, "_has_filter", lambda binary, name: False)
+    assert config._pick_ffmpeg() == "/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg"          # a copy that can't start is never chosen
     monkeypatch.setenv("FFMPEG_BIN", "/custom/ffmpeg")
     assert config._pick_ffmpeg() == "/custom/ffmpeg"
 

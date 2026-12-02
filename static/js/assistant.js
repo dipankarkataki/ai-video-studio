@@ -12,7 +12,7 @@ function renderAssistant(force = false) {
   if (!force && sig === asSig) return;
   asSig = sig;
   const box = $("#asLog");
-  const ups = Object.fromEntries((data.uploads || []).map((u) => [u.id, u]));
+  const ups = Object.fromEntries((Array.isArray(data.attachments) ? data.attachments : []).map((u) => [u.id, u]));
   const thumbs = (ids) => (ids || []).map((id) => ups[id]).filter(Boolean).map((u) => u.mime.startsWith("image/")
     ? `<img src="${file(u.path)}" title="${esc(u.name)}">` : `<span class="chip">📎 ${esc(u.name)}</span>`).join("");
   box.innerHTML = (log.length ? "" : `<div class="msg-a">Hi! I'm BHIM, working on this video. Tell me what to change, or say "stop" to stop what's running:

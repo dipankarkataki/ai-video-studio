@@ -58,11 +58,21 @@ def create_project(slug: str, data: dict) -> dict:
     return data
 
 
+def split_uploads(d: dict) -> dict:
+    """Attached files (a list the Video Assistant kept under "uploads") move to "attachments"; "uploads" stays the dict of
+    YouTube upload records. Safe to call on any project, new or old."""
+    u = d.get("uploads")
+    if isinstance(u, list):
+        d["attachments"] = [*d.get("attachments", []), *u]
+        d["uploads"] = {}
+    return d
+
+
 def load(slug: str) -> dict:
     path = project_dir(slug) / "project.json"
     if not path.exists():
         raise FileNotFoundError(slug)
-    return json.loads(path.read_text(encoding="utf-8"))
+    return split_uploads(json.loads(path.read_text(encoding="utf-8")))
 
 
 LOG_KEEP = 300  # recent log entries kept in project.json; older ones move to log-archive.jsonl

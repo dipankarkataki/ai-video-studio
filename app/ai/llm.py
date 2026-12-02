@@ -892,7 +892,8 @@ REVIEW_SCHEMA = {
 }
 
 
-def review_script(script: dict, genre: str, settings: dict, research: Optional[dict], channel_brief: str = "") -> dict:
+def review_script(script: dict, genre: str, settings: dict, research: Optional[dict], channel_brief: str = "",
+                  already_done: Optional[List[str]] = None) -> dict:
     """An editor's check of a draft: facts not backed by research, safety and YouTube policy risks, a weak hook,
     pacing against the target length, unnatural Hindi, continuity, words the voice may mispronounce.
     It only suggests - the creator decides."""
@@ -922,10 +923,16 @@ def review_script(script: dict, genre: str, settings: dict, research: Optional[d
         "or far from its time. READ-ALOUD TEST: imagine a narrator speaking every line; flag (category 'language') "
         "lines that sound written, not spoken (formal or bookish Hindi where a person would say it simply), "
         "sentences too long to say in one breath, and the same sentence shape or opening word repeated line after "
-        "line; flag (category 'pacing') any stretch of about 15 seconds with no new fact, turn or question.",
+        "line; flag (category 'pacing') any stretch of about 15 seconds with no new fact, turn or question.\n"
+        "KEEP THE LIST SHORT AND HONEST: list a point only if an ordinary viewer would notice it or it breaks a rule; "
+        "leave out taste, polish and alternative phrasings. When changes were already asked for (given below), treat "
+        "them as done: do not raise them again unless the draft still clearly fails at them (say so once, as "
+        "important). Do not invent new minor problems to replace fixed ones; a draft that is good enough returns no issues.",
         (channel_brief + "\n\n" if channel_brief else "") + f"Genre: {g['label']}. Target length: {settings.get('duration_min')} min. "
         f"Audience: {settings.get('audience') or 'general'}. Language style: {settings.get('language_style')}.\n\n"
-        + (sheet + "\n\n" if sheet else "") +
+        + (sheet + "\n\n" if sheet else "")
+        + ("Changes already requested and applied to this draft (do not raise these again):\n"
+           + "\n".join("- " + f[:600] for f in already_done[-4:]) + "\n\n" if already_done else "") +
         f"Research facts:\n{facts}\n\nTitle: {script.get('title_hi')}\n\nScenes:\n"
         + json.dumps(scenes, ensure_ascii=False, indent=1),
         REVIEW_SCHEMA, effort="low", max_tokens=12000)

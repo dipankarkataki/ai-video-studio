@@ -202,6 +202,10 @@ def _isolated_settings_and_db(tmp_path, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "")
     db.reset()
     monkeypatch.setattr(prefs, "FILE", tmp_path / "_settings.json")
+    from app.pipeline import voice as _voice
+    from app.studio import quality as _quality
+    monkeypatch.setattr(_voice, "SHARED_LINES", tmp_path / "_voice_memory")      # test audio must never reach the real voice memory
+    monkeypatch.setattr(_quality, "FAILURES", tmp_path / "_evals" / "script-failures.jsonl")   # nor test scripts the real examples
     from app.core import remote
     monkeypatch.setattr(remote, "DIR", tmp_path / "_remote")          # never the real devices, passphrase or audit log
     monkeypatch.setattr(remote, "_REMOTE_PORT", None)

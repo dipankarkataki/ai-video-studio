@@ -2,7 +2,11 @@
 <html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+  <meta name="theme-color" content="#0b0b0c" />
+  <link rel="manifest" href="/static/manifest.webmanifest" />
+  <link rel="icon" href="/static/icon-192.png" />
+  <link rel="apple-touch-icon" href="/static/icon-192.png" />
   <title>BHIM Studio</title>
   <script>/* apply the saved theme before anything paints */
     (function () { const t = localStorage.getItem("theme") || "dark";
@@ -11,6 +15,7 @@
   <link rel="stylesheet" href="/static/style.css" />
   <link rel="stylesheet" href="/static/bhim.css" />
   <link rel="stylesheet" href="/static/ui.css" />
+  <link rel="stylesheet" href="/static/responsive.css" />
 </head>
 <body data-view="dashboard">
   <!-- ===================== sidebar ===================== -->

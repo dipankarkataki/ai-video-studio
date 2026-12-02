@@ -18,7 +18,8 @@ def run(cmd: List[str], cwd: Optional[Path] = None) -> None:
     p = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", *cmd],
                        capture_output=True, text=True, cwd=cwd)
     if p.returncode != 0:
-        raise RuntimeError(f"ffmpeg failed: {p.stderr.strip()[-1500:]}")
+        used = " ".join(str(c) for c in cmd)
+        raise RuntimeError(f"ffmpeg failed: {p.stderr.strip()[-1500:]}\n(command: {used[:600]})")
 
 
 def duration(path: Path) -> float:

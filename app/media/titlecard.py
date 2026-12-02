@@ -127,8 +127,9 @@ def _filter(motion: str, start: float, dur: float) -> tuple:
         z = f"1+0.03*t/{dur:.2f}"
     else:                   # slow cinematic push-in
         z = f"1+0.07*t/{dur:.2f}"
-    title = (f"[1:v]format=rgba,scale=w='trunc(iw*({z})/2)*2':h=-2:eval=frame,"
-             f"fade=t=in:st=0:d={fi}:alpha=1,fade=t=out:st={dur - fo:.2f}:d={fo}:alpha=1,"
+    # fade while the picture still has one fixed size, then zoom it (FFmpeg 9 refuses to fade frames that change size)
+    title = (f"[1:v]format=rgba,fade=t=in:st=0:d={fi}:alpha=1,fade=t=out:st={dur - fo:.2f}:d={fo}:alpha=1,"
+             f"scale=w='trunc(iw*({z})/2)*2':h=-2:eval=frame,"
              f"setpts=PTS+{start:.2f}/TB[ttl]")
     enable = f"between(t,{start:.2f},{start + dur:.2f})"
     if motion == "flicker":  # horror: two quick flickers as it appears and one before it goes

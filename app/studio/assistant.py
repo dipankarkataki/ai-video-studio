@@ -213,7 +213,7 @@ def _state(d: dict) -> dict:
                    "image_prompt_en": x.get("image_prompt_en"), "motion_prompt_en": x.get("motion_prompt_en")}
                   for x in shots],
         "test_shot": ((d.get("test") or {}).get("image") or {}).get("shot_id"),
-        "uploads": [{"id": u["id"], "name": u["name"], "mime": u["mime"]} for u in d.get("uploads", [])],
+        "uploads": [{"id": u["id"], "name": u["name"], "mime": u["mime"]} for u in d.get("attachments", [])],
         "genre": genres.get((d.get("settings") or {}).get("genre"))["label"],
         "channel": _channel_info(d),
         "voice_catalogue": _voice_catalogue((d.get("settings") or {}).get("genre")),
@@ -251,13 +251,13 @@ def save_upload(slug: str, name: str, mime: str, data_b64: str) -> dict:
     path = folder / f"{uid}{ext}"
     path.write_bytes(raw)
     item = {"id": uid, "name": name, "mime": mime, "path": f"uploads/{path.name}", "size": len(raw), "at": time.time()}
-    storage.update(slug, lambda d: d.setdefault("uploads", []).append(item))
+    storage.update(slug, lambda d: d.setdefault("attachments", []).append(item))
     storage.log(slug, f"Video Assistant: file uploaded - {name} ({len(raw) // 1024} KB)")
     return item
 
 
 def _upload(d: dict, uid: str) -> dict:
-    u = next((x for x in d.get("uploads", []) if x["id"] == uid), None)
+    u = next((x for x in d.get("attachments", []) if x["id"] == uid), None)
     if not u:
         raise ValueError(f"No uploaded file with id {uid}")
     return u
@@ -523,7 +523,7 @@ def add_upload_file(slug: str, src: Path, name: str, max_mb: int = 500) -> dict:
     shutil.copyfile(src, dst)
     item = {"id": uid, "name": name, "mime": mime, "path": f"uploads/{dst.name}", "size": dst.stat().st_size,
             "at": time.time(), "from": "bhim"}
-    storage.update(slug, lambda d: d.setdefault("uploads", []).append(item))
+    storage.update(slug, lambda d: d.setdefault("attachments", []).append(item))
     return item
 
 

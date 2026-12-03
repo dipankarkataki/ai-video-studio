@@ -22,7 +22,32 @@ function drawGuidelines() {
     ${GL.areas.map((a) => by(a).length ? `<h2>${GL_AREA[a] || esc(a)}</h2><div class="card flush">${by(a).map((x) => `<a class="trow gl-row" href="#guidelines/${esc(x.id)}">
       <div class="grow"><b>${esc(x.title)}</b> ${x.locked ? `<span class="pill bad">locked</span>` : ""}${x.version ? `<span class="pill wait">edited · v${x.version}</span>` : `<span class="pill ok">built-in</span>`}
         ${x.concerns ? `<span class="pill bad">${x.concerns} concern${x.concerns > 1 ? "s" : ""}</span>` : ""}
-        <div class="meta">${esc(x.purpose)}</div><div class="meta">${esc(x.where)}</div></div><span class="meta">Open ›</span></a>`).join("")}</div>` : "").join("")}`;
+        <div class="meta">${esc(x.purpose)}</div><div class="meta">${esc(x.where)}</div></div><span class="meta">Open ›</span></a>`).join("")}</div>` : "").join("")}
+    <div id="learned"></div>`;
+  drawLearned();
+}
+
+async function drawLearned() {
+  let r;
+  try { r = await api("GET", "/api/learned"); } catch (e) { return toast("⚠️ " + e.message); }
+  const box = $("#learned");
+  if (!box) return;
+  box.innerHTML = `<h2>🧠 Learned from mistakes <span class="meta">${r.items.length}</span></h2>
+    <div class="meta" style="margin-bottom:8px">After the same mistake ${r.rule_at} times its rule is added to new requests. Saved in the train-data folder of this project.</div>
+    <div class="card flush">${r.items.map((x, i) => `<div class="trow" style="flex-wrap:wrap"><div class="grow"><b>${esc(x.mistake)}</b>
+        <span class="pill ${x.rule === "on" ? "ok" : x.rule === "off" ? "" : "wait"}">${x.rule === "on" ? "rule on" : x.rule === "off" ? "off" : "watching"}</span>
+        <div class="meta">${esc(x.area)} · ${x.count}×${x.rule === "on" && x.after_rule ? ` · ${x.after_rule}× since the rule` : ""} · ${esc(x.reason)}</div>
+        <div class="meta">Correct: ${esc(x.correct)}</div></div>
+        ${x.fix_request ? `<button class="small" data-lfix="${i}">📋 Copy fix request</button>` : ""}
+        <button class="small" data-lsw="${i}">${x.rule === "on" ? "Switch off" : "Use rule"}</button>
+        <button class="small ghost" data-ldel="${i}">Delete</button></div>`).join("") || `<div class="trow meta">Nothing yet.</div>`}</div>`;
+  const call = async (method, x, body) => {
+    try { await api(method, `/api/learned/${encodeURIComponent(x.id)}`, body); } catch (e) { toast("⚠️ " + e.message); }
+    drawLearned();
+  };
+  $$("[data-lsw]").forEach((b) => (b.onclick = () => { const x = r.items[+b.dataset.lsw]; call("POST", x, { on: x.rule !== "on" }); }));
+  $$("[data-ldel]").forEach((b) => (b.onclick = () => confirm("Delete this record?") && call("DELETE", r.items[+b.dataset.ldel])));
+  $$("[data-lfix]").forEach((b) => (b.onclick = async () => { await navigator.clipboard.writeText(r.items[+b.dataset.lfix].fix_request); toast("Fix request copied"); }));
 }
 
 async function openGuideline(id) {

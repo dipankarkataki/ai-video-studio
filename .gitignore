@@ -14,3 +14,5 @@ logs/
 .pytest_cache/
 .ruff_cache/
 backups/
+# what the studio learned: stays on this computer
+train-data/

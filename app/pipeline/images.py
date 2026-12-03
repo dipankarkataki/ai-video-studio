@@ -5,6 +5,7 @@ from typing import List, Optional
 
 from app.ai import gemini, inspect
 from app.ai import llm
+from app.studio import lessons
 from app.studio import series
 from app.studio import storage
 from app.core.config import IMAGE_CONCURRENCY
@@ -28,7 +29,8 @@ def plan_and_test_image(slug: str) -> None:
                       "n_shots": n, "_clip_len": clip_len})
     _progress(slug, 0, 3, "Gemini is planning the scenes and shots…")
     planned = llm.plan_shots(d["script"], [{k: v for k, v in s.items() if not k.startswith("_")} for s in specs],
-                             genre=d["settings"].get("genre", ""), channel_brief=_channel_brief(d))
+                             genre=d["settings"].get("genre", ""),
+                             channel_brief="\n\n".join(x for x in (_channel_brief(d), lessons.for_prompt("pictures")) if x))
 
     def fn_shots(data):
         for spec in specs:

@@ -1,7 +1,8 @@
 """Daily backups of everything that can't be regenerated cheaply - as small zip files.
 
 Included: every project's record (project.json), scripts, research and YouTube kit; channel profiles; the spend
-ledger; BHIM chats. Not included: images, audio and video (large, and remade from the scripts) and .env (secrets).
+ledger; BHIM chats; everything the studio has learned (train-data/, playbook, BHIM's lessons, growth data, amended
+guidelines) and the settings. Not included: images, audio and video (large, and remade from the scripts) and .env (secrets).
 Set BACKUP_DIR in .env to a folder on another drive or a synced cloud folder so a disk failure can't take both.
 """
 import threading
@@ -26,7 +27,9 @@ def _dir() -> Path:
 def _sources() -> List[tuple]:
     ws = config.ROOT / "workspace"
     return [(storage.PROJECTS_DIR, "projects"), (ws / "channels", "workspace/channels"),
-            (ws / "costs", "workspace/costs"), (ws / "bhim" / "sessions", "workspace/bhim/sessions")]
+            (ws / "costs", "workspace/costs"), (ws / "bhim" / "sessions", "workspace/bhim/sessions"),
+            (config.ROOT / "train-data", "train-data"), (ws / "playbook", "workspace/playbook"), (ws / "growth", "workspace/growth"),
+            (ws / "evals", "workspace/evals"), (ws / "guidelines", "workspace/guidelines")]
 
 
 def make() -> dict:
@@ -43,6 +46,11 @@ def make() -> dict:
                 if ".trash" in f.parts or f.stat().st_size > MAX_FILE:
                     continue
                 z.write(f, f"{arc}/{f.relative_to(root)}")
+                n += 1
+        ws = config.ROOT / "workspace"
+        for rel in ("bhim/skillbook.json", "settings.json", "calibration.json"):     # no keys live in these
+            if (ws / rel).is_file():
+                z.write(ws / rel, f"workspace/{rel}")
                 n += 1
     out.with_suffix(".part").replace(out)
     for old in sorted(_dir().glob("backup-*.zip"))[:-config.BACKUP_KEEP]:

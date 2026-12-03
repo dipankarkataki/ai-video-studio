@@ -6,6 +6,7 @@ from app.studio import dialogue
 from app.studio import genres
 from app.ai import llm
 from app.studio import series
+from app.studio import lessons
 from app.studio import storage
 from app.core.errors import QuotaExhausted
 from app.pipeline.jobs import _channel_brief, _log, _p, _progress, delete_rejected, ensure_brief
@@ -85,7 +86,7 @@ def write_script(slug: str, feedback: str = "", scenes: Optional[list] = None) -
             topic=d["topic"], duration_min=s["duration_min"], language_style=s["language_style"],
             audience=s.get("audience", ""), research_brief=research, notes=s.get("notes", ""),
             previous=_script_for_llm(d.get("script")) if feedback else None, feedback=feedback,
-            genre=s.get("genre", ""), channel_brief=_channel_brief(d),
+            genre=s.get("genre", ""), channel_brief="\n\n".join(x for x in (_channel_brief(d), lessons.for_prompt("script")) if x),
         )
         if not feedback:        # a fresh first draft: how many words came back for the words ASKED (the AI's own habit, so the
             calibration.record_length(s.get("genre", ""), asked,           # correction never cancels itself out)
@@ -118,6 +119,8 @@ def write_script(slug: str, feedback: str = "", scenes: Optional[list] = None) -
         data.setdefault("log", []).append({"at": time.time(), "event": f"Script draft v{version} written"
                                            + (f" (feedback: {feedback[:150]})" if feedback else "")})
     storage.update(slug, fn)
+    if not source.exists():          # mistakes in your own words are not the AI's to learn from
+        lessons.from_script(storage.load(slug))
     from app.studio import prefs
     if prefs.for_video(storage.load(slug), "AUTO_SCRIPT_REVIEW") and len(storage.load(slug).get("revisions") or []) < MAX_AUTO_CHECKS:
         review_script(slug)         # as when this video was created; after a few rewrites it waits to be asked (Advisor: "Check this draft")

@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from app.core import config
 from app.studio import dialogue
 from app.studio import genres
+from app.studio import lessons
 from app import pipeline
 from app.pipeline import jobs
 from app.studio import series
@@ -97,6 +98,7 @@ def revise_script(slug: str, body: Feedback):
     _require_idle(d)
     _require_stage(d, "script")
     ids = sorted({i for i in body.scenes if any(sc["id"] == i for sc in (d.get("script") or {}).get("scenes", []))})
+    lessons.from_redo("script", slug, body.feedback)
     pipeline.submit(slug, "script", lambda: pipeline.write_script(slug, body.feedback, ids or None))
     return {"ok": True}
 
@@ -176,6 +178,7 @@ def reject_test_image(slug: str, body: Rejection):
     d = _load(slug)
     _require_idle(d)
     _require_stage(d, "test_image")
+    lessons.from_redo("pictures", slug, body.feedback)
     pipeline.delete_rejected(slug, ((d.get("test") or {}).get("image") or {}).get("file"), "test image")
     storage.update(slug, lambda x: x["test"]["image"].update(file=None, status="running"))
     pipeline.submit(slug, "test image", lambda: pipeline.make_test_image(slug, body.feedback, body.prompt))
@@ -235,6 +238,7 @@ def reject_image(slug: str, shot_id: str, body: Rejection):
     sh = _shot(d, shot_id)
     if sh.get("image_status") == "running" or sh.get("clip_status") == "running":
         raise HTTPException(409, "This shot is being generated right now")
+    lessons.from_redo("pictures", slug, body.feedback)
     pipeline.reject_image_now(slug, shot_id)  # deleted immediately
     pipeline.submit(slug, f"image {shot_id}", lambda: pipeline.regenerate_image(slug, shot_id, body.feedback, body.prompt))
     return {"ok": True}

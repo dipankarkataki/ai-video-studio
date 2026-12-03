@@ -4,7 +4,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from app.studio import guidelines
+from app.studio import guidelines, lessons
 
 router = APIRouter()
 
@@ -33,6 +33,33 @@ def _entry(gid: str) -> guidelines.Entry:
     if gid not in guidelines.CATALOG:
         raise HTTPException(404, "No such instruction")
     return guidelines.CATALOG[gid]
+
+
+class Switch(BaseModel):
+    on: bool
+
+
+@router.get("/api/learned")
+def learned():
+    return {"items": lessons.listing(), "rule_at": lessons.RULE_AT}
+
+
+@router.post("/api/learned/{rid}")
+def learned_switch(rid: str, body: Switch):
+    try:
+        lessons.switch(rid, body.on)
+    except StopIteration:
+        raise HTTPException(404, "No such record")
+    return {"ok": True}
+
+
+@router.delete("/api/learned/{rid}")
+def learned_remove(rid: str):
+    try:
+        lessons.remove(rid)
+    except StopIteration:
+        raise HTTPException(404, "No such record")
+    return {"ok": True}
 
 
 @router.get("/api/guidelines")

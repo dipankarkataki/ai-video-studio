@@ -217,6 +217,8 @@ def _isolated_settings_and_db(tmp_path, monkeypatch):
     monkeypatch.setattr(_quality, "FAILURES", tmp_path / "_evals" / "script-failures.jsonl")   # nor test scripts the real examples
     from app.studio import tracking as _tracking
     monkeypatch.setattr(_tracking, "SPOOL", tmp_path / "_tracking" / "spool.jsonl")    # test runs must never reach the real tracking spool
+    from app.studio import lessons as _lessons
+    monkeypatch.setattr(_lessons, "DIR", tmp_path / "_train_data")       # nor the real learned mistakes
     from app.studio import calibration as _calibration
     monkeypatch.setattr(_calibration, "FILE", tmp_path / "_calibration.json")          # nor the real length history
     from app.core import remote

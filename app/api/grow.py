@@ -1,5 +1,6 @@
 """Grow: YouTube connection, channel analytics, the growth agents' insights, ideas and the playbook."""
 import time
+from html import escape
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -136,13 +137,13 @@ def set_client(body: ClientBody):
 
 
 @router.get("/api/youtube/connect")
-def connect(request: Request):
+def connect(request: Request, channel: str = ""):
     host = request.url.hostname
     if host not in ("127.0.0.1", "localhost"):
         raise HTTPException(400, "Open the studio at http://127.0.0.1 to connect YouTube")
     redirect = f"http://{host}:{request.url.port or 80}/api/youtube/callback"
     try:
-        return RedirectResponse(youtube.auth_url(redirect))
+        return RedirectResponse(youtube.auth_url(redirect, channel or None))
     except youtube.NotConnected as e:
         raise HTTPException(400, str(e))
 
@@ -150,17 +151,16 @@ def connect(request: Request):
 @router.get("/api/youtube/callback")
 def callback(code: str = "", state: str = "", error: str = ""):
     if error or not code:
-        why = ("Google blocked this Google account: while your sign-in app is in <b>Testing</b> mode, only the accounts "
-               "listed as <b>test users</b> can connect. Add this account in Google Cloud → Google Auth Platform → "
-               "<a href='https://console.cloud.google.com/auth/audience' target='_blank'>Audience → Test users</a> "
-               "(or click <b>Publish app</b> there), then connect again."
-               if error == "access_denied" else f"Google said: {error or 'no sign-in code'}.")
+        why = ("The sign-in was cancelled or Google blocked this account. A <b>Personal</b> OAuth client only works for "
+               "the Google login that created it: on the Grow page choose <b>Add a channel</b> and paste a client made "
+               "while signed in as this login."
+               if error == "access_denied" else f"Google said: {escape(error or 'no sign-in code')}.")
         return HTMLResponse(f"<div style='font:16px system-ui;max-width:640px;margin:60px auto;line-height:1.6'>"
                             f"<h2>YouTube wasn't connected</h2><p>{why}</p><p><a href='/#grow'>← Back to the studio</a></p></div>")
     try:
         youtube.finish(code, state)
     except Exception as e:  # noqa: BLE001
-        return HTMLResponse(f"<p>YouTube wasn't connected: {str(e)[:300]}</p><p><a href='/#grow'>Back to the studio</a></p>")
+        return HTMLResponse(f"<p>YouTube wasn't connected: {escape(str(e)[:300])}</p><p><a href='/#grow'>Back to the studio</a></p>")
     try:
         _run("sync")
     except HTTPException:            # this profile isn't linked to the new channel yet: the page says how

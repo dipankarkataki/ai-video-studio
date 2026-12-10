@@ -375,3 +375,35 @@ def test_the_script_writer_is_told_the_exact_sentence_limit_with_a_wrong_and_a_r
         assert any(f["kind"] == "long_sentence" for f in bad)                # the wrong example really is flagged by the checker
         assert not any(f["kind"] == "long_sentence" for f in good)           # the right one passes
         assert max(len(s.split()) for s in quality._sentences(right)) <= 25
+
+
+def test_a_fix_on_your_own_script_rewrites_only_the_named_scenes(studio, monkeypatch):
+    import pytest
+    from app.ai import llm
+    from app.pipeline import script as sp
+    from app.studio import advisor, storage
+    scenes = [_scene(i, f"scene {i} " + "word " * 25, ["a"]) for i in range(1, 4)]
+    storage.create_project("own", {"stage": "script", "topic": "t", "script_version": 1,
+                                   "settings": {"genre": "horror", "language_style": "conversational", "duration_min": 2,
+                                                "own_script": True, "AUTO_SCRIPT_REVIEW": False},
+                                   "script": {"title_hi": "t", "title_en": "t", "slug_en": "t", "style_bible": "s",
+                                              "characters": [{"id": "a", "name": "A"}], "scenes": scenes}})
+    source = storage.PROJECTS_DIR / "own" / "script" / "source-script.md"
+    source.parent.mkdir(parents=True, exist_ok=True)
+    source.write_text("my own words", encoding="utf-8")
+    monkeypatch.setattr(llm, "adapt_script", lambda *a, **k: pytest.fail("the whole script must not be redone"))
+    monkeypatch.setattr(llm, "revise_scenes", lambda *a, **k: [
+        {"first": 2, "last": 2, "scenes": [_scene(0, "shorter countdown " + "word " * 20, ["a"])]}])
+    sp.write_script("own", "shorten the countdown", [2])
+    d = storage.load("own")
+    assert d["script"]["scenes"][1]["narration_hi"].startswith("shorter countdown") and d["words_changed"] == [2]
+    assert source.read_text(encoding="utf-8") == "my own words"                     # your script file is never touched
+
+    issue = lambda sid: {"scene_id": sid, "severity": "important", "category": "hook", "problem": f"p{sid}", "suggestion": "s"}
+    d["review"] = {"version": d["script_version"], "issues": [issue(0), issue(1), issue(3)]}
+    tips = {t["key"]: t for t in advisor.review(d)}
+    whole = next(t for t in tips.values() if t["title"] == "p0")
+    assert whole["action"] is None and "by hand" in whole["detail"]
+    assert tips["ai-all"]["action"]["body"]["scenes"] == [1, 3] and "YOUR OWN WORDS" in tips["ai-all"]["action"]["confirm"]
+    assert all(t["action"]["body"]["scenes"] for t in tips.values()
+               if t["action"] and t["action"]["url"].endswith("/script/revise"))

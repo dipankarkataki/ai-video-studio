@@ -21,6 +21,8 @@ function impactCard() {
   const im = data.review?.impact;
   if (!im || im.overall == null || !data.script) return "";
   const draft = data.stage === "script";
+  const current_ = data.review.version === data.script_version;     // scene numbers of an older draft may have moved
+  const optional = !(data.review.issues || []).some((x) => x.severity !== "info");
   const cls = im.overall >= 75 ? "ok" : im.overall >= 55 ? "wait" : "bad";
   const bar = (k, label) => `<div class="imp-row"><span>${label}</span><div class="progress ${im[k] >= 7 ? "done" : im[k] >= 5 ? "" : "warn"}"><span style="width:${(im[k] || 0) * 10}%"></span></div><b>${im[k] ?? "-"}</b></div>`;
   const risks = im.drop_risks || [];
@@ -28,10 +30,13 @@ function impactCard() {
     <div class="row"><b>📈 Predicted impact</b><span class="pill ${cls}">${im.overall}/100</span><span class="grow"></span>
       <span class="meta">≈ ${im.retention_30s ?? "?"}% still watching at 30 s · ≈ ${im.avg_view_percent ?? "?"}% watched on average</span></div>
     <div class="imp-grid">${bar("hook", "Hook")}${bar("curiosity", "Curiosity")}${bar("pacing", "Pacing")}${bar("emotion", "Emotion")}${bar("clarity", "Clarity")}</div>
-    ${risks.length ? `<div class="meta" style="margin:8px 0 4px">Where viewers may leave:</div>
-      ${risks.slice(0, 5).map((r, i) => `<div class="tip warn"><span class="tip-icon">↘</span><div class="grow"><b>Scene ${r.scene_id || "-"}</b> ${esc(r.why)}
-        <div class="meta">Fix: ${esc(r.fix)}</div></div>${draft ? `<button class="small" data-fixrisk="${i}" ${busy() ? "disabled" : ""}>Fix it</button>` : ""}</div>`).join("")}
-      ${draft && risks.length > 1 ? `<button class="small primary" id="fixAllRisks" ${busy() ? "disabled" : ""}>✨ Fix all and rewrite the draft</button>` : ""}` : ""}
+    ${risks.length ? `<div class="meta" style="margin:8px 0 4px">${optional
+        ? "Optional ideas - the check found no real problems. There are always some; you don't need to apply them."
+        : "Where viewers may leave:"}</div>
+      ${risks.slice(0, 5).map((r, i) => `<div class="tip ${optional ? "info" : "warn"}"><span class="tip-icon">↘</span><div class="grow"><b>Scene ${r.scene_id || "-"}</b> ${esc(r.why)}
+        <div class="meta">Fix: ${esc(r.fix)}</div></div>${draft && current_ && (r.scene_id || !data.settings.own_script)
+          ? `<button class="small" data-fixrisk="${i}" ${busy() ? "disabled" : ""}>${optional ? "Try it" : "Fix it"}</button>` : ""}</div>`).join("")}
+      ${draft && current_ && !optional && risks.length > 1 ? `<button class="small primary" id="fixAllRisks" ${busy() ? "disabled" : ""}>✨ Fix all of these</button>` : ""}` : ""}
     ${(im.strengths || []).length ? `<div class="meta" style="margin-top:8px">Strong: ${esc(im.strengths.slice(0, 3).join(" · "))}</div>` : ""}
     <div class="meta" style="margin-top:6px">A prediction from the script alone - real results come from YouTube (Grow page).</div></div>`;
 }
@@ -40,9 +45,16 @@ function bindImpact() {
   const pc = $("#planCard");
   if (pc) pc.addEventListener("toggle", () => localStorage.setItem("planOpen", pc.open ? "1" : ""));
   const risks = data.review?.impact?.drop_risks || [];
-  const revise = (items) => act(() => api("POST", `/api/projects/${current}/script/revise`, {
-    feedback: "Improve viewer retention. " + items.map((r) => `Scene ${r.scene_id}: ${r.why} → ${r.fix}`).join(" | ") }),
-  "Rewriting the draft to hold viewers…");
+  const revise = (all) => {
+    const own = data.settings.own_script;
+    const items = own ? all.filter((r) => r.scene_id) : all;          // your own words change only in named scenes
+    const scenes = items.every((r) => r.scene_id) ? [...new Set(items.map((r) => r.scene_id))] : [];
+    if (!items.length) return;
+    if (own && !confirm(`This changes YOUR OWN WORDS in scene(s) ${scenes.join(", ")}. Every other scene stays as it is. Continue?`)) return;
+    act(() => api("POST", `/api/projects/${current}/script/revise`, { scenes,
+      feedback: "Improve viewer retention. " + items.map((r) => `Scene ${r.scene_id}: ${r.why} → ${r.fix}`).join(" | ") }),
+    scenes.length ? "Rewriting only those scenes…" : "Rewriting the draft to hold viewers…");
+  };
   $$("[data-fixrisk]").forEach((b) => (b.onclick = () => revise([risks[+b.dataset.fixrisk]])));
   const all = $("#fixAllRisks");
   if (all) all.onclick = () => revise(risks.slice(0, 5));

@@ -4,9 +4,13 @@ Security: the OAuth client secret and the tokens stay in workspace/youtube/ (git
 are only ever sent to Google's own servers (accounts.google.com, oauth2.googleapis.com, googleapis.com). Nothing is
 logged or shown in the UI except the channel's name. Read-only scopes: the studio can't change your channel.
 
+Several Google logins: a "Personal" OAuth client only works for the login that created it, so every connected channel
+keeps the client it signed in with. Adding another login's client never signs the other channels out.
+
 workspace/youtube/
-  client.json  - your OAuth client (Desktop app) id + secret
-  token.json   - access/refresh token after you connect
+  client.json  - the OAuth client (Desktop app) added last: used for the next new sign-in
+  accounts/    - one file per connected channel: its tokens and its own OAuth client
+  token.json   - a copy of the channel the analytics read
   data.json    - the last sync: channel, videos (stats, analytics, retention curve, reach), search terms, audience
 """
 import base64
@@ -98,12 +102,30 @@ def _write(name: str, data, private: bool = False) -> None:
 # ------------------------------------------------------------------ OAuth client + sign-in
 
 def client() -> Optional[dict]:
-    """The OAuth client: .env (YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET) or the uploaded client JSON."""
-    cid, sec = os.environ.get("YOUTUBE_CLIENT_ID", ""), os.environ.get("YOUTUBE_CLIENT_SECRET", "")
-    if cid and sec:
-        return {"client_id": cid, "client_secret": sec}
+    """The OAuth client for a new sign-in: the one added last, else .env (YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET)."""
     c = _read("client.json")
-    return c if c and c.get("client_id") and c.get("client_secret") else None
+    if c and c.get("client_id") and c.get("client_secret"):
+        return c
+    cid, sec = os.environ.get("YOUTUBE_CLIENT_ID", ""), os.environ.get("YOUTUBE_CLIENT_SECRET", "")
+    return {"client_id": cid, "client_secret": sec} if cid and sec else None
+
+
+def _client_of(token: dict) -> Optional[dict]:
+    """The client a channel signed in with (a refresh token only works with that one)."""
+    return token.get("client") or client()
+
+
+def _keep_clients() -> None:
+    """Channels connected before each kept its own client: pin today's client to them before it is replaced."""
+    c = client()
+    if not c:
+        return
+    with _lock:
+        names = ["token.json"] + [f"accounts/{f.name}" for f in (DIR / "accounts").glob("*.json")]
+        for name in names:
+            t = _read(name)
+            if t and t.get("refresh_token") and not t.get("client"):
+                _write(name, {**t, "client": c}, private=True)
 
 
 def save_client(raw: dict) -> None:
@@ -113,11 +135,14 @@ def save_client(raw: dict) -> None:
     if not cid.endswith(".apps.googleusercontent.com") or len(sec) < 10:
         raise ValueError("That doesn't look like a Google OAuth client (client_id ending in .apps.googleusercontent.com "
                          "and its client_secret)")
+    _keep_clients()
     _write("client.json", {"client_id": cid, "client_secret": sec}, private=True)
 
 
-def auth_url(redirect_uri: str) -> str:
-    c = client()
+def auth_url(redirect_uri: str, channel_id: Optional[str] = None) -> str:
+    """Google's sign-in page. With channel_id, sign in again with the client that channel already uses."""
+    known = next((a["id"] for a in accounts() if a["id"] == channel_id), None)
+    c = _client_of(_read(f"accounts/{known}.json") or {}) if known else client()
     if not c:
         raise NotConnected("Add your Google OAuth client first")
     state = secrets.token_urlsafe(24)
@@ -126,7 +151,7 @@ def auth_url(redirect_uri: str) -> str:
     now = time.time()
     for k in [k for k, v in _pending.items() if now - v["at"] > 600]:
         _pending.pop(k, None)
-    _pending[state] = {"verifier": verifier, "redirect": redirect_uri, "at": now}
+    _pending[state] = {"verifier": verifier, "redirect": redirect_uri, "client": c, "at": now}
     return AUTH + "?" + urlencode({
         "client_id": c["client_id"], "redirect_uri": redirect_uri, "response_type": "code",
         "scope": " ".join(SCOPES), "access_type": "offline", "prompt": "consent select_account",
@@ -138,7 +163,7 @@ def finish(code: str, state: str) -> dict:
     p = _pending.pop(state, None)
     if not p or time.time() - p["at"] > 600:
         raise ValueError("The sign-in link expired or didn't start here - try Connect again")
-    c = client()
+    c = p["client"]
     r = requests.post(TOKEN_URL, data={"code": code, "client_id": c["client_id"], "client_secret": c["client_secret"],
                                    "redirect_uri": p["redirect"], "grant_type": "authorization_code",
                                    "code_verifier": p["verifier"]}, timeout=30)
@@ -149,7 +174,7 @@ def finish(code: str, state: str) -> dict:
         raise ValueError("Google didn't return a long-lived token - remove the studio's access at "
                          "myaccount.google.com/permissions and connect again")
     tok = {"refresh_token": t["refresh_token"], "access_token": t["access_token"],
-           "expires": time.time() + int(t.get("expires_in", 3600)) - 60, "scope": t.get("scope", "")}
+           "expires": time.time() + int(t.get("expires_in", 3600)) - 60, "scope": t.get("scope", ""), "client": c}
     r = requests.get(f"{DATA_API}/channels", params={"part": "snippet", "mine": "true"},
                      headers={"Authorization": f"Bearer {t['access_token']}"}, timeout=30)
     items = (r.json().get("items") or []) if r.status_code == 200 else []
@@ -171,14 +196,15 @@ def connected() -> bool:
 
 
 def accounts() -> List[dict]:
-    """Connected YouTube channels (no secrets): which can upload, which one the analytics read."""
+    """Connected YouTube channels (no secrets): which can upload, need a new sign-in, or feed the analytics."""
     primary = (_read("token.json") or {}).get("channel_id")
     out = []
     for f in sorted((DIR / "accounts").glob("*.json")) if (DIR / "accounts").exists() else []:
         t = _read(f"accounts/{f.name}") or {}
         if t.get("refresh_token"):
             out.append({"id": t.get("channel_id"), "title": t.get("title"), "thumb": t.get("thumb"),
-                        "can_upload": UPLOAD_SCOPE in (t.get("scope") or ""), "primary": t.get("channel_id") == primary})
+                        "can_upload": UPLOAD_SCOPE in (t.get("scope") or ""), "primary": t.get("channel_id") == primary,
+                        "needs_reconnect": bool(t.get("needs_reconnect"))})
     return out
 
 
@@ -217,15 +243,28 @@ def _access(cid: Optional[str] = None) -> str:
             raise NotConnected("YouTube isn't connected")
         if time.time() < t.get("expires", 0):
             return t["access_token"]
-        c = client()
+        c = _client_of(t)
         if not c:
             raise NotConnected("The Google OAuth client is missing")
         r = requests.post(TOKEN_URL, data={"client_id": c["client_id"], "client_secret": c["client_secret"],
                                        "refresh_token": t["refresh_token"], "grant_type": "refresh_token"}, timeout=30)
         if r.status_code != 200:
-            raise NotConnected("YouTube access was removed or expired - connect again")
+            try:
+                why = r.json().get("error", "")
+            except ValueError:
+                why = ""
+            if why not in ("invalid_grant", "invalid_client", "deleted_client", "unauthorized_client"):
+                raise RuntimeError(f"Google couldn't renew the YouTube sign-in ({r.status_code}) - try again shortly")
+            _write(name, {**t, "needs_reconnect": True}, private=True)
+            if t.get("channel_id") and name == "token.json":      # the accounts list reads the channel's own file
+                own = _read(f"accounts/{t['channel_id']}.json")
+                if own and own.get("refresh_token") == t["refresh_token"]:
+                    _write(f"accounts/{t['channel_id']}.json", {**own, "needs_reconnect": True}, private=True)
+            raise NotConnected(f"YouTube access for {t.get('title') or 'this channel'} was removed or expired - "
+                               "reconnect it on the Grow page")
         n = r.json()
-        t.update(access_token=n["access_token"], expires=time.time() + int(n.get("expires_in", 3600)) - 60)
+        t.update(access_token=n["access_token"], expires=time.time() + int(n.get("expires_in", 3600)) - 60, client=c)
+        t.pop("needs_reconnect", None)
         _write(name, t, private=True)
         return t["access_token"]
 

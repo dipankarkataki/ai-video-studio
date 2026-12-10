@@ -994,6 +994,11 @@ def review_script(script: dict, genre: str, settings: dict, research: Optional[d
         scenes[0]["opens_with"] = [(b.get("sound_en") and f"[sfx] {b['sound_en']}") or b.get("text_hi", "")[:120]
                                    for b in (script["scenes"][0].get("beats") or [])[:3]]
     sheet = beat_sheet(float(settings.get("duration_min") or 0), genre)
+    words = sum(len(x["text"].split()) for x in scenes)
+    length = (f"LENGTH (counted by the studio, use these numbers and do not estimate your own): {words} spoken words, about "
+              f"{words / max(1, g['wpm']):.1f} min at {g['wpm']} words a minute."
+              + (" The creator wrote this script: do not ask for the whole video to be longer or shorter."
+                 if settings.get("own_script") else "") + "\n")
     return _json(
         "You are a senior Hindi YouTube script editor and standards reviewer. Review the draft and list only real, "
         "specific problems worth the creator's time (at most 12), most important first. Check: claims stated as "
@@ -1024,7 +1029,8 @@ def review_script(script: dict, genre: str, settings: dict, research: Optional[d
         "important). Scenes marked already_checked_and_fine were checked before and are unchanged: raise a point about one "
         "only if it is a safety, factual or YouTube-policy problem. Do not invent new minor problems to replace fixed ones; a draft that is good enough returns no issues.",
         (channel_brief + "\n\n" if channel_brief else "") + f"Genre: {g['label']}. Target length: {settings.get('duration_min')} min. "
-        f"Audience: {settings.get('audience') or 'general'}. Language style: {settings.get('language_style')}.\n\n"
+        f"Audience: {settings.get('audience') or 'general'}. Language style: {settings.get('language_style')}.\n"
+        + length + "\n"
         + (sheet + "\n\n" if sheet else "")
         + ("Changes already requested and applied to this draft (do not raise these again):\n"
            + "\n".join("- " + f[:600] for f in already_done[-4:]) + "\n\n" if already_done else "") +

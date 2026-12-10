@@ -10,12 +10,18 @@ async function renderGrowPage() {
   await growLoad();
 }
 
-async function growLoad() {
+// A redraw would close the sign-in box and lose what was pasted: the background refresh waits while it is in use.
+const ytEditing = () => !!($("#ytAdd:not([hidden])") || $("#ytClient")?.value);
+
+async function growLoad(poll = false) {
   clearTimeout(growTimer);
   if (ROUTE[0] !== "grow") return;
+  const later = () => { growTimer = setTimeout(() => growLoad(true), 3000); };
+  if (poll && ytEditing()) return later();
   try { GROW = await api("GET", "/api/grow"); } catch (e) { $("#main").innerHTML = `<div class="empty">⚠️ ${esc(e.message)}</div>`; return; }
+  if (poll && ytEditing()) return later();          // opened while the data was loading
   growRender();
-  if (GROW.job.state === "running") growTimer = setTimeout(growLoad, 3000);
+  if (GROW.job.state === "running") later();
 }
 
 const fmtN = (n) => n == null ? "-" : n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "K" : String(Math.round(n));
@@ -63,14 +69,47 @@ function growConnect(g) {
     <ol class="steps-list">
       <li>Open <a href="https://console.cloud.google.com/apis/library" target="_blank" rel="noopener">Google Cloud → APIs</a> (the same project as your Gemini key) and <b>enable</b>:
         <i>YouTube Data API v3</i>, <i>YouTube Analytics API</i> and <i>YouTube Reporting API</i>.</li>
-      <li><a href="https://console.cloud.google.com/apis/credentials/consent" target="_blank" rel="noopener">OAuth consent screen</a>: choose <b>External</b>, fill the app name and your email, and add <b>your Google account as a test user</b>.</li>
-      <li><a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Credentials</a> → <b>Create credentials → OAuth client ID → Desktop app</b> → <b>Download JSON</b>, and paste it here:</li></ol>
+      <li>Signed in as the channel's Google login, open <a href="https://console.cloud.google.com/auth/overview/personal" target="_blank" rel="noopener">Personal mode</a>,
+        create a <b>Desktop app</b> client and <b>download its JSON</b>. No domain or verification needed.</li>
+      <li>Paste the JSON here:</li></ol>
     ${yt.client ? `<div class="row"><span class="pill ok">✓ OAuth client added</span><span class="grow"></span><button class="small ghost" id="ytClientRedo">Replace</button></div>` : ""}
     <div id="ytClientBox" ${yt.client ? "hidden" : ""}><textarea id="ytClient" rows="4" placeholder='{"installed":{"client_id":"….apps.googleusercontent.com","client_secret":"…"}}'></textarea>
       <button class="small" id="ytClientSave">Save client</button></div>
     <div class="row" style="margin-top:12px"><a href="/api/youtube/connect"><button class="primary" ${yt.client ? "" : "disabled"}>▶ Connect YouTube</button></a>
-      <span class="meta grow">Google may say the app is unverified (it's your own app) - choose Continue.</span>
+      <span class="meta grow">In Google's window pick the login that created the client.</span>
       <button class="small" id="growIdeas">✨ Ideas without YouTube</button></div></div>`;
+}
+
+const ytReconnect = (a) => `/api/youtube/connect?channel=${encodeURIComponent(a.id)}`;
+
+function ytState(a) {
+  if (a.needs_reconnect) return `<span class="pill bad">sign-in expired</span> <a href="${ytReconnect(a)}"><button class="small">Reconnect</button></a>`;
+  return a.can_upload ? `<span class="pill ok">can upload</span>` : `<a href="${ytReconnect(a)}"><button class="small">Reconnect to upload</button></a>`;
+}
+
+// Add a channel: from another Google login (its own client) or from a login that is already connected.
+function ytAddBox(accs) {
+  return `<div id="ytAdd" hidden style="margin-top:10px">
+    <b>Another Google login</b>
+    <div class="meta">Signed in as that login: open <a href="https://console.cloud.google.com/auth/overview/personal" target="_blank" rel="noopener">Personal mode</a>,
+      create a <b>Desktop app</b> client, enable the three YouTube APIs in its project
+      (<a href="https://console.cloud.google.com/apis/library" target="_blank" rel="noopener">API library</a>: Data v3, Analytics, Reporting),
+      then paste the downloaded JSON. Channels already connected stay connected.</div>
+    <textarea id="ytAddClient" rows="3" placeholder='{"installed":{"client_id":"….apps.googleusercontent.com","client_secret":"…"}}'></textarea>
+    <button class="small" id="ytAddSave">Save and sign in</button>
+    ${accs.length ? `<div style="margin-top:8px"><b>Another channel of a connected login</b></div>
+      <div class="row">${accs.map((a) => `<a href="${ytReconnect(a)}"><button class="small ghost">Same login as ${esc(a.title)}</button></a>`).join("")}</div>` : ""}
+  </div>`;
+}
+
+function ytAddBind() {
+  const open = $("#ytAddOpen"), save = $("#ytAddSave");
+  if (open) open.onclick = () => { $("#ytAdd").hidden = !$("#ytAdd").hidden; };
+  if (save) save.onclick = async () => {
+    let raw;
+    try { raw = JSON.parse($("#ytAddClient").value); } catch { return toast("Paste the whole downloaded JSON file"); }
+    try { await api("POST", "/api/youtube/client", { raw }); location.href = "/api/youtube/connect"; } catch (e) { toast("⚠️ " + e.message); }
+  };
 }
 
 function growKpis(g) {
@@ -84,11 +123,10 @@ function growKpis(g) {
       <span class="grow"></span><button class="small" id="growSync" ${growBusy("sync") ? "disabled" : ""}>↻ Sync now</button></div>
     <div class="yt-accounts">${(g.youtube.accounts || []).map((a) => `<span class="yt-acc"><img src="${esc(a.thumb || "")}" alt="">${esc(a.title)}
         ${a.id === g.profile?.youtube ? `<span class="pill">shown</span>` : ""}
-        ${a.can_upload ? `<span class="pill ok">can upload</span>` : `<a href="/api/youtube/connect"><button class="small">Reconnect to upload</button></a>`}
+        ${ytState(a)}
         <button class="small ghost" data-ytdisc="${esc(a.id)}" title="Disconnect">✕</button></span>`).join("")}
-      <a href="/api/youtube/connect"><button class="small">＋ Connect another channel</button></a>
-      <span class="meta">A channel on another Google account? Add that account as a
-        <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener">test user</a> first, then pick it in Google's window.</span></div>
+      <button class="small" id="ytAddOpen">＋ Add a channel</button></div>
+    ${ytAddBox(g.youtube.accounts || [])}
     <div class="kpis">${tile(fmtN(ch.subscribers), "subscribers")}${tile(fmtN(sum("views")), "views · 28 days", spark(days.map((d) => +d.views)))}
       ${tile(fmtN(sum("estimatedMinutesWatched") / 60), "watch hours · 28 days")}${tile(`+${fmtN(sum("subscribersGained"))}`, "new subscribers · 28 days")}
       ${tile(pct(avg), "watched on average · last 10")}</div></div>`;
@@ -216,6 +254,7 @@ function growBind() {
   $$("[data-ytdisc]").forEach((b) => (b.onclick = async () => {
     if (confirm("Disconnect this YouTube channel? The data already pulled stays.")) { await api("POST", "/api/youtube/disconnect", { channel_id: b.dataset.ytdisc }); growLoad(); }
   }));
+  ytAddBind();
   on("#ytClientRedo", () => { $("#ytClientBox").hidden = false; });
   on("#ytClientSave", async () => {
     let raw;

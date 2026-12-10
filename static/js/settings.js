@@ -136,11 +136,11 @@ async function loadSettingsChannels() {
           ${accs.map((a) => `<option value="${esc(a.id)}" ${a.id === c.youtube_channel_id ? "selected" : ""}>📺 ${esc(a.title)}</option>`).join("")}</select>
           <a href="#channels"><button class="small ghost">Edit profile</button></a></div></div>`).join("") : `<div class="meta">No channel profiles yet - <a href="#channels">add one</a>.</div>`}
     <h4>Connected YouTube channels</h4>
-    ${accs.map((a) => `<div class="set-row"><div class="grow"><b>📺 ${esc(a.title)}</b><div class="meta">${a.can_upload ? "analytics + uploads" : "analytics only - reconnect to allow uploads"}</div></div>
-        <div class="set-ctl">${a.can_upload ? "" : `<a href="/api/youtube/connect"><button class="small">Reconnect</button></a>`}
+    ${accs.map((a) => `<div class="set-row"><div class="grow"><b>📺 ${esc(a.title)}</b><div class="meta">${a.needs_reconnect ? "⚠️ sign-in expired - reconnect" : a.can_upload ? "analytics + uploads" : "analytics only - reconnect to allow uploads"}</div></div>
+        <div class="set-ctl">${a.can_upload && !a.needs_reconnect ? "" : `<a href="${ytReconnect(a)}"><button class="small">Reconnect</button></a>`}
           <button class="small ghost" data-setdisc="${esc(a.id)}">Disconnect</button></div></div>`).join("") || `<div class="meta">None connected.</div>`}
-    <div class="row" style="margin-top:8px">${g.youtube.client ? `<a href="/api/youtube/connect"><button class="small">＋ Connect a YouTube channel</button></a>` : `<a href="#grow"><button class="small">Set up the YouTube connection →</button></a>`}
-      <span class="meta">${g.youtube.client ? "OAuth client added" : "needs your Google OAuth client first"} · a channel on another Google account must be a test user in Google Cloud.</span></div>
+    <div class="row" style="margin-top:8px">${accs.length ? `<button class="small" id="ytAddOpen">＋ Add a channel</button>` : `<a href="#grow"><button class="small">Set up the YouTube connection →</button></a>`}</div>
+    ${accs.length ? ytAddBox(accs) : ""}
     <h4>Competitors watched ${g.studio_channel ? `<span class="meta">(for ${esc((CHANNELS.find((c) => c.id === g.studio_channel) || {}).name || "")})</span>` : ""}</h4>
     <div class="row"><input id="setComp" class="grow" placeholder="@handle, @handle2 … (up to 10)" value="${esc((g.competitors || []).join(", "))}"><button class="small" id="setCompSave">Save</button></div>
     <h4>Keys</h4><div class="meta">Keys live only in <code>.env</code> and are never shown or sent anywhere but their own service.</div>
@@ -154,6 +154,7 @@ async function loadSettingsChannels() {
     if (!confirm("Disconnect this YouTube channel? Its data already pulled stays.")) return;
     await api("POST", "/api/youtube/disconnect", { channel_id: b.dataset.setdisc }); loadSettingsChannels();
   }));
+  ytAddBind();
   $("#setCompSave").onclick = async () => {
     try { const r = await api("POST", "/api/grow/competitors", { handles: $("#setComp").value.split(/[,\s]+/).filter(Boolean) }); toast(`Watching ${r.handles.length} channel(s)`); }
     catch (e) { toast("⚠️ " + e.message); }

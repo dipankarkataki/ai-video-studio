@@ -52,7 +52,9 @@ def write_script(slug: str, feedback: str = "", scenes: Optional[list] = None) -
     d = storage.load(slug)
     s = d["settings"]
     source = _p(slug) / "script" / "source-script.md"
-    if source.exists():  # the creator's own script: keep their words, add the production layer
+    scoped = bool(feedback and scenes and d.get("script")
+                  and all(any(sc["id"] == i for sc in d["script"]["scenes"]) for i in scenes))
+    if source.exists() and not scoped:  # the creator's own script: keep their words, add the production layer
         _progress(slug, 0, 1, "BHIM is reading your script: what to speak, what is an instruction…")
         from app.ai import intake
         und = intake.understand_cached(source)
@@ -68,7 +70,7 @@ def write_script(slug: str, feedback: str = "", scenes: Optional[list] = None) -
         _log(slug, f"Your script adapted: {chk.get('words_kept', 0):.1%} of your words kept"
                    + (f"; parts narrated exactly as written: {[c['part'] for c in chk.get('parts', []) if c['fallback']]}"
                       if any(c["fallback"] for c in chk.get("parts", [])) else ""))
-    elif feedback and scenes and d.get("script") and all(any(sc["id"] == i for sc in d["script"]["scenes"]) for i in scenes):
+    elif scoped:
         # only these scenes are rewritten; the others stay exactly as they are, and the new ones must join them without a seam
         _progress(slug, 0, 1, f"Gemini is rewriting scene{'s' if len(scenes) > 1 else ''} {', '.join(map(str, sorted(set(scenes))))} only…")
         blocks = llm.revise_scenes(d["script"], scenes, feedback, genre=s.get("genre", ""), language_style=s["language_style"])
@@ -111,6 +113,8 @@ def write_script(slug: str, feedback: str = "", scenes: Optional[list] = None) -
 
     def fn(data):
         data["script"] = script
+        if source.exists():     # which scenes no longer carry your own words (a re-adapt starts from your script again)
+            data["words_changed"] = sorted({*data.get("words_changed", []), *scenes}) if scoped else []
         data["script_version"] = version
         data["stage"] = "script"
         if feedback:     # what was asked for, so the next check knows what is already dealt with

@@ -43,6 +43,22 @@ def _spoken_words(d: dict) -> int:
     return sum(len((sc.get("narration_hi") or "").split()) for sc in (d.get("script") or {}).get("scenes", []))
 
 
+def _protect_own_words(tips: list) -> None:
+    """For your own script: a fix that names scenes says it will change your words there; a point about the whole
+    script gets no button (a whole-script pass keeps your words, so it could never apply it)."""
+    for t in tips:
+        a = t["action"]
+        if not a or not a["url"].endswith("/script/revise"):
+            continue
+        ids = (a["body"] or {}).get("scenes")
+        if ids:
+            a["confirm"] = (f"This changes YOUR OWN WORDS in scene{'s' if len(ids) > 1 else ''} "
+                            f"{', '.join(map(str, ids))}. Every other scene stays exactly as it is. Continue?")
+        else:
+            t["action"] = None
+            t["detail"] = f"{t['detail']} This is about your whole script: edit it by hand if you agree.".strip()
+
+
 def review(d: dict) -> List[dict]:
     """All current suggestions for this project, most important first."""
     slug, s, stage = d["slug"], d.get("settings") or {}, d.get("stage")
@@ -52,6 +68,7 @@ def review(d: dict) -> List[dict]:
     scenes = script.get("scenes", [])
     job = d.get("job") or {}
     tips: list = []
+    own = bool(s.get("own_script"))       # your own words: only a fix that names its scenes can change them
 
     # ---- something failed or paused
     if job.get("state") == "error":
@@ -114,7 +131,8 @@ def review(d: dict) -> List[dict]:
             lines = [f"{'Scene ' + str(x['scene']) + ': ' if x['scene'] else ''}{x['detail']}" for x in lint[:8]]
             _tip(tips, "info", f"Script check: {len(lint)} thing(s) to tidy", " · ".join(lines),
                  _a("Fix these", "POST", f"{P}/script/revise",
-                    _scoped("Fix these problems and keep everything else as it is: " + "; ".join(lines), [x["scene"] for x in lint]),
+                    _scoped("Fix these problems and keep everything else as it is: " + "; ".join(lines),
+                            [x["scene"] for x in lint if x["scene"] or not own]),
                     confirm="Rewrite only the scenes named, leaving the rest exactly as it is?"), "script-lint")
 
     # ---- is it a copy of the channel's own recent videos? (local text comparison, free)
@@ -217,13 +235,14 @@ def review(d: dict) -> List[dict]:
             _tip(tips, "info", f"This is draft {d.get('script_version')} after {rounds} rewrites",
                  "Each rewrite can change things that were already right. If the draft is close, approve it and fix "
                  "the last points by hand or with the Video Assistant.", key="diminishing")
-        if fixable and len(issues) > 1:
-            _tip(tips, "warn" if any(x["severity"] != "info" for x in issues) else "info",
-                 f"Apply all {len(issues)} suggestions in one revision",
+        pool = [x for x in issues if x.get("scene_id")] if own else issues
+        if fixable and len(pool) > 1:
+            _tip(tips, "warn" if any(x["severity"] != "info" for x in pool) else "info",
+                 f"Apply all {len(pool)} suggestions in one revision",
                  "One rewrite fixes them all - cheaper and more consistent than applying them one by one.",
-                 _a(f"Apply all {len(issues)}", "POST", f"{P}/script/revise",
-                    _scoped(_fix_request(issues), [x.get("scene_id") for x in issues]),
-                    confirm=f"Apply all {len(issues)} suggestions? Only the scenes involved are rewritten."),
+                 _a(f"Apply all {len(pool)}", "POST", f"{P}/script/revise",
+                    _scoped(_fix_request(pool), [x.get("scene_id") for x in pool]),
+                    confirm=f"Apply all {len(pool)} suggestions? Only the scenes involved are rewritten."),
                  "ai-all")
 
     # ---- good news is news too: everything about the finished video passed
@@ -261,6 +280,9 @@ def review(d: dict) -> List[dict]:
     for f in d.get("autofixes") or []:
         _tip(tips, "fixed", f["title"], f.get("detail", ""), key=f"fix-{f['at']}")
 
+    if own:
+        _protect_own_words(tips)
+
     revise = [t for t in tips if t["action"] and t["action"]["url"].endswith("/script/revise")
               and not (t["key"].startswith("ai-") and t["key"] != "ai-all" and any(x["key"] == "ai-all" for x in tips))]
     if len(revise) >= 2:        # each rewrite changes the whole draft: do all the fixes in one, not one after another
@@ -279,6 +301,8 @@ def review(d: dict) -> List[dict]:
                  if all(t["action"]["body"].get("scenes") for t in revise) else []},
                 confirm="Make all these fixes in one go? Only the scenes involved are rewritten (the whole script if one "
                         "point is about the story as a whole)."), "fix-everything")
+        if own:
+            _protect_own_words(tips)
     order = {"error": 0, "warn": 1, "info": 2, "fixed": 3}
     return sorted(tips, key=lambda t: order[t["level"]])
 

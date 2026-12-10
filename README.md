@@ -155,10 +155,15 @@ The studio has a team of agents. Each one does one job, uses the cheapest model 
 **The playbook** (Grow page) is what the studio has learned - per channel, plus studio-wide picture rules. Every
 AI step reads it. Lessons come only from real results (YouTube, inspector) or from you; switch off or delete any.
 
-**Connecting YouTube** (read-only; the sign-in stays on this computer and only talks to Google): in the Google Cloud
-project of your Gemini key enable *YouTube Data API v3*, *YouTube Analytics API* and *YouTube Reporting API*; set up
-the OAuth consent screen (External, add yourself as a test user); create an **OAuth client ID → Desktop app**,
-download its JSON and paste it on the Grow page; click **Connect YouTube**. The studio then syncs daily and
+**Connecting YouTube** (the sign-in stays on this computer and only talks to Google): signed in as the channel's
+Google login, open [Personal mode](https://console.cloud.google.com/auth/overview/personal) and create a **Desktop
+app** client (no domain or verification, and the sign-in doesn't expire after 7 days as it does for an app in
+*Testing*). In that project enable *YouTube Data API v3*, *YouTube Analytics API* and *YouTube Reporting API*.
+Download the client JSON, paste it on the Grow page and click **Connect YouTube**.
+
+**More channels:** **＋ Add a channel** (Grow page or Settings). A channel on another Google login needs its own
+Personal client, made while signed in as that login; each channel keeps its own, so adding one never signs out
+another. For another channel of a connected login, choose **Same login as …**. The studio then syncs daily and
 re-analyses weekly by itself. Click-through (impressions/CTR) arrives about 2 days after connecting. Optionally add
 competitor channels (@handles) under Market watch. Link a studio video to its upload in the videos table if the
 title changed (results then map to its scenes).

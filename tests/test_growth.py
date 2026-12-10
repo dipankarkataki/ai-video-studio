@@ -160,3 +160,46 @@ def _pick(cid):
     req = Request({"type": "http", "method": "POST", "path": "/", "headers": [], "scheme": "http", "server": ("127.0.0.1", 8000)})
     grow.set_active(grow.ActiveBody(channel_id=cid), req, Response())
     growth._browser.set("__saved__")        # a test has no browser: later reads use the saved choice
+
+
+def test_each_channel_keeps_its_own_google_client(tmp_path, monkeypatch):
+    """Two Google logins: each channel renews with the client it signed in with; a dead one is flagged, alone."""
+    monkeypatch.setattr(youtube, "DIR", tmp_path)
+
+    def client(n):
+        return {"client_id": f"{n}-x.apps.googleusercontent.com", "client_secret": f"GOCSPX-secret-{n}"}
+
+    youtube.save_client(client(1))
+    old = {"refresh_token": "r1", "access_token": "a", "expires": 0, "channel_id": "UC1", "title": "One"}
+    youtube._write("accounts/UC1.json", old)          # connected before channels kept their client
+    youtube._write("token.json", old)
+    youtube.save_client(client(2))                    # a second login's client is added
+    youtube._write("accounts/UC2.json", {**old, "refresh_token": "r2", "channel_id": "UC2", "title": "Two",
+                                         "client": client(2)})
+    used, dead = {}, set()
+
+    class Reply:
+        def __init__(self, code, body):
+            self.status_code, self.body = code, body
+
+        def json(self):
+            return self.body
+
+    def post(url, data=None, **kw):
+        used[data["refresh_token"]] = data["client_id"]
+        if data["refresh_token"] in dead:
+            return Reply(400, {"error": "invalid_grant"})
+        return Reply(200, {"access_token": "new", "expires_in": 3600})
+
+    monkeypatch.setattr(youtube.requests, "post", post)
+    assert youtube._access("UC1") == "new" and youtube._access("UC2") == "new"
+    assert used == {"r1": client(1)["client_id"], "r2": client(2)["client_id"]}
+    assert client(1)["client_id"] in youtube.auth_url("http://127.0.0.1:8000/cb", "UC1")
+    assert client(2)["client_id"] in youtube.auth_url("http://127.0.0.1:8000/cb")
+
+    dead.add("r1")
+    youtube._write("token.json", {**youtube._read("token.json"), "expires": 0})
+    with pytest.raises(youtube.NotConnected, match="One"):
+        youtube._access()                             # found through the analytics copy
+    assert {a["id"]: a["needs_reconnect"] for a in youtube.accounts()} == {"UC1": True, "UC2": False}
+    assert "secret" not in str(youtube.status())

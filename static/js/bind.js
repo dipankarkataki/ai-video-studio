@@ -31,6 +31,8 @@ function bind() {
   on("#reviseBtn", async () => {
     const fb = $("#feedback").value.trim();
     if (!fb) return toast("Write what to change");
+    const changed = data.words_changed || [];
+    if (changed.length && !confirm(`Re-adapting starts again from your original script, so the new words in scene(s) ${changed.join(", ")} are lost. Continue?`)) return;
     await act(async () => { await saveScript(true); return api("POST", `${P}/script/revise`, { feedback: fb }); }, "Gemini is revising…");
   });
   on("#approveScript", () => act(async () => { await saveScript(true); return api("POST", `${P}/script/approve`); }, "Approved! Recording voice-over…"));

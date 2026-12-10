@@ -66,6 +66,7 @@ function renderScript() {
     <div class="card">
       <div class="meta">Draft v${data.script_version || 1} · ${sc.scenes.length} scenes · ${words} words · estimated runtime <b>${(est / 60).toFixed(1)} min</b> (target ${data.settings.duration_min} min)
         ${data.research?.skipped ? ` · <span class="badge failed">research skipped - facts not web-verified</span>` : ""}</div>
+      <button class="small" data-readscript style="margin:8px 0">📖 Read full script</button>
       ${data.settings.own_script ? `<div class="card ${(sc.source_check?.words_kept ?? 1) < 0.97 ? "warn" : ""}" style="margin:8px 0">📝 <b>Your own script</b> -
         ${sc.source_check ? `${(sc.source_check.words_kept * 100).toFixed(1)}% of your words kept as written` : "used as written"}.
         The AI added scenes, who speaks each line, delivery, sound effects and visuals. Revising keeps your words. Your original: <code>script/source-script.md</code></div>` : ""}
@@ -83,6 +84,7 @@ function renderScript() {
     <div class="card"><textarea id="feedback" placeholder="e.g. Make the opening more dramatic, shorter sentences."></textarea>
       <button id="reviseBtn" style="margin-top:8px" ${busy() ? "disabled" : ""}>${data.settings.own_script ? "🔁 Re-adapt (your words stay the same)" : "🔁 Revise script (this draft is deleted)"}</button></div>
     ${footer(`<button id="saveScript">💾 Save edits</button>
+      <button data-readscript>📖 Read full script</button>
       <span class="grow meta">Approving records the Hindi voice-over only (cheap). Nothing else is generated until you approve the voice.</span>
       <button class="primary" id="approveScript" ${busy() ? "disabled" : ""}>✅ Approve script</button>`)}`;
 }

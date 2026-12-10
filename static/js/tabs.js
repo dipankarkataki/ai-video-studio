@@ -180,6 +180,7 @@ function tabScript() {
   const r = d.research || {};
   return `<div class="card row"><div class="grow"><b>Approved script</b> <span class="meta">· draft v${d.script_version || 1} · ${d.script.scenes.length} scenes</span>
       <div class="meta">To change a scene now, use the Scenes tab - only that scene's voice${SYS.stills_mode ? " and images" : ""} are redone.</div></div>
+      <button class="primary" data-readscript>📖 Read full script</button>
       <a href="#p/${d.slug}/scenes"><button>Edit scenes →</button></a></div>
     ${d.script.scenes.map((s, i) => `<div class="card"><div class="row" style="margin-bottom:8px"><b>Scene ${i + 1}</b><span class="meta">${s.scene_duration ? fmtDur(s.scene_duration) : ""}</span></div>
       ${beatsView(s)}</div>`).join("")}

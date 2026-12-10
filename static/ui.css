@@ -696,3 +696,31 @@ tr.click { cursor: pointer; }
 .cost-avoid b::before { content: "⚠️ "; } .cost-keep b::before { content: "✅ "; } .cost-info b::before { content: "💡 "; }
 .bar { background: var(--line, #e6e6e6); border-radius: 4px; height: 8px; overflow: hidden; }
 .bar > i { display: block; height: 100%; background: var(--accent, #2f6fed); }
+
+/* full-script reader: one continuous page over the app; printing prints only this */
+body.reading { overflow: hidden; }
+#reader { position: fixed; inset: 0; z-index: 60; background: var(--bg); overflow-y: auto; overscroll-behavior: contain; }
+.rd-bar { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
+  padding: max(10px, env(safe-area-inset-top)) 20px 10px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.rd-bar .check { margin: 0; }
+.rd-bar .grow { flex: 1; }
+.rd-page { max-width: 720px; margin: 24px auto 80px; padding: 40px 48px; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 14px; outline: none; overflow-wrap: anywhere; }
+.rd-page h1 { font-size: 28px; line-height: 1.35; margin: 0 0 6px; }
+.rd-page h2 { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); margin: 30px 0 8px; }
+.rd-page section:first-of-type { margin-top: 24px; }
+.rd-page p { margin: 0 0 12px; }
+.rd-page p.hi { font-size: 19px; line-height: 1.85; }
+.rd-page .rd-char { padding-left: 16px; border-left: 3px solid var(--accent); }
+.rd-page .rd-sfx, .rd-page .rd-vis { color: var(--muted); font-size: 14px; font-style: italic; }
+@media (max-width: 640px) { .rd-page { margin: 0; padding: 20px 18px 80px; border: 0; border-radius: 0; } }
+@media print {
+  body.reading { overflow: visible; height: auto; background: #fff; }
+  body.reading > *:not(#reader) { display: none !important; }
+  #reader { position: static; overflow: visible; background: #fff; }
+  #reader .rd-bar { display: none; }
+  #reader .rd-page { max-width: none; margin: 0; padding: 0; border: 0; background: #fff; color: #000; }
+  #reader .rd-page * { color: #000; }
+  #reader .rd-page h2 { break-after: avoid; }
+}
+#toast { z-index: 90; }   /* above the reader */

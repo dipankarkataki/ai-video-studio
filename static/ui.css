@@ -347,6 +347,9 @@ table.grid tr.click:hover td { background: var(--hover); }
 #runPanel { width: 340px; flex-shrink: 0; border-left: 1px solid var(--line); padding: 24px 22px; position: sticky; top: var(--top);
   height: calc(100vh - var(--top)); overflow-y: auto; background: var(--side); }
 #runPanel:empty { display: none; }
+.rp > summary { list-style: none; cursor: default; }
+.rp > summary::-webkit-details-marker { display: none; }
+.rp > summary .progress { margin: 14px 0 6px; }
 .rp-h { display: flex; align-items: center; gap: 10px; }
 .rp-h b { font-size: 16px; }
 .rp-steps { list-style: none; margin: 14px 0 22px; padding: 0; display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
@@ -724,3 +727,31 @@ body.reading { overflow: hidden; }
   #reader .rd-page h2 { break-after: avoid; }
 }
 #toast { z-index: 90; }   /* above the reader */
+
+/* Chat with BHIM on narrow screens: one column, the Run panel on top, the conversation at full width */
+@media (max-width: 1100px) {
+  body[data-view="dashboard"] #dashView { flex-direction: column; }
+  #runPanel { order: -1; width: 100%; height: auto; position: sticky; top: var(--top); z-index: 25; max-height: 60vh; overflow-y: auto; border-left: 0;
+    border-bottom: 1px solid var(--line); padding: 10px 16px; }
+  .rp > summary { cursor: pointer; }
+  .rp > summary .progress { margin: 8px 0 0; }
+  .rp > summary b::before { content: "▸ "; }
+  .rp[open] > summary b::before { content: "▾ "; }
+  .rp-files { display: flex; flex-direction: column; align-items: stretch; min-width: 0; }
+  .rp-files a { display: flex; gap: 8px; align-items: center; width: 100%; min-width: 0; min-height: 36px; overflow: hidden; }
+  .rp-files a .grow { min-width: 0; }
+}
+@media (max-width: 700px) {
+  #dash { padding: 12px 12px 0; min-width: 0; }
+  #hero { padding: 20px 0 8px; }
+  body.chatting #hero { padding: 4px 0; }
+  body.chatting #dock #agentStrip { display: none; }              /* the Run bar shows the same, and the keyboard needs the room */
+  body.chatting #dock { padding: 12px 0 10px; }
+  .m-user { max-width: 92%; }
+  .m-bhim { gap: 0; }
+  .m-bhim .av { display: none; }
+  .m-body { padding: 10px 12px; overflow-wrap: anywhere; }
+  .md pre, .md table { display: block; max-width: 100%; overflow-x: auto; }
+  .outs { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+  .out .info a { display: inline-grid; place-items: center; min-width: 36px; min-height: 36px; }
+}

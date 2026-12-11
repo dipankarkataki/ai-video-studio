@@ -83,3 +83,20 @@ async function act(fn, okMsg) {
 const file = (p) => `/files/${encodeURIComponent(data.slug)}/${esc(p)}`;
 const money = (x) => `$${Number(x).toFixed(2)}`;
 
+
+// On phones a table row is shown as a block, so each cell needs its column's name. One place for every table.
+function labelTableCells(root) {
+  for (const table of root.querySelectorAll("table.tbl, table.grid")) {
+    const heads = [...(table.querySelector("tr:has(> th)")?.children || [])].map((th) => th.textContent.trim());
+    if (!heads.length) continue;
+    for (const tr of table.querySelectorAll("tr")) {
+      [...tr.children].forEach((td, i) => {
+        if (td.tagName === "TD" && i > 0 && td.colSpan === 1 && heads[i] && !td.dataset.label) td.dataset.label = heads[i];
+      });
+    }
+  }
+}
+new MutationObserver(() => labelTableCells(document.body)).observe(document.documentElement, { childList: true, subtree: true });
+
+// On a phone the keyboard's Enter makes a new line and the Send button sends (all of BHIM's message boxes).
+const TOUCH = window.matchMedia("(pointer: coarse)").matches;

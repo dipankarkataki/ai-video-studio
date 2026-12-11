@@ -146,3 +146,54 @@ input, select, textarea { max-width: 100%; }
 #crumbs { flex-wrap: nowrap; overflow: hidden; }
 #crumbs a, #crumbs .sep { flex: 0 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #crumbs a { max-width: 28vw; }
+
+/* ---------- phones: text beside buttons keeps a readable width, and the buttons move to the next line ----------
+   (a flex child that may shrink to nothing was being crushed to one letter per line) */
+@media (max-width: 700px) {
+  .row > .grow:not(:empty), .banner > .grow:not(:empty), .trow > .grow:not(:empty), .srow > .grow:not(:empty) { flex: 1 1 62%; min-width: 0; }
+  .srow { flex-wrap: wrap; gap: 10px 12px; padding: 14px 12px; }
+  .srow select, .srow input:not([type=checkbox]):not([type=radio]) { width: 100%; }
+  details.plan > summary { flex-wrap: wrap; }
+  details.plan > summary .meta { flex: 1 0 100%; display: block; margin-top: 4px; }
+  #topbar button { white-space: nowrap; flex-shrink: 0; }
+  .toolbar label.check { flex: 0 0 auto; white-space: nowrap; }
+  .toolbar input[type=checkbox] { flex: none; width: 20px; }
+  a.gl-row { text-decoration: none; padding: 14px 12px; border-top: 1px solid var(--line); display: flex; }
+
+  /* the top bar: short buttons on one line; the video's title is already the page heading */
+  #topActions button { white-space: nowrap; font-size: 12.5px; padding-left: 9px; padding-right: 9px; }
+  body.in-project #crumbs { visibility: hidden; }
+  #crumbs { min-width: 0; }
+
+  /* tables become one block per row; each value carries its column's name (data-label, set in core.js) */
+  table.tbl, table.grid { display: block; width: 100%; overflow: visible; }
+  :is(table.tbl, table.grid) :is(thead, tr:has(> th)) { display: none; }
+  :is(table.tbl, table.grid) tbody { display: block; width: 100%; }
+  :is(table.tbl, table.grid) tr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 12px; border-bottom: 1px solid var(--line); }
+  :is(table.tbl, table.grid) tr:last-child { border-bottom: 0; }
+  :is(table.tbl, table.grid) td { display: block; width: auto !important; min-width: 0; max-width: 100%; padding: 0 !important; border: 0; white-space: normal !important; overflow-wrap: anywhere; }
+  :is(table.tbl, table.grid) td:first-child, :is(table.tbl, table.grid) td[colspan] { flex: 1 0 100%; }
+  :is(table.tbl, table.grid) td:empty { display: none; }
+  :is(table.tbl, table.grid) td[data-label]::before { content: attr(data-label) " "; color: var(--muted); font-size: 12px; font-weight: 500; }
+  :is(table.tbl, table.grid) td:has(.bar, .progress) { flex: 1 0 100%; }
+}
+
+/* narrow phones: list rows with a label and buttons wrap, so the sentence in the middle gets a full line */
+@media (max-width: 700px) {
+  .lesson { flex-wrap: wrap; }
+  .lesson > .grow { flex: 1 0 100%; order: 1; }
+  .lesson > button { order: 2; }
+  .grow-3, .two-col, .two-col > * { min-width: 0; }
+  .yt-acc { flex-wrap: wrap; max-width: 100%; }
+  .seg > * { white-space: nowrap; flex-shrink: 0; }
+  button.small.ghost { min-width: 40px; }
+}
+@media (max-width: 380px) {
+  .grow-3 { grid-template-columns: minmax(0, 1fr); }
+  #topbar .bhim-btn { margin-left: 0; padding-left: 8px; padding-right: 8px; }
+  #topActions { min-width: 0; overflow: hidden; }
+  #topActions button { max-width: 46vw; overflow: hidden; text-overflow: ellipsis; }
+}
+@media (max-width: 380px) {
+  .fix-row > .tip-btn { flex: 1 0 100%; }
+}

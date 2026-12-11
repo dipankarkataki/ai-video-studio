@@ -149,6 +149,11 @@ function showChat(sid) {
 
 // ------------------------------------------------------------------ the Run panel next to a BHIM chat
 
+// On a narrow screen the Run panel is a bar above the chat that opens on tap; the choice survives the live refresh.
+let RP_OPEN = false;
+const RP_NARROW = window.matchMedia("(max-width: 1100px)");
+RP_NARROW.addEventListener("change", () => renderRunPanel());
+
 function renderRunPanel() {
   const el = $("#runPanel");
   if (!el) return;
@@ -166,10 +171,9 @@ function renderRunPanel() {
     return ["idle", "var(--faint)"];
   };
   const files = (S.files || []).filter((f) => f.by !== "user").slice(-8).reverse();
-  el.innerHTML = `
-    <div class="rp-h"><b>Run</b><span class="grow"></span><span class="pill ${working() ? "run" : ""}">${working() ? esc(S.turn.state) : "idle"}</span></div>
-    <div class="progress" style="margin:14px 0 6px"><span style="width:${tasks.length ? (100 * done) / tasks.length : 0}%"></span></div>
-    <div class="meta">${done} of ${tasks.length} steps</div>
+  el.innerHTML = `<details class="rp" ${!RP_NARROW.matches || RP_OPEN ? "open" : ""}><summary>
+    <div class="rp-h"><b>Run</b><span class="meta">${done} of ${tasks.length} steps</span><span class="grow"></span><span class="pill ${working() ? "run" : ""}">${working() ? esc(S.turn.state) : "idle"}</span></div>
+    <div class="progress"><span style="width:${tasks.length ? (100 * done) / tasks.length : 0}%"></span></div></summary>
     <ul class="rp-steps">${tasks.map((t) => `<li>${icon(t.status)}<span>${esc(t.objective)}<br><span class="meta">${esc((AGENT_META[t.agent] || ["", t.agent])[1])} · ${esc(t.status)}</span></span></li>`).join("")}</ul>
     <div class="meta" style="margin-bottom:6px">Agents</div>
     <div class="rp-agents">${["bhim", "creator", "content_writer", "media", "tools_manager"].map((a) => {
@@ -178,7 +182,9 @@ function renderRunPanel() {
     }).join("")}</div>
     ${files.length ? `<div class="meta" style="margin:22px 0 6px">Files made</div><div class="rp-files">${files.map((f) => `<a href="${bfile(f.path)}" target="_blank">
       <span class="ftype">${esc((f.name.split(".").pop() || "").toUpperCase())}</span><span class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.name)}</span></a>`).join("")}</div>
-      <a href="/api/bhim/sessions/${SID}/download.zip"><button class="small" style="margin-top:10px">⬇ Download all</button></a>` : ""}`;
+      <a href="/api/bhim/sessions/${SID}/download.zip"><button class="small" style="margin-top:10px">⬇ Download all</button></a>` : ""}</details>`;
+  const box = el.firstElementChild;
+  box.querySelector("summary").onclick = (e) => { if (!RP_NARROW.matches) e.preventDefault(); else RP_OPEN = !box.open; };
 }
 
 // ------------------------------------------------------------------ ⌘K search

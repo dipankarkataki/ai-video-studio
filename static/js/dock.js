@@ -75,7 +75,7 @@ function dockRender() {
   box.scrollTop = box.scrollHeight;
   $("#dockStop").hidden = !dockWorking();
   $("#dockFull").href = DOCK.sid ? `#chat/${DOCK.sid}` : "#chat";
-  $("#dockHint").textContent = dockWorking() ? "BHIM is working - a new message is added as an instruction" : "Enter to send";
+  $("#dockHint").textContent = dockWorking() ? "BHIM is working - a new message is added as an instruction" : TOUCH ? "" : "Enter to send";
 }
 
 async function dockSend() {
@@ -111,7 +111,7 @@ async function dockSend() {
   $("#dockSend").onclick = dockSend;
   $("#dockNew").onclick = () => { DOCK.sid = null; DOCK.s = null; DOCK.sig = ""; localStorage.removeItem("dockSid"); dockRender(); $("#dockText").focus(); };
   $("#dockStop").onclick = async () => { try { await api("POST", `/api/bhim/sessions/${DOCK.sid}/cancel`); toast("Stopping BHIM…"); } catch (e) { toast("⚠️ " + e.message); } };
-  $("#dockText").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); dockSend(); } });
+  $("#dockText").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !TOUCH) { e.preventDefault(); dockSend(); } });
   document.addEventListener("keydown", (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") { e.preventDefault(); if (document.body.dataset.view !== "dashboard") toggleBhim(); }
   });

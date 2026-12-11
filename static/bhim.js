@@ -1,4 +1,6 @@
 // BHIM Studio dashboard - uses $, $$, esc, api, toast from app.js
+const SEND_HINT = TOUCH ? "" : "Enter to send · Shift+Enter for a new line";
+
 const AGENT_META = {
   content_writer: ["✍️", "Content Writer"], media: ["🎨", "Media"], creator: ["🎬", "Creator"],
   tools_manager: ["🛠️", "Tools Manager"], bhim: ["🧠", "BHIM"],
@@ -116,7 +118,7 @@ async function attach(files) {
     const j = await res.json().catch(() => ({}));
     if (res.ok) pending.push(j); else toast("⚠️ " + (j.detail || res.statusText));
   }
-  $("#promptHint").textContent = "Enter to send · Shift+Enter for a new line";
+  $("#promptHint").textContent = SEND_HINT;
   renderPending();
 }
 
@@ -218,7 +220,7 @@ function renderThread() {
     lastSig2 = ""; openChat(SID, true);
   }));
   $("#stopBtn").hidden = !working();
-  $("#promptHint").textContent = working() ? "BHIM is working - anything you send now is added as an instruction" : "Enter to send · Shift+Enter for a new line";
+  $("#promptHint").textContent = working() ? "BHIM is working - anything you send now is added as an instruction" : SEND_HINT;
   renderAgents();
   if (window.renderRunPanel) renderRunPanel();
   if (working() || grew) scrollToLatest(firstPaint ? "auto" : "smooth");
@@ -303,7 +305,8 @@ async function renderAgentsPage() {
   $("#newChat").onclick = newChat;
   $("#stopBtn").onclick = async () => { await api("POST", `/api/bhim/sessions/${SID}/cancel`); toast("Stopping…"); };
   $("#prompt").addEventListener("input", autosize);
-  $("#prompt").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
+  $("#promptHint").textContent = SEND_HINT;
+  $("#prompt").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !TOUCH) { e.preventDefault(); send(); } });
   $("#promptFile").onchange = (e) => { attach([...e.target.files]); e.target.value = ""; };
   $("#prompt").addEventListener("paste", (e) => { const f = [...(e.clipboardData?.files || [])]; if (f.length) { e.preventDefault(); attach(f); } });
   $("#promptCard").addEventListener("dragover", (e) => e.preventDefault());

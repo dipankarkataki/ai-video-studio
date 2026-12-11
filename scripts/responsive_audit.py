@@ -23,7 +23,7 @@ CHROME = os.environ.get("CHROME") or "/Applications/Google Chrome.app/Contents/M
 WIDTHS = [320, 360, 412, 600, 768, 1024, 1280, 1536, 1920, 2560]
 PAGES = ["chat", "new", "grow", "publish", "projects", "runs", "channels", "library", "library/sounds", "library/trash", "agents",
          "guidelines", "doctor", "tracking", "remote", "settings", "settings/usage", "settings/system"]
-PROJECT_TABS = ["overview", "script", "voice", "images", "publish", "files", "history"]
+PROJECT_TABS = ["overview", "script", "scenes", "voice", "publish", "files", "history"]
 
 HARNESS = r"""<!doctype html><meta charset="utf-8"><title>audit</title><body style="margin:0">
 <script>
@@ -47,6 +47,16 @@ function audit(win) {
   }
   for (const el of bad) if (!bad.has(el.parentElement)) out.offenders.push([sel(el) + ' < ' + sel(el.parentElement) + ' < ' + sel(el.parentElement.parentElement || el.parentElement), Math.round(el.getBoundingClientRect().left), Math.round(el.getBoundingClientRect().right), (el.innerText || '').trim().slice(0, 30)]);
   out.offenders = out.offenders.slice(0, 8);
+  // text crushed into a sliver (one word or letter per line): it fits the screen but cannot be read
+  out.crushed = [];
+  if (vw <= 700) for (const el of d.querySelectorAll('body *')) {
+    const text = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent.trim()).join(' ');
+    if (text.length < 12 || el.closest('[hidden]') || ['SCRIPT', 'STYLE', 'OPTION', 'TEXTAREA'].includes(el.tagName)) continue;
+    const r = el.getBoundingClientRect(), cs = win.getComputedStyle(el);
+    if (cs.visibility === 'hidden' || !r.width) continue;
+    const line = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.4;
+    if (r.width < 90 && r.height > line * 3.5 && out.crushed.length < 4) out.crushed.push([sel(el), Math.round(r.width), Math.round(r.height), text.slice(0, 30)]);
+  }
   if (vw <= 700) for (const el of d.querySelectorAll('button, a[href], input:not([type=hidden]), select, summary, textarea')) {
     if (el.closest('[hidden]')) continue;
     const cs = win.getComputedStyle(el); if (cs.display === 'none' || cs.visibility === 'hidden') continue;
@@ -183,13 +193,14 @@ def main() -> int:
     res = box.get("results")
     if not res:
         print("No result (Chrome did not finish). Last page reached:", box.get("progress")); return 2
-    bad = [r for r in res if r.get("error") or r.get("over") or r.get("offenders") or r.get("blank")]
+    bad = [r for r in res if r.get("error") or r.get("over") or r.get("offenders") or r.get("crushed") or r.get("blank")]
     print(f"Checked {len(routes)} pages x {len(widths)} widths = {len(res)} views.")
     for r in sorted(bad, key=lambda r: (r["route"], r["w"])):
         if r.get("error"):
             print(f"  ✗ {r['route']} @{r['w']}: {r['error']}"); continue
         print(f"  ✗ {r['route']} @{r['w']}: " + ("BLANK " if r.get("blank") else "") + (f"scrolls sideways by {r['over']}px " if r.get("over") else "")
-              + "; ".join(f"{o[0]} [{o[1]}..{o[2]}] '{o[3]}'" for o in r.get("offenders", [])[:4]))
+              + "; ".join(f"{o[0]} [{o[1]}..{o[2]}] '{o[3]}'" for o in r.get("offenders", [])[:4])
+              + "".join(f" CRUSHED {c[0]} {c[1]}x{c[2]} '{c[3]}'" for c in r.get("crushed", [])))
     tiny = {}
     for r in res:
         if r.get("tiny"):

@@ -70,7 +70,7 @@ async function attachFiles(files) {
       pendingFiles.push(u);
     } catch (e) { toast("⚠️ " + e.message); }
   }
-  $("#asHint").textContent = "Enter to send · Shift+Enter for a new line";
+  $("#asHint").textContent = TOUCH ? "" : "Enter to send · Shift+Enter for a new line";
   renderPendingFiles();
 }
 
@@ -102,7 +102,7 @@ async function sendAssistant() {
   $("#asClose").onclick = () => { setOpen(false); if (window.bhimButtonUpdate) bhimButtonUpdate(); };
   $("#asSend").onclick = sendAssistant;
   $("#asText").addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendAssistant(); }
+    if (e.key === "Enter" && !e.shiftKey && !TOUCH) { e.preventDefault(); sendAssistant(); }
   });
   $("#asFile").onchange = (e) => { attachFiles([...e.target.files]); e.target.value = ""; };
   // paste or drop files straight into the panel

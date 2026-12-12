@@ -3,6 +3,7 @@ Assemble → Deliver. BHIM is the single point of contact; agents only talk to e
 import json
 import re
 
+from app.studio import revive
 from app.ai import english
 from app.studio import policy
 import time
@@ -16,7 +17,7 @@ from app.studio import genres, guidelines
 from app.ai import llm
 from app.core import costs
 from app.core.errors import QuotaExhausted
-from app.bhim import agents, factory, memory, store, tools
+from app.bhim import agents, factory, frontdesk, memory, store, tools
 from app.core.executors import KeyedSerialExecutor
 from app.bhim.store import (ASSIGNED, AWAITING_USER, CANCELLED, COMPLETED, FAILED, IN_PROGRESS, PENDING, WAITING)
 from app.bhim.tools import Cancelled, Ctx
@@ -138,25 +139,50 @@ def _save_long(sid: str, text: str, file_paths: List[str]) -> tuple:
     return list(file_paths) + [rel], rel
 
 
-def post_message(sid: str, text: str, file_paths: List[str]) -> dict:
+def _status_reply(sid: str, d: dict) -> str:
+    """"Are you awake?" answered at once and free: what is running and when it last moved."""
+    steps = [e for t in d["tasks"] if t.get("turn") == d["turn"].get("turn") for e in t.get("log", [])]
+    if not steps:
+        return "I'm still working on your request - no need to resume anything."
+    last = max(steps, key=lambda e: e["at"])
+    return (f"I'm still working - nothing to resume. Last step {int((time.time() - last['at']) // 60)} min ago: "
+            f"{last['text'][:120]}. If it stays like that, press Stop and then say \"continue\".")
+
+
+def post_message(sid: str, text: str, file_paths: List[str], auto: bool = False) -> dict:
     d = store.load(sid)
     file_paths, long_file = _save_long(sid, text, file_paths)
-    if busy(d):  # follow-up instruction while work is running → steer the running agents
-        def fn(x):
-            x["notes"].append({"at": time.time(), "text": text})
-            x["messages"].append({"role": "user", "text": text, "files": file_paths, "at": time.time(), "steer": True,
-                                  "long_file": long_file})
-        store.update(sid, fn)
-        return {"queued_as_instruction": True}
+    if busy(d):  # the chat stays free while the agents work: answered at once, never queued behind them
+        at = time.time()
+        store.update(sid, lambda x: x["messages"].append(
+            {"role": "user", "text": text, "files": file_paths, "at": at, "long_file": long_file}))
+        if _STOP_WORDS.match(text.strip()):
+            cancel(sid)
+            _say(sid, "⏹ Stopping. The step already in progress finishes first; finished work is kept.")
+        elif revive.RESUME_WORDS.match(text.strip()):
+            _say(sid, _status_reply(sid, d))
+        else:
+            frontdesk.take(sid, text, file_paths, at)
+        return {"ok": True}
 
     def fn(x):
         x["messages"].append({"role": "user", "text": text, "files": file_paths, "at": time.time(),
                               "long_file": long_file})
+    store.update(sid, fn)
+    start_turn(sid, auto)
+    return {"ok": True}
+
+
+def start_turn(sid: str, auto: bool = False) -> None:
+    """Work on the chat's latest message."""
+    def fn(x):
         x["cancel"] = False
+        x["resumable"] = bool((x.get("turn") or {}).get("state") == "error" or (x.get("turn") or {}).get("interrupted"))
+        if not auto:
+            x["revived"] = 0                  # a new instruction from you: the automatic tries start again
         x["turn"] = {"state": "planning", "started": time.time(), "message": "BHIM is understanding your request…"}
     store.update(sid, fn)
     TURNS.submit(sid, _bhim_turn, sid)
-    return {"ok": True}
 
 
 def cancel(sid: str) -> None:
@@ -202,9 +228,33 @@ def _quick_stop(sid: str) -> bool:
     return True
 
 
+def _quick_resume(sid: str) -> bool:
+    """'continue' / 'wake up' as the whole message: resume the stopped video at once, without asking the AI. A chat
+    request that was itself cut off goes to the planner, which continues it from the saved files."""
+    d = store.load(sid)
+    users = [m for m in d["messages"] if m["role"] == "user"]
+    if not users or d.get("resumable") or not revive.RESUME_WORDS.match(users[-1]["text"].strip()):
+        return False
+    from app.api import projects as api
+    from app.studio import storage
+    waiting = [p for p in storage.list_projects() if (p.get("job") or {}).get("state") in ("stopped", "error", "paused")]
+    linked = d.get("project")
+    targets = [p for p in waiting if p["slug"] == linked] if linked else waiting
+    if not targets:
+        return False                          # nothing is stopped: "continue" may answer BHIM's own question
+    if len(targets) > 1:
+        _say(sid, "Several videos are waiting - open the one to continue and press Resume: " + "; ".join(
+            f"**{p.get('title_hi') or p.get('topic')}**" for p in targets) + ".")
+        return True
+    p = targets[0]
+    r = api.resume(p["slug"])
+    _say(sid, f"▶ Resumed **{p.get('title_hi') or p.get('topic')}** ({r.get('resumed')}).", links=[f"/#p/{p['slug']}"])
+    return True
+
+
 def _turn(sid: str) -> None:
     try:
-        if _quick_stop(sid):
+        if _quick_stop(sid) or _quick_resume(sid):
             _state(sid, "idle")
             return
         plan = _plan(sid)
@@ -235,8 +285,9 @@ def _turn(sid: str) -> None:
         _state(sid, "error")
     except Exception as e:  # noqa: BLE001
         traceback.print_exc()
+        from app.ai.gemini import _transient
         _say(sid, f"⚠️ Something went wrong: {str(e)[:400]}", kind="error")
-        _state(sid, "error")
+        _state(sid, "error", interrupted=_transient(e))
 
 
 def _context(sid: str) -> str:
@@ -591,20 +642,20 @@ def _say(sid: str, text: str, kind: str = "answer", turn: str = "", files: Optio
     bridge.mirror(sid, msg)  # chats linked to a video project also report in its Video Assistant panel
 
 
-def _state(sid: str, state: str, message: str = "", turn: str = "") -> None:
+def _state(sid: str, state: str, message: str = "", turn: str = "", interrupted: bool = False) -> None:
     store.update(sid, lambda d: d.__setitem__("turn", {"state": state, "message": message, "turn": turn,
-                                                       "at": time.time()}))
+                                                       "at": time.time(), "interrupted": interrupted}))
 
 
 def recover_on_startup() -> None:
     for s in store.list_sessions():
         if s["state"] in ("planning", "running", "delivering"):
             def fn(d):
-                d["turn"] = {"state": "error", "message": "Interrupted by a restart"}
+                d["turn"] = {"state": "error", "message": "Interrupted by a restart", "interrupted": True, "at": time.time()}
                 for t in d["tasks"]:
                     if t["status"] in (PENDING, ASSIGNED, WAITING, IN_PROGRESS):
                         t["status"] = CANCELLED
                 d["messages"].append({"role": "bhim", "kind": "error", "at": time.time(), "files": [],
                                       "text": "The app restarted while I was working. Finished files are kept - "
-                                              "send your request again to continue."})
+                                              "say \"continue\" to carry on."})
             store.update(s["id"], fn)

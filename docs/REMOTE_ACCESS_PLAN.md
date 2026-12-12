@@ -19,8 +19,8 @@ The studio listens on `127.0.0.1` only, refuses requests addressed to any other 
 ([SECURITY.md](../SECURITY.md)). It has no login, because only you can reach it. SECURITY.md says not to put it on a
 network without login, HTTPS, CSRF protection, per-user budgets and a container sandbox. That list is the base of this plan.
 
-Checked on this MacBook (nothing was sent anywhere):
-- It has a **global IPv6 address** (it starts `2405:201:`, which looks like an Indian ISP range).
+Checked on the host computer:
+- It has a **global IPv6 address**.
 - The second hop out of the router is a private address (`10.x`), which suggests your IPv4 connection is behind
   carrier-grade NAT. If so, opening an IPv4 router port can never work. IPv6 has no such problem.
 - WireGuard and Tor are not installed yet.

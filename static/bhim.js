@@ -84,6 +84,7 @@ async function openChat(sid, quiet) {
 }
 
 const working = () => S && ["planning", "running", "delivering"].includes(S.turn?.state);
+const replying = () => S?.replying > Date.now() / 1000 - 120;     // a quick reply is on its way
 
 function schedule() {
   clearTimeout(bhimPoll);
@@ -92,7 +93,7 @@ function schedule() {
     try { S = await api("GET", `/api/bhim/sessions/${SID}`); renderThread(); } catch (e) { /* keep polling */ }
     if (!working()) loadChats();
     schedule();
-  }, working() ? 1500 : 8000);
+  }, working() || replying() ? 1500 : 8000);
 }
 
 // ------------------------------------------------------------------ sending
@@ -103,7 +104,6 @@ async function send() {
   try {
     await ensureChat();
     const r = await api("POST", `/api/bhim/sessions/${SID}/messages`, { text, files: pending.map((f) => f.path) });
-    if (r.queued_as_instruction) toast("Added as an instruction to the work in progress");
     $("#prompt").value = ""; pending = []; renderPending(); autosize();
     await openChat(SID, true);
   } catch (e) { toast("⚠️ " + e.message); }
@@ -196,7 +196,7 @@ function renderThread() {
     html += `<div class="m-bhim"><div class="av">भ</div><div class="m-body ${m.kind === "error" ? "error" : ""}">
       <div class="md">${mdLite(m.text)}</div>
       ${tasks.length ? `<div class="plan">${tasks.map((t) => taskHTML(t, all)).join("")}</div>` : ""}
-      ${(m.links || []).length ? `<div class="links">${m.links.map((l) => `<a href="${esc(l)}"><button class="small primary">🎬 Open in Video Studio</button></a>`).join("")}</div>` : ""}
+      ${(m.links || []).length ? `<div class="links">${m.links.map((l) => `<a href="${esc(l)}"><button class="small primary">${l.startsWith("#chat/") ? "💬 Open that chat" : "🎬 Open in Video Studio"}</button></a>`).join("")}</div>` : ""}
       ${(m.files || []).length ? `<div class="outs">${m.files.map(fileCard).join("")}</div>
         <div class="links"><a href="/api/bhim/sessions/${SID}/download.zip"><button class="small">⬇️ Download all (.zip)</button></a></div>` : ""}
     </div></div>`;

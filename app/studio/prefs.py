@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Optional
 
 from app.core import config, logs
 
-FILE = config.ROOT / "workspace" / "settings.json"
+FILE = config.SETTINGS_FILE
 _lock = threading.Lock()
 log = logs.get("settings")
 
@@ -71,6 +71,15 @@ SPEC: List[Dict[str, Any]] = [
     # ---------------- cost & budget
     {"key": "MONTHLY_BUDGET_USD", "group": "cost", "label": "Monthly budget (US$)", "type": "number", "min": 0, "max": 100000, "step": 1,
      "help": "A reminder when you pass it - work is never stopped. 0 = no budget.", "apply": "live"},
+    {"key": "RESEARCH_MAX_SOURCES", "group": "cost", "label": "Stop researching after this many sources", "type": "number",
+     "min": 5, "max": 100, "step": 1, "default": 15,
+     "help": "Per request in a BHIM chat. Counts different sources that actually back a fact, not pages merely visited. "
+             "Research also stops at 15 facts confirmed by two sources, or after 5 searches. The agents then write from "
+             "what they found.", "apply": "live"},
+    {"key": "AUTO_RESUME", "group": "cost", "label": "Resume interrupted work by itself", "type": "bool", "default": True,
+     "help": "After the Mac sleeps, the network drops or the studio restarts, a video step or BHIM request that was cut "
+             "off carries on (at most twice). Never a step you stopped, a quota pause or a spending limit. The call that "
+             "was in progress is paid again.", "apply": "live"},
     {"key": "IMAGE_MODE_DEFAULT", "group": "cost", "label": "Default way to draw pictures", "type": "select",
      "options": [["economy", "💰 Economy - half price, ready within minutes to hours"], ["now", "⚡ Now - full price, right away"]],
      "default": "economy", "help": "Which button is highlighted when you approve the test picture.", "apply": "live"},
@@ -93,7 +102,7 @@ SPEC: List[Dict[str, Any]] = [
              "is where viewers decide to stay. Not every picture model supports it: if one doesn't, the normal size is used.",
      "apply": "new videos", "snapshot": True},
     {"key": "EXPRESSION_SHEETS", "group": "cost", "label": "Expression sheet for each main character", "type": "bool", "default": True,
-     "help": "One extra picture per character (about 8 cents), drawn once and reused in every part. Faces keep the same look whatever the emotion.", "apply": "new videos", "snapshot": True},
+     "help": "One extra picture per character (about 4 cents), drawn once and reused in every part. Faces keep the same look whatever the emotion.", "apply": "new videos", "snapshot": True},
     {"key": "IMAGE_CONCURRENCY", "group": "cost", "label": "Pictures drawn at the same time", "type": "number", "min": 1, "max": 8, "step": 1,
      "help": "Higher is faster but hits Google's rate limits sooner.", "apply": "live"},
     {"key": "GEMINI_MAX_PARALLEL", "group": "cost", "label": "AI calls at the same time (whole studio)", "type": "number", "min": 1, "max": 32, "step": 1,
@@ -180,7 +189,7 @@ def default(key: str) -> Any:
     return s.get("default")
 
 
-_ORIGINAL: Dict[str, Any] = {}          # .env / built-in values before any saved override
+_ORIGINAL: Dict[str, Any] = dict(config.BEFORE_SAVED)   # .env / built-in values before any saved override
 _PRICE_DEFAULTS = {k: tuple(v) for k, v in config.PRICES.items()}
 
 

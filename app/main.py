@@ -31,7 +31,8 @@ def recover_interrupted_jobs() -> None:
             if (d.get("job") or {}).get("state") == "running" and d["job"].get("message", "").startswith("Stopping"):
                 d["job"].update(state="stopped", message="Stopped by you. Resume continues from here.")
             elif (d.get("job") or {}).get("state") == "running":
-                d["job"].update(state="error", message="Interrupted (server restarted). Click Resume.")
+                d["job"].update(state="error", message="Interrupted (server restarted). Click Resume.", interrupted=True,
+                                updated_at=time.time())
                 d.setdefault("log", []).append({"at": time.time(), "event": "Server restarted mid-step; marked for resume"})
             d["queue"] = []
             for s in storage.all_shots(d):
@@ -68,6 +69,11 @@ def _start_db() -> None:
     threading.Thread(target=go, daemon=True, name="db-migrate").start()
 
 
+def _start_revive() -> None:
+    from app.studio import revive
+    revive.start()
+
+
 def _start_autopilot() -> None:
     """Growth autopilot: while YouTube is connected, sync daily and re-analyse weekly (or after a new upload)."""
     import threading
@@ -92,6 +98,7 @@ async def lifespan(_app: FastAPI):
     from app.bhim import orchestrator
     orchestrator.recover_on_startup()
     recover_interrupted_jobs()
+    _start_revive()                     # resume what the restart (or a later sleep) cut off
     from app.core import tasks
     tasks.restore()                      # the agents' history (interrupted ones marked)
     from app.bhim import factory

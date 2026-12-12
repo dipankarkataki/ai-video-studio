@@ -1,15 +1,15 @@
 """The Video Assistant chat inside a project."""
+import time
 from typing import List
 
 from fastapi import HTTPException
 from pydantic import BaseModel
 
-from app.studio import assistant
-from app.studio import storage
+from app.studio import assistant, revive, storage
 from app.core.errors import QuotaExhausted
 from fastapi import APIRouter
 from app.core import costs
-from app.api.approvals import approve_final, approve_images, approve_research, approve_script, approve_test_image, approve_voice, back_to_script, preview, reject_image, reject_test_image, rerecord_all, rerecord_scene, retry_failed_images, revise_research, revise_script, skip_research, use_stills
+from app.api.approvals import approve_final, approve_images, approve_research, approve_script, approve_test_image, approve_voice, back_to_images, back_to_script, preview, reject_image, reject_test_image, rerecord_all, rerecord_scene, retry_failed_images, revise_research, revise_script, skip_research, use_stills
 from app.api.deps import _load
 from app.api.editing import assemble
 from app.api.projects import resume
@@ -40,9 +40,17 @@ def assistant_upload(slug: str, body: AssistantUpload):
 
 @router.post("/api/projects/{slug}/assistant")
 def assistant_chat(slug: str, body: AssistantMessage):
-    _load(slug)
+    d = _load(slug)
     if not body.message.strip() and not body.upload_ids:
         raise HTTPException(400, "Type a message or attach a file")
+    if (not body.upload_ids and revive.RESUME_WORDS.match(body.message.strip())
+            and (d.get("job") or {}).get("state") in ("stopped", "error", "paused")):
+        step = resume(slug)["resumed"]          # "continue" resumes at once, free
+        reply = f"▶ Resumed ({step})."
+        storage.update(slug, lambda x: x.setdefault("assistant", []).extend(
+            [{"role": "user", "text": body.message.strip(), "at": time.time()},
+             {"role": "assistant", "text": reply, "at": time.time()}]))
+        return {"reply": reply, "applied": [], "proposals": []}
     costs.project.set(slug)
     costs.step.set("assistant")
     try:
@@ -63,6 +71,7 @@ def _run_proposal(slug: str, p: dict):
         "revise_script": lambda: revise_script(slug, Feedback(feedback=fb or "Improve the script")),
         "approve_script": lambda: approve_script(slug),
         "back_to_script": lambda: back_to_script(slug),
+        "back_to_images": lambda: back_to_images(slug),
         "rerecord_scene": lambda: rerecord_scene(slug, int(args["scene_id"])),
         "rerecord_all": lambda: rerecord_all(slug),
         "approve_voice": lambda: approve_voice(slug),

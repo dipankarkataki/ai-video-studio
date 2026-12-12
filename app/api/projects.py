@@ -5,6 +5,7 @@ from typing import Optional
 from fastapi import HTTPException
 from pydantic import BaseModel
 
+from app.ai import english
 from app.studio import branding
 from app.studio import channels
 from app.core import config, costs
@@ -57,6 +58,10 @@ def create(body: NewProject):
         fixes.append((f"Voice '{body.voice}' isn't available → {new}", "The best voice for this genre was used."))
         body.voice = new
     own = (body.script_text or "").strip()
+    if own and english.is_english_script(own):     # your own words are narrated as written: never English on a Hindi video
+        raise HTTPException(400, "This script is in English, and your own script is spoken word for word - the video "
+                                 "would be narrated in English. Paste a Hindi script, or enter a topic and put this "
+                                 "text under More options → Extra instructions.")
     if own:  # the length comes from the script itself
         from app.ai import intake   # count only what will be spoken (obvious studio notes aren't)
         words = intake.understand(own, use_ai=False)["spoken_words"] or len(own.split())

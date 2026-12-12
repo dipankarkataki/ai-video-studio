@@ -10,13 +10,10 @@ A request arriving there is served only if ALL of this holds:
    SKEW seconds off, a number seen before, or a request made before this process started is refused (a restart cannot be
    used to replay old requests), and so is anything when the studio cannot check - it fails closed.
 2. Its device is not revoked and its source address is not locked out (repeated failures lock it for 15 minutes).
-3. Its CLASS is allowed. The studio decides the class from the method and path, not the app:
-     read         look at anything                         signed device
-     write        change a video, chat with BHIM           + an unlocked write session (your passphrase, 15 minutes)
-     spend        start paid AI work                       + the day's spending is under your cap
-     destructive  delete                                   + the passphrase was entered in the last 5 minutes
-     admin        settings, keys, hard rules, devices,     never remotely: only from this computer
-                  packages, agents' tools, YouTube login
+3. A paired device is a full administrator: it can do everything the studio's own computer does, with no passphrase. The one
+   limit is the day's remote spending cap (set it to 0 for none). Only the connection itself (on/off, address, port) stays on
+   the computer, because a wrong value would cut every device off. The studio still names each request's class (read, write,
+   spend, destructive, admin, security) from its method and path, for the audit log.
 4. Every change it makes is written to an append-only audit log.
 
 Enrolling a device needs a one-time pairing code that exists only on this computer's screen (2 minutes, used once).
@@ -56,14 +53,11 @@ PAIR_TTL = 120                  # a pairing code lives 2 minutes and works once
 PAIR_TRIES = 5                  # wrong codes before pairing is locked for LOCK_SECONDS
 FAIL_LIMIT, FAIL_WINDOW, LOCK_SECONDS = 10, 300, 900
 MAX_SIGNED_BODY = 5_000_000     # a larger body is signed as "UNSIGNED" (the headers and path are still signed)
-RECENT_UNLOCK = 300             # a delete needs the passphrase typed within the last 5 minutes
-PBKDF2_ROUNDS = 400_000
 STARTED = time.time()
 _lock = threading.RLock()
 _nonces: Dict[str, float] = {}
 _fails: Dict[str, List[float]] = {}
 _pair: Dict[str, object] = {"hash": None, "expires": 0.0, "tries": 0, "locked_until": 0.0}
-_sessions: Dict[str, dict] = {}
 _REMOTE_PORT: Optional[int] = None          # set while the remote listener runs
 _stop = threading.Event()
 _server = None
@@ -78,7 +72,7 @@ class Denied(Exception):
 # ------------------------------------------------------------------ configuration and files
 
 DEFAULTS = {"enabled": False, "paused": False, "host": "", "port": 8443, "cert": "", "key": "",
-            "daily_spend_usd": 5.0, "write_minutes": 15, "passphrase": None, "names": []}
+            "daily_spend_usd": 5.0, "names": []}
 
 
 def _private(path: Path) -> None:
@@ -104,7 +98,8 @@ def _write(name: str, data) -> None:
 
 
 def config() -> dict:
-    return {**DEFAULTS, **(_read("config.json", {}) or {})}
+    stored = _read("config.json", {}) or {}
+    return {**DEFAULTS, **{k: v for k, v in stored.items() if k in DEFAULTS}}     # old passphrase settings are dropped
 
 
 def save_config(**changes) -> dict:
@@ -127,8 +122,8 @@ def valid_bind(host: str) -> bool:
 def public_config() -> dict:
     c = config()
     return {"enabled": c["enabled"], "paused": c["paused"], "host": c["host"], "port": c["port"],
-            "listening": _REMOTE_PORT is not None, "has_passphrase": bool(c["passphrase"]),
-            "daily_spend_usd": c["daily_spend_usd"], "write_minutes": c["write_minutes"],
+            "listening": _REMOTE_PORT is not None,
+            "daily_spend_usd": c["daily_spend_usd"],
             "tls": bool(c["cert"] and c["key"] and Path(c["cert"]).exists() and Path(c["key"]).exists())}
 
 
@@ -158,7 +153,6 @@ def revoke(did: str) -> None:
             raise KeyError(did)
         hit["revoked"] = time.time()
         _write("devices.json", rows)
-        _sessions.pop(did, None)
     audit(did, "-", "REVOKE", "/devices", "admin", 200, "device revoked on this computer")
 
 
@@ -208,40 +202,6 @@ def enroll(code: str, name: str, spki_b64: str, ua: str = "", ip: str = "") -> d
         _write("devices.json", rows)
     audit(dev["id"], ip, "ENROLL", "/api/remote/enroll", "admin", 200, f"device '{dev['name']}' paired")
     return {k: dev[k] for k in ("id", "name")}
-
-
-# ------------------------------------------------------------------ write session (the passphrase)
-
-def set_passphrase(pw: str) -> None:
-    if len(pw or "") < 10:
-        raise ValueError("Use at least 10 characters.")
-    salt = secrets.token_bytes(16)
-    h = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, PBKDF2_ROUNDS)
-    save_config(passphrase={"salt": base64.b64encode(salt).decode(), "hash": base64.b64encode(h).decode(), "rounds": PBKDF2_ROUNDS})
-
-
-def unlock(did: str, pw: str, ip: str = "") -> dict:
-    c = config()
-    p = c["passphrase"]
-    if not p:
-        raise Denied(403, "no_passphrase", "No write passphrase is set. Set one on this computer first.")
-    h = hashlib.pbkdf2_hmac("sha256", (pw or "").encode(), base64.b64decode(p["salt"]), int(p.get("rounds") or PBKDF2_ROUNDS))
-    if not hmac.compare_digest(h, base64.b64decode(p["hash"])):
-        _fail(ip or did)
-        raise Denied(403, "bad_passphrase", "That passphrase is wrong.")
-    until = time.time() + int(c["write_minutes"]) * 60
-    with _lock:
-        _sessions[did] = {"until": until, "at": time.time()}
-    return {"until": until}
-
-
-def lock(did: str) -> None:
-    _sessions.pop(did, None)
-
-
-def session(did: str) -> Optional[dict]:
-    s = _sessions.get(did)
-    return s if s and s["until"] > time.time() else None
 
 
 # ------------------------------------------------------------------ failures and lockout
@@ -323,8 +283,9 @@ def verify(headers, method: str, target: str, body: Optional[bytes], size: int) 
 
 _ADMIN = [re.compile(p) for p in (
     r"^/api/settings", r"^/api/system", r"^/api/youtube/", r"^/api/channels/[^/]+/youtube", r"^/api/guidelines", r"^/api/skills",
-    r"^/api/agents", r"^/api/tools/", r"^/api/bhim/tools", r"^/api/playbook", r"^/api/remote/(status|pairing|devices|passphrase|pause|resume|audit|config)",
+    r"^/api/agents", r"^/api/tools/", r"^/api/bhim/tools", r"^/api/playbook",
     r"^/api/doctor/(undo|[^/]+/apply)$", r"^/api/fixes/[^/]+/(apply|undo)$", r"^/api/health/", r"^/api/library/music-default$")]
+_SECURITY = re.compile(r"^/api/remote/(pairing|devices|pause|resume|config)")    # who may get in
 _DESTRUCTIVE = [re.compile(p) for p in (
     r"^/api/library/(sounds/)?delete$", r"^/api/projects/[^/]+/back-to-script$", r"^/api/trash/[^/]+$", r"^/api/library/trash/[^/]+$")]
 _SPEND = [re.compile(p) for p in (
@@ -333,13 +294,13 @@ _SPEND = [re.compile(p) for p in (
     r"^/api/projects/[^/]+/(research/(approve|revise)|script/(approve|revise)|review-script|voice/(all|approve|scene/\d+)|"
     r"test-image/(approve|reject)|images/(approve|draw-now|retry-failed)|test-video/(approve|reject)|clips/make-pending|"
     r"final/approve|titles|shorts|social-thumbnails|sounds/redesign|assistant|scenes|cast|assemble|preview|resume|parts/.+)$",
-    r"^/api/projects/[^/]+/scenes/\d+$", r"^/api/sounds/missing/similar$", r"^/api/bhim/sessions(/[^/]+/messages)?$")]
+    r"^/api/projects/[^/]+/scenes/\d+$", r"^/api/sounds/missing/similar$", r"^/api/guidelines/[^/]+/draft$", r"^/api/bhim/sessions(/[^/]+/messages)?$")]
 PUBLIC_GET = re.compile(r"^(/|/sw\.js|/static/.*|/fonts/.*|/assets/branding/.*|/api/remote/ping)$")
 PUBLIC_POST = {"/api/remote/enroll"}
 
 
 def classify(method: str, path: str) -> str:
-    """public | read | write | spend | destructive | admin - decided here, from the method and the path."""
+    """public | read | write | spend | destructive | admin | security - decided here, from the method and the path."""
     m = method.upper()
     if (m == "GET" and PUBLIC_GET.match(path)) or (m == "POST" and path in PUBLIC_POST):
         return "public"
@@ -347,14 +308,14 @@ def classify(method: str, path: str) -> str:
         return "read"
     if path == "/api/telemetry/error":
         return "read"
-    if path in ("/api/remote/unlock", "/api/remote/lock"):
-        return "read"                                     # signed, but needs no session (it creates one)
-    if any(p.match(path) for p in _ADMIN):
-        return "admin"
+    if _SECURITY.match(path):
+        return "security"
     if m == "DELETE" or any(p.match(path) for p in _DESTRUCTIVE):
         return "destructive"
     if any(p.match(path) for p in _SPEND):
         return "spend"
+    if any(p.match(path) for p in _ADMIN):
+        return "admin"
     return "write"
 
 
@@ -364,21 +325,12 @@ def spent_today() -> float:
     return sum(e.get("usd", 0.0) for e in costs.entries(time.strftime("%Y-%m")) if e.get("at", 0) >= midnight)
 
 
-def authorize(dev: dict, cls: str) -> None:
-    did = dev["id"]
-    if cls in ("read", "public"):
-        return
-    if cls == "admin":
-        raise Denied(403, "admin_local_only", "This can only be done on the studio's own computer.")
-    s = session(did)
-    if not s:
-        raise Denied(423, "locked", "Enter your write passphrase to make changes.")
-    if cls == "destructive" and time.time() - s["at"] > RECENT_UNLOCK:
-        raise Denied(423, "locked_recent", "Deleting needs your passphrase again.")
+def authorize(cls: str) -> None:
+    """A verified device may do anything; only paid AI work from outside stops at the day's cap."""
     if cls == "spend":
         cap = float(config()["daily_spend_usd"])
         if cap and spent_today() >= cap:
-            raise Denied(429, "spend_cap", f"The day's AI spending reached your remote limit (${cap:g}). Raise it on the studio's computer.")
+            raise Denied(429, "spend_cap", f"The day's AI spending reached your remote limit (${cap:g}). Raise it under Remote access.")
 
 
 # ------------------------------------------------------------------ audit
@@ -448,7 +400,7 @@ async def remote_guard(request, call_next):
             except Denied:
                 _fail(ip)
                 raise
-            authorize(dev, cls)
+            authorize(cls)
             request.scope["remote_device"] = dev["id"]
         request.scope["remote_ok"] = True
         request.scope["remote_class"] = cls
@@ -456,7 +408,7 @@ async def remote_guard(request, call_next):
     except Denied as e:
         audit(dev["id"] if dev else "-", ip, method, path, cls, e.status, e.code)
         return _json(e.status, e.code, e.message)
-    if cls in ("write", "spend", "destructive") or resp.status_code >= 400:
+    if cls in ("write", "spend", "destructive", "admin", "security") or resp.status_code >= 400:
         audit(request.scope.get("remote_device", "-"), ip, method, path, cls, resp.status_code)
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     if path.startswith("/api/"):
@@ -465,9 +417,9 @@ async def remote_guard(request, call_next):
 
 
 def refuse_if_remote(request) -> None:
-    """For the endpoints that manage remote access itself: only the studio's own computer may call them."""
+    """For what only the studio's own computer may change: the connection every device depends on."""
     if request.scope.get("remote_ok") or is_remote(request):
-        raise Denied(403, "admin_local_only", "This can only be done on the studio's own computer.")
+        raise Denied(403, "admin_local_only", "The connection (on/off, address, port) is changed on the studio's own computer.")
 
 
 # ------------------------------------------------------------------ the second listener
@@ -518,6 +470,4 @@ def stop_listener() -> None:
 def pause(on: bool) -> None:
     """The kill switch: while paused, every remote request is refused (the listener stays up and answers 'switched off')."""
     save_config(paused=bool(on))
-    if on:
-        _sessions.clear()
     audit("-", "local", "PAUSE" if on else "RESUME", "/api/remote", "admin", 200)

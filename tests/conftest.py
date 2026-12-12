@@ -3,6 +3,7 @@
 Each test gets its own empty projects folder. `studio` gives helpers to wait for background jobs and to walk a
 project through the approval steps.
 """
+import os
 import random
 import subprocess
 import time
@@ -13,6 +14,11 @@ from PIL import Image
 
 import tempfile
 
+# tests never read or write the studio's real settings (set before app.core.config is imported)
+os.environ["STUDIO_SETTINGS_FILE"] = str(Path(tempfile.mkdtemp(prefix="studio-test-settings-")) / "settings.json")
+# ... nor the real projects: a background job that outlives its test must still land in a temporary folder
+os.environ["PROJECTS_DIR"] = tempfile.mkdtemp(prefix="studio-test-projects-")
+
 from app.core import config, costs, logs
 from app.ai import gemini, llm
 from app.studio import dialogue, storage
@@ -20,6 +26,33 @@ from app.media import sfx
 from app.pipeline import voice as pipeline_voice
 
 logs.LOG_DIR = Path(tempfile.mkdtemp(prefix="studio-test-logs-"))   # tests never write into the studio's real log
+
+
+def _never_the_real_workspace() -> None:
+    """Every folder the studio writes to is moved to a temporary one for the whole test session. A per-test patch is
+    undone when its test ends; this one is not, so even a job still running then cannot touch your real data."""
+    import importlib
+    root = Path(tempfile.mkdtemp(prefix="studio-test-workspace-"))
+    for name, attr, leaf in (
+            ("app.core.costs", "DIR", "costs"), ("app.core.metrics", "FILE", "metrics.json"),
+            ("app.core.tasks", "FILE", "agent-tasks.json"), ("app.core.remote", "DIR", "remote"),
+            ("app.bhim.store", "SESSIONS", "bhim-sessions"), ("app.bhim.skillbook", "FILE", "skillbook.json"),
+            ("app.ai.picture_memory", "DIR", "picture-memory"), ("app.pipeline.voice", "SHARED_LINES", "voice-memory"),
+            ("app.studio.channels", "DIR", "channels"), ("app.studio.youtube", "DIR", "youtube"),
+            ("app.studio.growth", "DIR", "growth"), ("app.studio.playbook", "DIR", "playbook"),
+            ("app.studio.guidelines", "DIR", "guidelines"), ("app.studio.lessons", "DIR", "train-data"),
+            ("app.studio.references", "DIR", "references"), ("app.studio.calibration", "FILE", "calibration.json"),
+            ("app.studio.doctor", "FILE", "doctor.json"), ("app.studio.tracking", "SPOOL", "spool.jsonl"),
+            ("app.studio.quality", "FAILURES", "script-failures.jsonl"), ("app.media.disclaimer", "CACHE", "disclaimers")):
+        module = importlib.import_module(name)
+        assert hasattr(module, attr), f"{name}.{attr}"
+        path = root / leaf
+        if "." not in leaf:
+            path.mkdir(parents=True, exist_ok=True)
+        setattr(module, attr, path)
+
+
+_never_the_real_workspace()
 
 TTS_CALLS: list = []
 IMAGE_CALLS: list = []
@@ -142,6 +175,7 @@ def studio(tmp_path, monkeypatch):
     monkeypatch.setattr(doctor, "start_background", lambda: None)
     import app.main as _main               # no background autopilot/backup loops from the app's start-up in tests
     monkeypatch.setattr(_main, "_start_autopilot", lambda: None)
+    monkeypatch.setattr(_main, "_start_revive", lambda: None)
     from app.studio import backup as _backup
     monkeypatch.setattr(_backup, "start_daily", lambda: None)
     monkeypatch.setattr(config, "BACKUP_DIR", str(tmp_path / "_backups"))
@@ -203,6 +237,18 @@ def project_dir(slug: str) -> Path:
     return storage.project_dir(slug)
 
 
+class _NoRealAI:
+    """Stands in for the Google client: a call a test forgot to fake fails here instead of being sent and billed."""
+
+    def __getattr__(self, name):
+        raise RuntimeError("tests never call the real AI")
+
+
+@pytest.fixture(autouse=True)
+def _no_real_ai(monkeypatch):
+    monkeypatch.setattr(gemini, "_client", _NoRealAI())
+
+
 @pytest.fixture(autouse=True)
 def _isolated_settings_and_db(tmp_path, monkeypatch):
     """No test may touch the real studio database or the real settings file."""
@@ -222,9 +268,9 @@ def _isolated_settings_and_db(tmp_path, monkeypatch):
     from app.studio import calibration as _calibration
     monkeypatch.setattr(_calibration, "FILE", tmp_path / "_calibration.json")          # nor the real length history
     from app.core import remote
-    monkeypatch.setattr(remote, "DIR", tmp_path / "_remote")          # never the real devices, passphrase or audit log
+    monkeypatch.setattr(remote, "DIR", tmp_path / "_remote")          # never the real devices or audit log
     monkeypatch.setattr(remote, "_REMOTE_PORT", None)
-    for store in (remote._nonces, remote._fails, remote._sessions):
+    for store in (remote._nonces, remote._fails):
         store.clear()
     remote._pair.update(hash=None, expires=0.0, tries=0, locked_until=0.0)
     monkeypatch.setattr(remote, "STARTED", time.time() - 5)

@@ -50,9 +50,6 @@ class World:
         h = {**_sig(key, method, path, raw, did, **sign), "Content-Type": "application/json", **(headers or {})}
         return self.remote.request(method, path, content=raw, headers=h)
 
-    def unlock(self, key, did, pw="correct horse battery"):
-        return self.call(key, did, "POST", "/api/remote/unlock", {"passphrase": pw})
-
 
 @pytest.fixture
 def world(studio):
@@ -61,7 +58,6 @@ def world(studio):
     with TestClient(m.app, base_url=LOCAL) as local:
         remote._REMOTE_PORT = 8443              # as if the listener were up (the studio fixture starts none)
         w = World(local, TestClient(m.app, base_url=REMOTE))
-        assert local.post("/api/remote/passphrase", json={"passphrase": "correct horse battery"}).status_code == 200
         yield w
 
 
@@ -84,9 +80,10 @@ def test_each_request_is_classified_by_the_studio_not_by_the_app():
     assert c("DELETE", "/api/projects/x") == "destructive" and c("POST", "/api/library/delete") == "destructive"
     for admin in (("PUT", "/api/settings"), ("POST", "/api/youtube/client"), ("POST", "/api/guidelines/x/undo"), ("PUT", "/api/guidelines/x"),
                   ("POST", "/api/skills/lessons/x"), ("POST", "/api/agents/promote/x"), ("DELETE", "/api/bhim/tools/x"),
-                  ("POST", "/api/remote/pairing"), ("GET", "/api/remote/status") if False else ("POST", "/api/remote/pause"),
                   ("POST", "/api/doctor/x/apply"), ("POST", "/api/fixes/x/apply"), ("POST", "/api/playbook")):
-        assert c(*admin) == "admin", admin
+        assert c(*admin) == ("destructive" if admin[0] == "DELETE" else "admin"), admin
+    for sec in ("/api/remote/pairing", "/api/remote/pause", "/api/remote/config", "/api/remote/devices/a/revoke"):
+        assert c("POST", sec) == "security", sec
     assert c("POST", "/api/some/new/route") == "write"                 # anything unknown is treated as a change, never as a read
 
 
@@ -152,7 +149,6 @@ def test_a_request_recorded_before_a_restart_cannot_be_replayed(world, monkeypat
 
 def test_a_changed_body_breaks_the_signature(world):
     key, did = world.enroll()
-    world.unlock(key, did)
     good = _sig(key, "POST", "/api/projects/nope/stop", b'{"a": 1}', did)
     tampered = world.remote.post("/api/projects/nope/stop", content=b'{"a": 2}', headers={**good, "Content-Type": "application/json"})
     assert tampered.status_code == 401 and tampered.json()["code"] == "bad_signature"
@@ -190,51 +186,36 @@ def test_the_wrong_address_and_the_kill_switch_stop_everything(world):
 
 # ---------------------------------------------------------------- what a device may do
 
-def test_changes_need_the_passphrase_and_it_must_be_right(world):
+def test_a_paired_device_is_a_full_administrator_with_no_passphrase(world):
     key, did = world.enroll()
-    locked = world.call(key, did, "POST", "/api/projects/nope/stop")
-    assert locked.status_code == 423 and locked.json()["code"] == "locked"
-    assert world.unlock(key, did, "wrong passphrase").status_code == 403
-    assert world.call(key, did, "POST", "/api/projects/nope/stop").status_code == 423
-    assert world.unlock(key, did).status_code == 200
-    assert world.call(key, did, "POST", "/api/projects/nope/stop").status_code == 404        # past the guard: the project just doesn't exist
-    me = world.call(key, did, "GET", "/api/remote/me").json()
-    assert me["unlocked_until"] and me["device"] == "Phone"
-    world.call(key, did, "POST", "/api/remote/lock")
-    assert world.call(key, did, "POST", "/api/projects/nope/stop").status_code == 423
-    remote.save_config(passphrase=None)
-    no_pw = world.unlock(key, did)
-    assert no_pw.status_code == 403 and "No write passphrase" in no_pw.json()["detail"]      # no passphrase set = read-only for ever
-
-
-def test_deleting_needs_the_passphrase_typed_recently(world):
-    key, did = world.enroll()
-    world.unlock(key, did)
+    assert world.call(key, did, "POST", "/api/projects/nope/stop").status_code == 404        # past the guard: no such project
     assert world.call(key, did, "DELETE", "/api/projects/nope").status_code == 404
-    remote._sessions[did]["at"] = time.time() - remote.RECENT_UNLOCK - 5
-    r = world.call(key, did, "DELETE", "/api/projects/nope")
-    assert r.status_code == 423 and r.json()["code"] == "locked_recent"
-    assert world.call(key, did, "POST", "/api/projects/nope/stop").status_code == 404        # an ordinary change still works
+    for method, path, body in (("PUT", "/api/settings", {}), ("GET", "/api/remote/status", None), ("GET", "/api/remote/audit", None),
+                               ("POST", "/api/remote/pairing", None), ("POST", "/api/youtube/disconnect", None),
+                               ("POST", "/api/fixes/nope/apply", {}), ("POST", "/api/doctor/nope/apply", None)):
+        assert world.call(key, did, method, path, body).status_code not in (401, 403, 423), path
+    assert world.call(key, did, "GET", "/api/remote/me").json()["device"] == "Phone"
+    for gone in ("unlock", "lock", "passphrase"):
+        assert world.local.post(f"/api/remote/{gone}", json={"passphrase": "x" * 12}).status_code in (404, 405), gone
 
 
-def test_admin_actions_are_never_possible_from_a_remote_device(world):
+def test_an_old_saved_passphrase_is_ignored_and_dropped(world):
+    remote._write("config.json", {**remote.config(), "passphrase": {"salt": "a", "hash": "b"}, "write_minutes": 15})
+    assert "passphrase" not in remote.config() and "has_passphrase" not in remote.public_config()
+    remote.save_config(daily_spend_usd=7)
+    assert "passphrase" not in (remote.DIR / "config.json").read_text()
+
+
+def test_the_connection_itself_is_only_changed_on_this_computer(world):
     key, did = world.enroll()
-    world.unlock(key, did)
-    for method, path, body in (("PUT", "/api/settings", {"x": 1}), ("POST", "/api/remote/pairing", None), ("POST", "/api/remote/pause", None),
-                               ("POST", "/api/remote/passphrase", {"passphrase": "another long one"}), ("GET", "/api/remote/status", None),
-                               ("GET", "/api/remote/audit", None), ("PUT", "/api/guidelines/safety.rule", {"text": "x" * 40, "confirm": True}),
-                               ("POST", "/api/youtube/disconnect", None), ("POST", "/api/playbook", {"area": "hook", "lesson": "x"})):
-        r = world.call(key, did, method, path, body)
-        if method == "GET":                       # GET admin pages are plain reads of status: they must still refuse the management calls
-            assert r.status_code in (403,), (path, r.status_code)
-        else:
-            assert r.status_code == 403 and r.json()["code"] == "admin_local_only", (path, r.status_code, r.text[:80])
-    assert world.local.get("/api/remote/status").status_code == 200                          # this computer can
+    for change in ({"enabled": False}, {"host": "10.77.0.9"}, {"port": 9000}, {"names": ["evil.example"]}):
+        assert world.call(key, did, "POST", "/api/remote/config", change).status_code == 403, change
+    assert world.call(key, did, "POST", "/api/remote/config", {"daily_spend_usd": 8}).status_code == 200
+    assert remote.config()["host"] == "10.77.0.1" and remote.config()["daily_spend_usd"] == 8
 
 
 def test_spending_stops_at_the_daily_limit(world):
     key, did = world.enroll()
-    world.unlock(key, did)
     remote.save_config(daily_spend_usd=1.0)
     assert world.call(key, did, "POST", "/api/projects/nope/titles", {"target": "script"}).status_code == 404      # under the limit: allowed
     costs.project.set("v1"); costs.step.set("script")
@@ -270,15 +251,13 @@ def test_no_secret_leaves_in_any_answer_a_device_can_read(world, monkeypatch):
 
 def test_every_change_and_every_refusal_is_in_the_audit_log(world):
     key, did = world.enroll()
-    world.call(key, did, "POST", "/api/projects/nope/stop")                                   # locked
-    world.unlock(key, did)
     world.call(key, did, "POST", "/api/projects/nope/stop")                                   # allowed
-    world.call(key, did, "PUT", "/api/settings", {"x": 1})                                    # admin
+    world.call(key, did, "POST", "/api/remote/config", {"port": 9000})                        # computer only
     world.remote.get("/api/projects")                                                         # unsigned
     rows = world.local.get("/api/remote/audit").json()["items"]
     seen = {(r["method"], r["path"], r["status"]) for r in rows}
-    assert ("POST", "/api/projects/nope/stop", 423) in seen and ("POST", "/api/projects/nope/stop", 404) in seen
-    assert ("PUT", "/api/settings", 403) in seen and ("GET", "/api/projects", 401) in seen and ("ENROLL", "/api/remote/enroll", 200) in seen
+    assert ("POST", "/api/projects/nope/stop", 404) in seen
+    assert ("POST", "/api/remote/config", 403) in seen and ("GET", "/api/projects", 401) in seen and ("ENROLL", "/api/remote/enroll", 200) in seen
     assert all("body" not in r and "passphrase" not in json.dumps(r) for r in rows)
 
 
@@ -289,19 +268,6 @@ def test_this_computers_own_port_is_unchanged_and_cannot_borrow_remote_status(wo
     from app.core.security import local_only  # noqa: F401
     foreign = world.local.get("/api/projects", headers={"Host": "10.77.0.1:8000"})
     assert foreign.status_code == 403                                                        # another Host on the local port is still refused
-
-
-# ---------------------------------------------------------------- chat from a device
-
-def test_a_chat_started_from_a_device_cannot_run_code_or_install_packages(world):
-    from app.bhim import store, tools
-    sid = world.local.post("/api/bhim/sessions").json()["id"]
-    assert tools.remote_blocked(sid, "run_python") is None
-    store.update(sid, lambda x: x.__setitem__("remote_turn", True))
-    for name in ("run_python", "create_tool", "install_package", "request_tool"):
-        assert tools.remote_blocked(sid, name)["ok"] is False
-    assert tools.remote_blocked(sid, "any_made_tool", dynamic=True)["ok"] is False
-    assert tools.remote_blocked(sid, "web_research") is None and tools.remote_blocked(sid, "generate_image") is None
 
 
 # ---------------------------------------------------------------- the browser's signing matches the server
@@ -344,7 +310,7 @@ def test_a_browser_key_that_was_enrolled_signs_requests_the_studio_accepts(world
     proc.wait(timeout=10)
     assert world.remote.get("/api/projects", headers=signed["get"]).status_code == 200      # a signature made by the browser's own code
     assert world.remote.post("/api/projects/nope/stop", content=b'{"a":1}',
-                             headers={**signed["post"], "Content-Type": "application/json"}).status_code == 423   # verified, then locked: no passphrase yet
+                             headers={**signed["post"], "Content-Type": "application/json"}).status_code == 404   # verified and let through: no such project
 
 
 # ---------------------------------------------------------------- the setup tools

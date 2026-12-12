@@ -1,6 +1,6 @@
 // 🔐 Remote devices: pair this browser with the studio once; after that sw.js signs every request.
 // On the studio's own computer this file does nothing. The private key is created here, is NON-EXTRACTABLE and never leaves
-// this browser; the studio keeps only the public half. Changes need your write passphrase (15 minutes); deleting needs it again.
+// this browser; the studio keeps only the public half. A paired device can do everything the studio's computer can.
 
 (() => {
   if (["127.0.0.1", "localhost", "[::1]"].includes(location.hostname)) return;
@@ -27,8 +27,6 @@
     el.innerHTML = `<div class="card" style="max-width:440px;width:100%">${html}</div>`;
     return el;
   };
-  const closeWall = () => document.getElementById("remoteWall")?.remove();
-  const text = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
   async function pair() {
     return new Promise((resolve) => {
@@ -53,53 +51,7 @@
     });
   }
 
-  async function prompt_(title, ask) {
-    return new Promise((resolve) => {
-      const el = wall(`<h2>${text(title)}</h2><p class="meta">${text(ask)}</p><input id="rpPw" type="password" autocomplete="current-password" style="width:100%;margin:6px 0">
-        <div id="rpMsg" class="meta"></div><button class="primary" id="rpGo">Unlock</button> <button id="rpNo">Cancel</button>`);
-      const done = (v) => { closeWall(); resolve(v); };
-      el.querySelector("#rpNo").onclick = () => done(null);
-      el.querySelector("#rpGo").onclick = () => done(el.querySelector("#rpPw").value);
-    });
-  }
-
-  let unlocking = null;
-  async function unlock(reason) {
-    if (!unlocking) unlocking = (async () => {
-      for (let tries = 0; tries < 3; tries++) {
-        const pw = await prompt_("🔓 Unlock changes", reason || "Enter your write passphrase to make changes from this device.");
-        if (pw === null) return false;
-        const res = await rawFetch("/api/remote/unlock", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ passphrase: pw }) });
-        if (res.ok) { badge(); return true; }
-        const j = await res.json().catch(() => ({}));
-        alert(j.detail || "Could not unlock");
-      }
-      return false;
-    })().finally(() => { unlocking = null; });
-    return unlocking;
-  }
-
   const rawFetch = window.fetch.bind(window);
-  window.fetch = async (input, init) => {                       // a locked change asks for the passphrase, then goes again
-    const res = await rawFetch(input, init);
-    if (res.status === 423 && typeof input === "string" && input.startsWith("/api/")) {
-      const j = await res.clone().json().catch(() => ({}));
-      if (await unlock(j.code === "locked_recent" ? "Deleting needs your passphrase again." : "")) return rawFetch(input, init);
-    }
-    return res;
-  };
-
-  async function badge() {
-    try {
-      const me = await (await rawFetch("/api/remote/me")).json();
-      let el = document.getElementById("remoteBadge");
-      if (!el) { el = document.createElement("div"); el.id = "remoteBadge"; el.style.cssText = "position:fixed;right:10px;bottom:10px;z-index:900;font-size:12px;background:var(--card,#fff);border:1px solid var(--line,#ddd);border-radius:14px;padding:4px 10px;cursor:pointer"; document.body.appendChild(el); }
-      const open = me.unlocked_until && me.unlocked_until * 1000 > Date.now();
-      el.textContent = (open ? "🔓 changes on" : "🔒 read-only") + ` · ${me.device || "device"} · $${me.spent_today_usd}/$${me.spend_cap_usd} today`;
-      el.title = open ? "Click to lock" : "Click to unlock changes";
-      el.onclick = async () => { if (open) { await rawFetch("/api/remote/lock", { method: "POST" }); badge(); } else unlock(); };
-    } catch (e) { /* the badge is a convenience */ }
-  }
 
   window.remoteReady = (async () => {
     if (!window.isSecureContext || !window.crypto?.subtle || !("serviceWorker" in navigator)) {
@@ -115,7 +67,5 @@
     }
     const me = await rawFetch("/api/remote/me");
     if (me.status === 401) { await kv("delete", "device"); await pair(); return new Promise(() => {}); }    // revoked: pair again
-    badge();
-    setInterval(badge, 60000);
   })();
 })();

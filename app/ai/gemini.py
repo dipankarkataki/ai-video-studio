@@ -3,7 +3,9 @@ import base64
 import io
 import random
 import re
+import socket
 import threading
+import urllib.request
 import time
 import wave
 from pathlib import Path
@@ -42,8 +44,22 @@ def _guard(request) -> None:
 
 def _http_client():
     import httpx2 as httpx  # the HTTP library google-genai uses here (drop-in fork of httpx)
+    options = {}
+    if not urllib.request.getproxies():          # a custom transport would bypass a configured proxy
+        options["transport"] = httpx.HTTPTransport(socket_options=_keepalive())
     return httpx.Client(timeout=httpx.Timeout(900.0, connect=30.0), follow_redirects=False,
-                        event_hooks={"request": [_guard]})
+                        event_hooks={"request": [_guard]}, **options)
+
+
+def _keepalive() -> list:
+    """Probe a quiet connection, so one that died while the computer slept fails within about two minutes (and is
+    retried) instead of waiting out the 15-minute read timeout."""
+    out = [(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)]
+    for names, value in ((("TCP_KEEPIDLE", "TCP_KEEPALIVE"), 60), (("TCP_KEEPINTVL",), 15), (("TCP_KEEPCNT",), 4)):
+        opt = next((getattr(socket, n) for n in names if hasattr(socket, n)), None)
+        if opt is not None:
+            out.append((socket.IPPROTO_TCP, opt, value))
+    return out
 
 
 def client() -> genai.Client:

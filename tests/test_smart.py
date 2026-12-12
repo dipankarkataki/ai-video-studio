@@ -32,11 +32,11 @@ def test_ledger_records_every_call_against_its_project(studio):
     client = SimpleNamespace(models=Models())
     costs.wrap_client(client)
     costs.project.set("demo")
-    client.models.generate_content(model="gemini-3.1-flash-image", contents="x")  # one 1K image
-    list(client.models.generate_content_stream(model="gemini-4-argon", contents="x"))
+    client.models.generate_content(model="gemini-nano-banana-2.1", contents="x")  # one 1K image
+    list(client.models.generate_content_stream(model="gemini-4-carbon", contents="x"))
     s = costs.summary()
     assert s["calls"] == 2 and s["by_project"]["demo"] > 0
-    assert 0.06 < s["by_kind"]["image"] < 0.08          # ≈ $0.067 per 1K image
+    assert 0.03 < s["by_kind"]["image"] < 0.04          # ≈ $0.034 per 1K image
     assert costs.summary(project_slug="demo")["calls"] == 2
 
 

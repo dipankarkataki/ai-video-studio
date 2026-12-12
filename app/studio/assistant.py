@@ -37,7 +37,8 @@ ACTIONS = {
     "skip_research": "Skip research",
     "revise_script": "Ask Gemini to revise the script",
     "approve_script": "Approve script → record voice",
-    "back_to_script": "Go back to the script (deletes voice-over)",
+    "back_to_script": "Go back to the script (from the voice or test-picture step)",
+    "back_to_images": "Go back to the pictures (from the test video)",
     "rerecord_scene": "Re-record this scene's voice",
     "rerecord_all": "Re-record all scenes",
     "approve_voice": "Approve voice → draw test image",
@@ -61,6 +62,8 @@ You help the creator change the project by calling tools. Rules:
 - Make direct changes with the edit tools when the creator asks (settings, requirements, pronunciations,
   script text while in the script stage, style, characters, shot prompts, using uploaded files).
 - When the creator says stop / cancel / रोको / band karo, call stop_work at once (no confirmation needed).
+- To change the script while the test picture or test video is on screen, first propose back_to_script or
+  back_to_images (if a step is running, stop_work first). Nothing is deleted by going back.
 - NEVER approve, reject, regenerate, assemble or delete on your own: use propose_action. The creator
   confirms it with a button. Explain what it will do (and that rejected files are deleted).
 - When the creator wants an image or script changed, prefer a precise prompt edit or a proposal with clear
@@ -330,7 +333,9 @@ def t_edit_scene(slug: str, a: dict) -> str:
             slug, sid, a.get("narration_hi"), a.get("visual_en"), beats=a.get("beats")))
         return f"Scene {sid} is being updated (voice re-recorded; images redrawn if the visual changed). Re-assemble afterwards."
     if d.get("stage") != "script":
-        return "Not possible at this step - finish the current test step first."
+        back = {"test_image": "back_to_script", "test_video": "back_to_images"}.get(d.get("stage"))
+        return (f"Scenes can't be edited at this step. Call propose_action {back}; once the creator confirms it, make this edit."
+                if back else "Not possible at this step.")
 
     def fn(x):
         sc = next((s for s in x["script"]["scenes"] if s["id"] == int(a["scene_id"])), None)

@@ -58,7 +58,7 @@ def kind_of(model: str) -> str:
     m = (model or "").lower()
     if "tts" in m:
         return "voice"
-    if "image" in m:
+    if "image" in m or "banana" in m:      # picture models are also named gemini-nano-banana-*
         return "image"
     if "veo" in m or "omni" in m:
         return "video"

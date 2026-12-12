@@ -6,7 +6,8 @@ Design and reasons: [REMOTE_ACCESS_PLAN.md](REMOTE_ACCESS_PLAN.md). Everything h
 **What stays true.** The studio still listens on `127.0.0.1` for you at the MacBook. Remote access is a second listener, off
 until you switch it on, bound only to the private WireGuard address (`10.77.0.1`), inside TLS from your own certificate
 authority. A device is served only if its browser signs every request with a key that never leaves the browser, and only for
-what its class allows (read / write / spend / delete; settings, keys and hard rules are MacBook-only).
+what its class allows (read / write / spend / delete / settings / security). A paired device can do
+what the MacBook can, with no passphrase, except the connection itself (on/off, address, port) and connecting a YouTube channel.
 
 The MacBook must be on, awake, plugged in and online. If it sleeps, nothing is generated until it is back.
 
@@ -51,8 +52,7 @@ Many routers block inbound IPv6 by default; if yours cannot open it, tell me and
 Open the studio at `http://127.0.0.1:8000/#remote` (🌐 Remote access):
 
 1. **Settings:** address `10.77.0.1`, tick *Allow remote access*, set the daily AI spend limit for remote use (default $5), Save.
-2. **Write passphrase:** set one (at least 10 characters). Without it, devices can only read.
-3. Restart the studio (`./run.sh`). The page then shows 🟢 On.
+2. Restart the studio (`./run.sh`). The page then shows 🟢 On.
 
 ## 4. Your Android phone
 
@@ -62,8 +62,7 @@ Open the studio at `http://127.0.0.1:8000/#remote` (🌐 Remote access):
    Settings → Security → Encryption & credentials → Install a certificate → CA certificate.
 3. In Chrome open `https://10.77.0.1:8443`. The page asks for a **pairing code**.
 4. On the MacBook, 🌐 Remote access → **＋ Pair a device**: a code appears for 2 minutes. Type it on the phone and name the device.
-5. The studio opens. It is **read-only** until you tap the 🔒 chip and enter your write passphrase (changes are then allowed for
-   15 minutes; deleting asks again).
+5. The studio opens with full control: there is no passphrase. Keep the phone itself locked with a PIN or fingerprint.
 
 Add the page to the home screen from Chrome's menu for an app-like icon.
 
@@ -71,11 +70,11 @@ Add the page to the home screen from Chrome's menu for an app-like icon.
 
 | | From a paired device |
 |---|---|
-| Look at everything (projects, pictures, videos, cost, Publish, Guidelines) | yes |
-| Make and approve videos, edit scripts, chat with BHIM | after unlocking; AI spending stops at your daily limit |
-| Delete | after typing the passphrase again |
-| Settings, API keys, hard rules, installing packages, building tools, YouTube login, devices | only at the MacBook |
-| BHIM running code | only at the MacBook (a chat started from a device cannot run code) |
+| Everything the MacBook can do: make, approve and delete videos, Fix and Fix permanently, settings, guidelines, channels, agents, BHIM, pairing and revoking devices, pause | yes; AI spending stops at your daily limit |
+| Remote on/off, address and port; connecting a YouTube channel; restarting the studio; API keys (`.env`) | only at the MacBook |
+
+Anyone who has your unlocked phone has the same control as you at the MacBook. If the phone is lost, revoke it on the MacBook
+under 🌐 Remote access.
 
 ## If something goes wrong
 

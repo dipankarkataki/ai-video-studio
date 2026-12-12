@@ -118,3 +118,34 @@ def test_final_approval_keeps_every_file(studio):
     assert d["stage"] == "done" and not d.get("cleaned")
     after = {p.relative_to(project_dir(slug)) for p in project_dir(slug).rglob("*") if p.is_file()}
     assert before <= after, sorted(map(str, before - after))[:5]
+
+
+def test_a_stopped_test_picture_can_go_back_to_the_script(studio):
+    from app.api import approvals as a
+    from app.api.schemas import NewProject
+    from app.api import projects
+    from app.studio import storage
+
+    slug = projects.create(NewProject(topic="owls at night", duration_min=1, research=True))["slug"]
+    studio.wait(slug)
+    a.approve_research(slug)
+    studio.wait(slug)
+    a.approve_script(slug)
+    studio.wait(slug)
+    a.approve_voice(slug)
+    d = studio.wait(slug)
+    assert d["stage"] == "test_image"
+    storage.update(slug, lambda x: x.__setitem__("job", {"state": "stopped", "name": "test image"}))
+    recorded = len(studio.tts_calls)
+
+    a.back_to_script(slug)
+    d = storage.load(slug)
+    assert d["stage"] == "script" and d["job"] == {"state": "idle"} and d["test"] == {}
+    assert "script" not in d["approvals"] and not any(sc.get("shots") or sc.get("audio") for sc in d["script"]["scenes"])
+    assert (storage.project_dir(slug) / "audio" / "scene-001.wav").exists()
+
+    a.approve_script(slug)
+    studio.wait(slug)
+    assert len(studio.tts_calls) == recorded      # nothing changed, so nothing was recorded again
+    a.approve_voice(slug)
+    assert studio.wait(slug)["test"]["image"]["status"] == "ready"

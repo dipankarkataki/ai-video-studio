@@ -73,8 +73,10 @@ function bind() {
   if (vc) { if (sessionStorage.getItem("voiceOpen") === current) vc.open = true;
     vc.addEventListener("toggle", () => sessionStorage.setItem("voiceOpen", vc.open ? current : "")); }
   $$(".rerec").forEach((b) => (b.onclick = () => act(async () => { await saveSettings(); return api("POST", `${P}/voice/scene/${b.dataset.scene}`); }, "Re-recording…")));
-  on("#backScript", () => confirm("Go back to the script? The voice-over will be deleted and re-recorded after you approve again.")
+  on("#backScript", () => confirm("Go back to the script? After you approve it again, only changed lines are recorded again" + (data.stage === "test_image" ? ", and the shots are planned and the test picture drawn again" : "") + ".")
     && act(() => api("POST", `${P}/back-to-script`)));
+  on("#backImages", () => confirm("Go back to the pictures? You can edit scenes there. A new test video (paid) is made when you approve the pictures again.")
+    && act(() => api("POST", `${P}/back-to-images`)));
   on("#approveVoice", () => act(async () => { await saveSettings(); return api("POST", `${P}/voice/approve`); }, "Planning shots & drawing the test image…"));
   const pr = $("#pronRows");
   if (pr) pr.addEventListener("input", () => {

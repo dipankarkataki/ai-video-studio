@@ -37,6 +37,9 @@ def _generate(contents, system: str, effort: str, **kw):
     """One Gemini text call (retries transient errors; quota → QuotaExhausted → step pauses).
     Light tasks (effort="low") use GEMINI_FAST_MODEL when one is set in .env - cheaper, same quality for them."""
     model = GEMINI_FAST_MODEL if effort == "low" else GEMINI_TEXT_MODEL
+    if model == GEMINI_TEXT_MODEL and "max_output_tokens" in kw:
+        # thinking counts against the limit and the main model thinks at length; it is a ceiling, not a charge
+        kw["max_output_tokens"] = max(kw["max_output_tokens"], MAIN_MIN_TOKENS)
 
     def call():
         try:
@@ -56,6 +59,7 @@ def _generate(contents, system: str, effort: str, **kw):
 
 
 MAX_ANSWER_TOKENS = 65536
+MAIN_MIN_TOKENS = 32768
 
 
 def _json(system: str, user: str, schema: dict, effort: str = "high", max_tokens: int = MAX_ANSWER_TOKENS) -> dict:
@@ -75,7 +79,7 @@ def _json_once(system: str, user: str, schema: dict, effort: str, max_tokens: in
                      response_json_schema=schema, max_output_tokens=max_tokens)
     reason = str(resp.candidates[0].finish_reason) if resp.candidates else "no candidates"
     text = resp.text
-    if not text:
+    if not text and "MAX_TOKENS" not in reason:      # (thinking can use the whole limit and leave no text: retried below)
         raise RuntimeError(f"Gemini returned no answer ({reason})")
     if "MAX_TOKENS" in reason:
         if max_tokens < MAX_ANSWER_TOKENS:      # the limit is only a ceiling (you pay for what is written): try once with more room
@@ -413,18 +417,13 @@ def generate_script(topic: str, duration_min: float, language_style: str, audien
     # follows the creator's feedback instead.
     words = target_words if previous else calibration.words_to_ask(target_words, genre)
     style = LANGUAGE_STYLES.get(language_style, LANGUAGE_STYLES["conversational"])
+    # Fixed text first (the same for every script of this channel and genre), so the AI can reuse it at the cached price;
+    # everything that changes with this video (topic, length, notes, research, feedback) comes after it.
     user = (
         (channel_brief + "\n\n" if channel_brief else "")
         + f"GENRE: {g['label']}\n"
         f"Tone, structure and pacing for this genre: {g['script']}\n"
         f"The style_bible MUST fit the genre's look: {g['visual']}\n"
-        f"Topic / story idea: {topic}\n"
-        f"Target length: {duration_min} minutes → roughly {words} Hindi words of narration in total "
-        f"(this genre is spoken at about {g['wpm']} words per minute). Plan it as about {max(3, round(words / 55))} scenes of "
-        f"about 55 words each (never fewer than 30 or more than 80 words in a scene) - count as you write: the total must "
-        f"come to {words} words, not more than {int(words * 1.15)}.\n"
-        f"Audience: {audience or ('children aged 4-10' if g['id'] == 'kids' else 'general Indian YouTube audience')}\n"
-        f"Language style: {style}\n"
         "PACE IN THE VOICE comes only from how you write: the text-to-speech engine reads exactly what you write. "
         "Use sentence length and punctuation to set the rhythm ('…' and full stops = pauses; short lines = tension "
         "or punch; '!' = energy). Never write stage directions, sound effects or instructions in the narration.\n"
@@ -437,6 +436,16 @@ def generate_script(topic: str, duration_min: float, language_style: str, audien
     if g["fiction"]:
         user += ("This is an ORIGINAL FICTIONAL story/script for this genre. Invent characters and events freely, "
                  "but don't present fiction as real news or history, and never use real living people.\n")
+    user += (
+        "\n--- THIS VIDEO ---\n"
+        f"Topic / story idea: {topic}\n"
+        f"Target length: {duration_min} minutes → roughly {words} Hindi words of narration in total "
+        f"(this genre is spoken at about {g['wpm']} words per minute). Plan it as about {max(3, round(words / 55))} scenes of "
+        f"about 55 words each (never fewer than 30 or more than 80 words in a scene) - count as you write: the total must "
+        f"come to {words} words, not more than {int(words * 1.15)}.\n"
+        f"Audience: {audience or ('children aged 4-10' if g['id'] == 'kids' else 'general Indian YouTube audience')}\n"
+        f"Language style: {style}\n"
+    )
     sheet = beat_sheet(duration_min, genre)
     if sheet:
         user += sheet + "\n"

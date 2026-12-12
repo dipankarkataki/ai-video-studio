@@ -1,4 +1,5 @@
 """All settings come from .env so model names / prices can change without code edits."""
+import json
 import os
 import shutil
 import subprocess
@@ -38,18 +39,32 @@ for _k in ("GOOGLE_GEMINI_BASE_URL", "GOOGLE_VERTEX_BASE_URL", "GOOGLE_GENAI_CLI
 
 # text model for research, script, shot planning, prompt revisions and YouTube metadata.
 # Run .venv/bin/python -m app.ai.check_models to see which text models your key has.
-GEMINI_TEXT_MODEL = _env("GEMINI_TEXT_MODEL", "gemini-4-argon")
+GEMINI_TEXT_MODEL = _env("GEMINI_TEXT_MODEL", "gemini-4-carbon")
 # optional cheaper model for light tasks (sound design, prompt fixes, script review). Empty = GEMINI_TEXT_MODEL.
 GEMINI_FAST_MODEL = _env("GEMINI_FAST_MODEL", "") or GEMINI_TEXT_MODEL
 GEMINI_TTS_MODEL = _env("GEMINI_TTS_MODEL", "gemini-3.8-flash-tts")
-GEMINI_IMAGE_MODEL = _env("GEMINI_IMAGE_MODEL", "gemini-3.1-flash-image")
+GEMINI_IMAGE_MODEL = _env("GEMINI_IMAGE_MODEL", "gemini-nano-banana-2.1")
+# Settings marked "after a restart" are read here, at start: the choice saved on the Settings page beats .env.
+SETTINGS_FILE = Path(os.environ.get("STUDIO_SETTINGS_FILE") or ROOT / "workspace" / "settings.json")
+BEFORE_SAVED: dict = {}          # their .env / built-in values, shown on the Settings page as the default
+
+
+def _after_restart(key: str, from_env):
+    BEFORE_SAVED[key] = from_env
+    try:
+        saved = json.loads(SETTINGS_FILE.read_text(encoding="utf-8")).get(key)
+    except (OSError, ValueError):
+        saved = None
+    return from_env if saved is None else saved
+
+
 # "stills" (free): each approved image gets a smooth zoom/pan - no AI video, no cost.
 # "ai": each image is animated by VEO_MODEL (Veo or Gemini Omni) - paid per second.
-VIDEO_MODE = _env("VIDEO_MODE", "stills").lower()
+VIDEO_MODE = _after_restart("VIDEO_MODE", _env("VIDEO_MODE", "stills").lower())
 STILLS_MODE = VIDEO_MODE != "ai"
 VEO_MODEL = _env("VEO_MODEL", "veo-3.1-generate-preview")
 
-DEFAULT_VOICE = _env("DEFAULT_VOICE", "Kore")
+DEFAULT_VOICE = _after_restart("DEFAULT_VOICE", _env("DEFAULT_VOICE", "Kore"))
 
 # Veo clip lengths it accepts (seconds). The longest is used as the max shot length.
 VEO_DURATIONS = sorted(int(x) for x in _env("VEO_DURATIONS", "4,6,8").split(","))
@@ -60,18 +75,18 @@ STILL_RANGE = (6.0, 20.0)        # allowed per-video choices; no picture is held
 VEO_RESOLUTION = _env("VEO_RESOLUTION", "720p")
 VEO_CONCURRENCY = int(_env("VEO_CONCURRENCY", "2"))
 VEO_USE_LAST_FRAME = _env("VEO_USE_LAST_FRAME", "false").lower() == "true"
-VEO_PRICE_PER_SECOND = float(_env("VEO_PRICE_PER_SECOND", "0.40"))
+VEO_PRICE_PER_SECOND = float(_env("VEO_PRICE_PER_SECOND", "0.07"))
 IMAGE_CONCURRENCY = int(_env("IMAGE_CONCURRENCY", "3"))
-GEMINI_MAX_PARALLEL = int(_env("GEMINI_MAX_PARALLEL", "8"))  # Gemini calls at once across the whole app
+GEMINI_MAX_PARALLEL = int(_after_restart("GEMINI_MAX_PARALLEL", int(_env("GEMINI_MAX_PARALLEL", "8"))))  # Gemini calls at once across the whole app
 
 # ---- spend tracking (estimates; your Google bill is the truth). US$ per 1M tokens: (input, output) ----
 PRICES = {
-    "text": (float(_env("PRICE_TEXT_INPUT", "2.00")), float(_env("PRICE_TEXT_OUTPUT", "12.00"))),
-    "image": (float(_env("PRICE_IMAGE_INPUT", "0.50")), float(_env("PRICE_IMAGE_OUTPUT", "60.00"))),
-    "voice": (float(_env("PRICE_TTS_INPUT", "0.50")), float(_env("PRICE_TTS_OUTPUT", "10.00"))),
+    "text": (float(_env("PRICE_TEXT_INPUT", "4.00")), float(_env("PRICE_TEXT_OUTPUT", "20.00"))),
+    "image": (float(_env("PRICE_IMAGE_INPUT", "1.50")), float(_env("PRICE_IMAGE_OUTPUT", "30.00"))),
+    "voice": (float(_env("PRICE_TTS_INPUT", "0.50")), float(_env("PRICE_TTS_OUTPUT", "9.00"))),
     "video": (0.0, 0.0),  # charged per second: VEO_PRICE_PER_SECOND
     # GEMINI_FAST_MODEL (light tasks) - a flash-class model; set your real price here
-    "text_fast": (float(_env("PRICE_FAST_INPUT", "0.30")), float(_env("PRICE_FAST_OUTPUT", "2.50"))),
+    "text_fast": (float(_env("PRICE_FAST_INPUT", "0.75")), float(_env("PRICE_FAST_OUTPUT", "3.75"))),
 }
 # daily backups of scripts, research, project records, channels, spend and chats (no media, no .env)
 BACKUP_DIR = _env("BACKUP_DIR", "") or str(ROOT / "backups")

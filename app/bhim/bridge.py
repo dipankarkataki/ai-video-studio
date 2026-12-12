@@ -55,9 +55,10 @@ def ask_bhim(slug: str, task: str, upload_ids: List[str]) -> str:
     title = (d.get("script") or {}).get("title_hi") or d.get("topic")
     text = (f"[From the Video Studio - video project '{title}' (id {slug}), current step: {d.get('stage')}]\n"
             f"{task.strip()}")
-    r = orchestrator.post_message(sid, text, files)
+    was_busy = orchestrator.busy(store.load(sid))
+    orchestrator.post_message(sid, text, files)
     storage.log(slug, f"Video Assistant handed a task to BHIM: {task.strip()[:150]}")
-    return ("Sent to BHIM as an instruction to the work already running." if r.get("queued_as_instruction")
+    return ("Sent to BHIM, which is busy with earlier work - its reply will appear here." if was_busy
             else "Handed to BHIM - its agents are working on it; progress and results will appear here.")
 
 

@@ -24,3 +24,16 @@ def rule() -> str:
     """The language rule as it is now (the built-in text, or your amended version)."""
     from app.studio import guidelines
     return guidelines.get("language.rule")
+
+
+_ENGLISH = {"the", "of", "and", "is", "are", "was", "that", "this", "with", "for", "from", "it", "not", "by", "an", "be"}
+_HINGLISH = {"hai", "hain", "ka", "ki", "ke", "ko", "aur", "nahi", "kya", "mein", "se", "ye", "yeh", "toh", "tha", "kyun"}
+
+
+def is_english_script(text: str) -> bool:
+    """True for a script written in English. Hindi (Devanagari, even with English terms) and Hinglish are not."""
+    if len(DEVANAGARI.findall(text)) > 0.2 * len(re.findall(r"[A-Za-z]|[ऀ-ॿ]", text)):
+        return False
+    words = re.findall(r"[a-z']+", text.lower())
+    english = sum(w in _ENGLISH for w in words)
+    return english >= 3 and english > 0.12 * len(words) and english > 2 * sum(w in _HINGLISH for w in words)

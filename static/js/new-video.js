@@ -78,7 +78,7 @@ function renderNewVideo(tplId, fromSlug) {
           <div class="frow"><label>Research</label><label class="check" style="margin:0"><input type="checkbox" id="nResearch"> Check facts on the web first
             <span class="meta">- on for factual genres, off for stories and your own script</span></label></div>
           <div class="frow"><label>Visuals</label><div>${SYS.stills_mode ? "Stills with smooth zoom/pan - <b>free</b>" : "AI video clips - <b>paid</b> (stills are offered at review)"}
-            <span class="meta">· set in .env (VIDEO_MODE)</span></div></div>
+            <span class="meta">· change in Settings → Video engine</span></div></div>
           ${SYS.stills_mode ? `<div class="frow"><label for="nStill">Pictures</label><div class="row"><select id="nStill">
             ${[[10, "One every ~10 s - more variety"], [SYS.still_seconds || 14, `One every ~${SYS.still_seconds || 14} s - recommended`], [20, "One every ~20 s - cheapest"]]
               .map(([v, l]) => `<option value="${v}" ${v === (SYS.still_seconds || 14) ? "selected" : ""}>${l}</option>`).join("")}</select>

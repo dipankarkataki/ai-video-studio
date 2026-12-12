@@ -175,6 +175,8 @@ def test_open_and_failed_tasks_stay_in_view_however_many_newer_ones_finish():
 
 def test_the_doctor_flags_a_costly_uncached_prompt_but_not_a_cheap_one(monkeypatch):
     from app.studio import doctor
+    from app.core import config
+    monkeypatch.setitem(config.PRICES, "text", (2.0, 12.0))     # the volumes below are priced at this
     row = lambda step, n, tin: [{"kind": "text", "step": step, "in": tin, "out": 100, "usd": 1.0, "at": 1.0} for _ in range(n)]
     big = doctor.check_ai_efficiency(row("BHIM", 400, 40000))                      # 16M tokens: worth caching
     assert [f["id"] for f in big] == ["ai-prefix-bhim"] and big[0]["saving_usd_month"] >= 1

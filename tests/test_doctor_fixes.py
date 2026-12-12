@@ -75,3 +75,20 @@ def test_the_coach_knows_what_was_declined_on_purpose_and_what_only_needs_waitin
     assert data["click_through_report"]["requested_days_ago"] == pytest.approx(1.0, abs=0.1)
     assert "declined_by_design" in selfcheck.COACH_SYSTEM and "by hand" in selfcheck.COACH_SYSTEM
     json.dumps(data)                                                    # everything the coach is given can be sent
+
+
+def test_script_prompt_starts_with_the_fixed_text_and_ends_with_what_changes(monkeypatch):
+    """Two scripts for the same channel and genre share a long identical start, so the AI can bill it at the cached price."""
+    sent = []
+    monkeypatch.setattr(llm, "_json", lambda system, user, *a, **k: (sent.append((system, user)), {})[1])
+    for topic, mins, notes in (("a haunted well", 10, ""), ("a lost train in Assam", 6, "keep it gentle")):
+        REAL_GENERATE_SCRIPT(topic, mins, "conversational", "", {"facts": [topic]}, notes=notes,
+                             genre="horror", channel_brief="CHANNEL BRIEF")
+    (s1, u1), (s2, u2) = sent
+    assert s1 == s2
+    start = 0
+    while start < min(len(u1), len(u2)) and u1[start] == u2[start]:
+        start += 1
+    assert start > 600 and u1.startswith("CHANNEL BRIEF")
+    for word in ("a haunted well", "Target length", "VERIFIED RESEARCH"):
+        assert u1.index(word) >= start - 20

@@ -1,6 +1,8 @@
 """Grow: YouTube data → linked studio videos → retention mapped to scenes → analysis → playbook → every AI step."""
 import json
 
+from pathlib import Path
+
 import pytest
 
 from app.api import grow, projects
@@ -203,3 +205,19 @@ def test_each_channel_keeps_its_own_google_client(tmp_path, monkeypatch):
         youtube._access()                             # found through the analytics copy
     assert {a["id"]: a["needs_reconnect"] for a in youtube.accounts()} == {"UC1": True, "UC2": False}
     assert "secret" not in str(youtube.status())
+
+
+def test_after_restart_settings_use_the_saved_choice(tmp_path):
+    """The video engine chosen on the Settings page must be what the studio runs with after a restart."""
+    import os
+    import subprocess
+    import sys
+
+    saved = tmp_path / "settings.json"
+    saved.write_text('{"VIDEO_MODE": "ai"}', encoding="utf-8")
+    code = "from app.core import config; from app.studio import prefs; prefs.startup(); " \
+           "print(config.STILLS_MODE, prefs.default('VIDEO_MODE'))"
+    env = {**os.environ, "STUDIO_SETTINGS_FILE": str(saved), "VIDEO_MODE": "stills", "DATABASE_URL": ""}
+    out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True,
+                         cwd=Path(__file__).parent.parent).stdout.split()
+    assert out[-2:] == ["False", "stills"]

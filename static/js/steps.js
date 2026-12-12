@@ -199,6 +199,8 @@ function pronRow(a, b) {
 
 // ---------------- 4. test image
 
+const backToScript = () => `<button id="backScript" ${busy() ? `disabled title="Press Stop first"` : ""}>← Back to script</button>`;
+
 function charCards() {
   const cards = (data.script.characters || []).filter((c) => c.ref_image).map((c) => `
     <div class="char"><img src="${file(c.ref_image)}" /><b>${esc(c.name)}</b></div>`).join("");
@@ -225,7 +227,7 @@ function rejectBox(kind, sh, extra = "") {
 function renderTestImage() {
   const t = data.test?.image;
   const shots = data.script.scenes.flatMap((s) => s.shots || []);
-  if (!t) return charCards() + waiting("Gemini is planning the shots; then the character sheets and one test image are drawn…");
+  if (!t) return charCards() + waiting("Gemini is planning the shots; then the character sheets and one test image are drawn…") + footer(backToScript());
   const sh = shots.find((s) => s.id === t.shot_id);
   const media = t.file ? `<img src="${file(t.file)}" />` : `<span>${t.status === "failed" ? "⚠️ failed - click Resume" : "⏳ drawing…"}</span>`;
   return `
@@ -237,7 +239,7 @@ function renderTestImage() {
       <div class="card">${shotInfo(sh)}${rejectBox("image", sh)}</div>
     </div>
     <div class="meta">Plan: ${shots.length} shots in total · see <code>production/scene-plan.md</code></div>
-    ${footer(`<span class="grow meta">Approving uses this image as the style reference and draws the other <b>${shots.length - 1}</b> images
+    ${footer(`${backToScript()}<span class="grow meta">Approving uses this image as the style reference and draws the other <b>${shots.length - 1}</b> images
         (≈ ${money((shots.length - 1) * IMAGE_USD)} now, or ≈ ${money((shots.length - 1) * IMAGE_USD / 2)} in economy - same pictures, ready within minutes to hours).</span>
       <button class="${SYS.prefs?.IMAGE_MODE_DEFAULT === "now" ? "" : "primary"}" id="approveTestEco" ${!t.file || busy() ? "disabled" : ""} title="Gemini Batch mode: identical pictures at half price; usually minutes to a few hours, at most 24 h">💰 Approve → economy (half price)</button>
       <button class="${SYS.prefs?.IMAGE_MODE_DEFAULT === "now" ? "primary" : ""}" id="approveTestImage" ${!t.file || busy() ? "disabled" : ""}>✅ Approve → draw now</button>`)}`;
@@ -322,10 +324,12 @@ function stillsSwitch() {
     <button class="primary" id="useStills" style="margin-top:10px" ${busy() ? "disabled" : ""}>🎞️ Build video free from the images</button></div>`;
 }
 
+const backToImages = () => `<button id="backImages" ${busy() ? `disabled title="Press Stop first"` : ""}>← Back to pictures</button>`;
+
 function renderTestVideo() {
-  if (SYS.stills_mode) return stillsSwitch();
+  if (SYS.stills_mode) return stillsSwitch() + footer(backToImages());
   const t = data.test?.video;
-  if (!t) return waiting("Veo is animating the test video…");
+  if (!t) return waiting("Veo is animating the test video…") + footer(backToImages());
   const shots = data.script.scenes.flatMap((s) => s.shots || []);
   const sh = shots.find((s) => s.id === t.shot_id);
   const media = t.file ? `<video controls autoplay muted loop src="${file(t.file)}"></video>`
@@ -338,7 +342,7 @@ function renderTestVideo() {
       <div class="card">${shotInfo(sh)}${t.seconds ? `<div class="meta">Actual length ${t.seconds}s</div>` : ""}
         ${rejectBox("video", sh, ` (~${money(c.test_usd || 0)})`)}</div>
     </div>
-    ${footer(`<span class="grow meta">Approving makes the other <b>${Math.max(0, (c.clips_to_make || 1) - 1)}</b> clips: ≈ <b>${money(Math.max(0, (c.usd || 0) - (c.test_usd || 0)))}</b> at ${money(c.price_per_second || 0)}/s.</span>
+    ${footer(`${backToImages()}<span class="grow meta">Approving makes the other <b>${Math.max(0, (c.clips_to_make || 1) - 1)}</b> clips: ≈ <b>${money(Math.max(0, (c.usd || 0) - (c.test_usd || 0)))}</b> at ${money(c.price_per_second || 0)}/s.</span>
       <button class="primary" id="approveTestVideo" ${!t.file || busy() ? "disabled" : ""}>✅ Approve test video → make all clips</button>`)}`;
 }
 

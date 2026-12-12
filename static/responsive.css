@@ -162,7 +162,7 @@ input, select, textarea { max-width: 100%; }
 
   /* the top bar: short buttons on one line; the video's title is already the page heading */
   #topActions button { white-space: nowrap; font-size: 12.5px; padding-left: 9px; padding-right: 9px; }
-  body.in-project #crumbs { visibility: hidden; }
+  body.in-project #crumbs { display: none; }   /* hidden text must not keep its width from the buttons */
   #crumbs { min-width: 0; }
 
   /* tables become one block per row; each value carries its column's name (data-label, set in core.js) */
@@ -197,3 +197,7 @@ input, select, textarea { max-width: 100%; }
 @media (max-width: 380px) {
   .fix-row > .tip-btn { flex: 1 0 100%; }
 }
+
+/* the top bar's buttons stay on one line */
+#topActions button { white-space: nowrap; }
+@media (max-width: 700px) { #topActions .lbl { display: none; } }   /* phones: "🤖 Off" and "⬇", so every button fits */

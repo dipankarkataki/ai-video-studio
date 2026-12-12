@@ -117,7 +117,8 @@ def submit(slug: str, name: str, fn: Callable[[], None]) -> None:
                 q.remove(name)
         storage.update(slug, start)
         _active[slug] = name
-        _set_job(slug, name=name, state="running", message="Starting…", done=0, total=0, error=None, warnings=None)
+        _set_job(slug, name=name, state="running", message="Starting…", done=0, total=0, error=None, warnings=None,
+                 interrupted=False)
         tracking.run(run_id, "running", source="video-step", kind=name, project=slug)
         try:
             fn()
@@ -145,7 +146,8 @@ def submit(slug: str, name: str, fn: Callable[[], None]) -> None:
             eid = logs.record(f"job.{name}", e)  # full traceback → logs/app.log only
             tracking.run(run_id, "error", source="video-step", kind=name, project=slug, error=str(e),
                          fp=tracking.failure("step", e, agent=name, step=name, project=slug))
-            _set_job(slug, state="error", message=f"{str(e)[:600]} (error {eid})", error=eid)
+            from app.ai.gemini import _transient
+            _set_job(slug, state="error", message=f"{str(e)[:600]} (error {eid})", error=eid, interrupted=_transient(e))
             _log(slug, f"FAILED during '{name}': {str(e)[:200]} (error {eid})")
 
     QUEUE.submit(slug, wrapper)

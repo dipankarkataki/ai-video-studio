@@ -368,9 +368,6 @@ def _run(agent: str, spec: dict, task: dict, ctx: Ctx, dep_results: List[dict], 
 
 
 def _call(name: str, args: dict, ctx: Ctx, task: dict) -> dict:
-    blocked = tools.remote_blocked(ctx.sid, name)
-    if blocked:
-        return blocked
     orch = ctx.orchestrator
     if name == "use_skill":
         from app.bhim import skillbook

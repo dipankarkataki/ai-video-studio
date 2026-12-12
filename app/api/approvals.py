@@ -140,23 +140,43 @@ def rerecord_all(slug: str):
     return {"ok": True}
 
 
+def _go_back(slug: str, stage: str, undone: tuple, note: str, more) -> None:
+    """Return to an earlier step. No file is deleted. The stopped or failed step is forgotten too, so Resume can't
+    run the step that was just left."""
+    def fn(data):
+        data.update(stage=stage, queue=[], job={"state": "idle"})
+        data["settings"]["autopilot"] = False     # going back means you want to edit: it must not re-approve
+        data.pop("autopilot_note", None)
+        for key in undone:
+            (data.get("approvals") or {}).pop(key, None)
+        more(data)
+        data.setdefault("log", []).append({"at": time.time(), "event": f"USER {note}"})
+    storage.update(slug, fn)
+
+
 @router.post("/api/projects/{slug}/back-to-script")
 def back_to_script(slug: str):
+    """From the voice or test-picture step. Approving the script again records only the lines that changed."""
     d = _load(slug)
     _require_idle(d)
-    _require_stage(d, "voice")
+    _require_stage(d, "voice", "test_image")
 
-    def fn(data):
-        data["stage"] = "script"
-        data["settings"]["autopilot"] = False     # going back means you want to edit: it must not re-approve
-        data.get("approvals", {}).pop("script", None)
+    def drop(data):
+        data["test"] = {}
         for sc in data["script"]["scenes"]:
-            if sc.get("audio"):
-                (storage.project_dir(slug) / sc["audio"]).unlink(missing_ok=True)
-            for k in ("audio", "audio_v", "audio_duration", "scene_duration", "spoken_text"):
+            for k in ("audio", "audio_v", "audio_duration", "scene_duration", "spoken_text", "shots"):
                 sc.pop(k, None)
-        data.setdefault("log", []).append({"at": time.time(), "event": "USER returned to script; voice-over deleted"})
-    storage.update(slug, fn)
+    _go_back(slug, "script", ("script", "voice"), "returned to the script", drop)
+    return {"ok": True}
+
+
+@router.post("/api/projects/{slug}/back-to-images")
+def back_to_images(slug: str):
+    """From the test video (AI-video mode): back to the pictures, where scenes can be edited."""
+    d = _load(slug)
+    _require_idle(d)
+    _require_stage(d, "test_video")
+    _go_back(slug, "images", ("images",), "returned to the pictures", lambda x: (x.get("test") or {}).pop("video", None))
     return {"ok": True}
 
 
@@ -304,7 +324,7 @@ def use_stills(slug: str):
     _require_idle(d)
     _require_stage(d, "test_video", "clips")
     if not config.STILLS_MODE:
-        raise HTTPException(409, "Set VIDEO_MODE=stills in .env and restart the app first.")
+        raise HTTPException(409, "Choose still pictures in Settings → Video engine and restart the studio first.")
     if pipeline.pending_images(slug):
         raise HTTPException(409, "Some shots have no image yet")
     _build_with_stills(slug, d)
@@ -313,8 +333,8 @@ def use_stills(slug: str):
 
 def _no_paid_video() -> None:
     if config.STILLS_MODE:
-        raise HTTPException(409, "Free stills mode is on (VIDEO_MODE=stills) - AI video is disabled. "
-                                 "Use 'Build video free' instead, or set VIDEO_MODE=ai to pay for AI clips.")
+        raise HTTPException(409, "Free stills mode is on - AI video is disabled. Use 'Build video free' instead, or choose AI "
+                                 "video clips in Settings → Video engine and restart the studio.")
 
 
 @router.post("/api/projects/{slug}/test-video/reject")

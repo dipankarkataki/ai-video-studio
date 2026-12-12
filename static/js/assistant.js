@@ -50,7 +50,7 @@ async function decide(pid, decision) {
   if (decision === "confirm" && p && ["approve_final", "back_to_script"].includes(p.action)
       && !confirm(p.action === "approve_final"
         ? "Approve the final video? All intermediate images, clips, voice and test files will be DELETED."
-        : "Go back to the script? The voice-over will be deleted.")) return;
+        : "Go back to the script? The shot plan and test picture are made again afterwards.")) return;
   await act(() => api("POST", `/api/projects/${current}/assistant/proposals/${pid}/${decision}`),
     decision === "confirm" ? "Done - running it now…" : "Dismissed");
   renderAssistant(true);

@@ -110,9 +110,9 @@ function render() {
   setTop([["Projects", "#projects"], ...(mainId ? [[esc(mainCard ? projectTitle(mainCard) : "Long video"), `#p/${mainId}`]] : []),
     [`<span class="hi">${esc(title)}</span>`]],
     `${statusPill(d)}
-     ${d.part_of || (["review", "done"].includes(d.stage) && !d.settings.autopilot) ? "" : `<button class="small ${d.settings.autopilot ? "primary" : ""}" id="autoBtn" aria-pressed="${!!d.settings.autopilot}"
-       title="Approve every step automatically until the video is ready for you">🤖 Autopilot: ${d.settings.autopilot ? "On" : "Off"}</button>`}
-     <a href="/api/projects/${encodeURIComponent(d.slug)}/download.zip${d.final ? "?folder=publish" : ""}"><button class="small">⬇ Download</button></a>`);
+     ${["review", "done"].includes(d.stage) && !d.settings.autopilot ? "" : `<button class="small ${d.settings.autopilot ? "primary" : ""}" id="autoBtn" aria-pressed="${!!d.settings.autopilot}"
+       title="Approve every step automatically until the video is ready for you${d.part_of ? " (the whole long video, every part)" : ""}" aria-label="Autopilot: ${d.settings.autopilot ? "On" : "Off"}">🤖 <span class="lbl">Autopilot: </span>${d.settings.autopilot ? "On" : "Off"}</button>`}
+     <a href="/api/projects/${encodeURIComponent(d.slug)}/download.zip${d.final ? "?folder=publish" : ""}"><button class="small" title="Download" aria-label="Download">⬇<span class="lbl"> Download</span></button></a>`);
   const n = d.script?.scenes?.length;
   const tabs = PROJECT_TABS.filter(([k]) => d.kind !== "series" || ["overview", "publish", "files", "history"].includes(k))
     .map(([k, label]) => `<a href="#p/${d.slug}${k === "overview" ? "" : "/" + k}" class="${TAB === k ? "on" : ""}">${label}${
@@ -140,9 +140,11 @@ function render() {
   const ab = $("#autoBtn");
   if (ab) ab.onclick = async () => {
     const on = !d.settings.autopilot;
-    if (on && !confirm("Turn Autopilot on? Every step is approved without you, including the paid voice and pictures, and missing sound effects are searched for. It switches off when the video is ready: you approve and upload it.")) return;
+    // a part has no switch of its own: it is the whole long video's (which may have been deleted)
+    const target = d.part_of && card(d.part_of.id) ? d.part_of.id : current;
+    if (on && !confirm((d.part_of ? "This is for the whole long video, every part.\n\n" : "") + "Turn Autopilot on? Every step is approved without you, including the paid voice and pictures, and missing sound effects are searched for. It switches off when the video is ready: you approve and upload it.")) return;
     ab.disabled = true;
-    try { await api("POST", `/api/projects/${current}/autopilot`, { on }); toast(`Autopilot ${on ? "on" : "off"}`); }
+    try { await api("POST", `/api/projects/${target}/autopilot`, { on }); toast(`Autopilot ${on ? "on" : "off"}`); }
     catch (e) { toast("⚠️ " + e.message); }
     refresh(true);
   };

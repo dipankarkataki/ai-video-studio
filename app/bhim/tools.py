@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from app.bhim import research_limit
 from app.core import config
 from app.ai import gemini
 from app.media import ffmpeg as media
@@ -552,14 +553,21 @@ def convert_file(ctx: Ctx, file: str, to: str):
 # ================================================================ research (Content Writing Agent)
 
 @tool("web_research", "Research a topic on the web (Google Search) and get a verified fact brief with sources, "
-      "conflicts and claims that could not be verified.",
+      "conflicts and claims that could not be verified. Research is limited per request: make the first search "
+      "cover everything the creator asked.",
       {"topic": S, "focus": {**S, "description": "what to find out / questions to answer"}}, {CONTENT, BHIM}, ["topic"])
 def web_research(ctx: Ctx, topic: str, focus: str = ""):
     from app.ai import llm
+    enough = research_limit.stop(ctx.sid, ctx.task_id)
+    if enough:
+        ctx.log(f"📚 {enough['instruction'][:120]}")
+        return enough
+    research_limit.searched(ctx.sid, ctx.task_id)
     brief = llm.research(topic, 3, "", notes=focus)
     out = ctx.out(f"research-{topic[:30]}", ".json")
     out.write_text(json.dumps(brief, ensure_ascii=False, indent=1), encoding="utf-8")
     ctx.done(out, f"research: {topic[:80]}")
+    research_limit.found(ctx.sid, ctx.task_id, brief, out.relative_to(ctx.dir).as_posix())
     return {"ok": True, "result": {k: brief[k] for k in ("summary_md", "facts", "sources", "conflicts", "unverified",
                                                          "caveats", "sufficient")},
             "files": [out.relative_to(ctx.dir).as_posix()]}
@@ -570,6 +578,10 @@ def web_research(ctx: Ctx, topic: str, focus: str = ""):
       {"claims": SL}, {CONTENT, BHIM}, ["claims"])
 def fact_check(ctx: Ctx, claims: List[str]):
     from google.genai import types
+    enough = research_limit.stop(ctx.sid, ctx.task_id)
+    if enough:
+        return enough
+    research_limit.searched(ctx.sid, ctx.task_id)
     prompt = ("Fact-check each claim using Google Search. For each, give: verdict (verified / disputed / false / "
               "unverifiable / outdated / misleading / exaggerated), a one-line explanation and the best source URL. "
               "Do not accept a claim just because it appears often online. Claims:\n"
@@ -722,18 +734,6 @@ def tool_list(agent: Optional[str] = None) -> List[dict]:
     return out
 
 
-REMOTE_BLOCKED = {"run_python", "create_tool", "install_package", "request_tool"}
-REMOTE_MESSAGE = ("Running code, building tools and installing packages can only be done from the studio's own computer, "
-                  "not from a remote device. Do the rest of the task without it and say what needs the computer.")
-
-
-def remote_blocked(sid: str, name: str, dynamic: bool = False) -> Optional[dict]:
-    """A chat turn that came from a remote device may not run code (the sandbox's safety is for this computer's own use)."""
-    if (name in REMOTE_BLOCKED or dynamic) and store.load(sid).get("remote_turn"):
-        return {"ok": False, "error": REMOTE_MESSAGE}
-    return None
-
-
 def execute(ctx: Ctx, name: str, args: dict) -> dict:
     t = REGISTRY.get(name)
     if not t:
@@ -742,9 +742,6 @@ def execute(ctx: Ctx, name: str, args: dict) -> dict:
         return {"ok": False, "error": f"{ctx.agent} is not allowed to use {name}"}
     if ctx.cancelled():
         raise Cancelled()
-    blocked = remote_blocked(ctx.sid, name, t.dynamic)
-    if blocked:
-        return blocked
     ctx.tools_used.append(name)
     if t.dynamic:
         _touch(name, ctx.agent)

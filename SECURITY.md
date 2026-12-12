@@ -21,7 +21,7 @@ AI Video Studio runs on your own computer for one person. These are the protecti
 
 ## Remote access (off by default)
 
-A second listener, on a private WireGuard address only, inside your own TLS, serving only devices that sign every request with a key that never leaves their browser; changes need a write passphrase, spending has a daily cap, settings/keys/hard rules/devices are local-only, and every change is audited. See [docs/REMOTE_ACCESS_PLAN.md](docs/REMOTE_ACCESS_PLAN.md), [docs/REMOTE_SETUP.md](docs/REMOTE_SETUP.md) and `tests/test_remote.py`.
+A second listener, on a private WireGuard address only, inside your own TLS, serving only devices that sign every request with a key that never leaves their browser. **A paired device has full control, with no passphrase**, so keep it locked and revoke it if lost. Remote AI spending has a daily cap; remote on/off, address and port, connecting a YouTube channel, restarting and `.env` stay on the computer; every change is audited. See [docs/REMOTE_ACCESS_PLAN.md](docs/REMOTE_ACCESS_PLAN.md), [docs/REMOTE_SETUP.md](docs/REMOTE_SETUP.md) and `tests/test_remote.py`.
 
 ## Before exposing it beyond this computer in any other way
 

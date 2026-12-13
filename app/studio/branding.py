@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import BinaryIO, Optional
 
 from app.media import ffmpeg as media
-from app.studio import storage
+from app.studio import assets, storage
 from app.core.config import ROOT
 
 DEFAULT_DIR = ROOT / "assets" / "branding"
@@ -76,7 +76,7 @@ def save(stream: BinaryIO, filename: str, folder: Path, kind: str) -> Path:
         tmp.unlink(missing_ok=True)
         raise ValueError(f"Couldn't read that video: {str(e)[:150]}") from e
     for old in folder.glob(f"{kind}.*"):
-        old.unlink()
+        assets.discard(old)                # a project's earlier file is preserved
     dst = folder / f"{kind}{ext}"
     tmp.replace(dst)
     return dst

@@ -176,8 +176,8 @@ def _track(source: str, e: BaseException, model: str, prompt: str) -> None:
 
 def tts(text_hi: str, voice: str, out_path: Path) -> None:
     from app.studio import assets
-    with assets.making("voice", out_path, text_hi, GEMINI_TTS_MODEL, {"voice": voice}):
-        _speak(text_hi, voice, out_path)
+    with assets.making("voice", out_path, text_hi, GEMINI_TTS_MODEL, {"voice": voice}) as take:
+        _speak(text_hi, voice, take)
 
 
 def _speak(text_hi: str, voice: str, out_path: Path) -> None:
@@ -274,8 +274,8 @@ def image(prompt: str, out_path: Path, refs: Optional[List[Path]] = None, aspect
     try:
         with assets.making("picture", out_path, prompt, GEMINI_IMAGE_MODEL,
                            {"aspect": aspect, "size": size, "new_take": fresh, "edit": bool(edit)},
-                           inputs=list(refs or []) + ([("edited picture", edit)] if edit else [])):
-            _draw_image(prompt, out_path, refs, aspect, edit, size)
+                           inputs=list(refs or []) + ([("edited picture", edit)] if edit else [])) as take:
+            _draw_image(prompt, take, refs, aspect, edit, size)
     except QuotaExhausted:
         raise
     except Exception as e:
@@ -467,8 +467,8 @@ def video(prompt: str, start_image: Path, duration: int, out_path: Path,
     from app.studio import assets
     with assets.about(shot=shot_id, purpose="clip"), assets.making(
             "clip", out_path, prompt, VEO_MODEL, {"seconds": duration, "resolution": VEO_RESOLUTION, "aspect": "16:9"},
-            inputs=[("start image", start_image)] + ([("last frame", last_frame)] if last_frame else [])):
-        _video(prompt, start_image, duration, out_path, last_frame, timeout_s, shot_id, fingerprint)
+            inputs=[("start image", start_image)] + ([("last frame", last_frame)] if last_frame else [])) as take:
+        _video(prompt, start_image, duration, take, last_frame, timeout_s, shot_id, fingerprint)
 
 
 def _video(prompt: str, start_image: Path, duration: int, out_path: Path, last_frame: Optional[Path], timeout_s: int,

@@ -10,7 +10,8 @@ The inspector's verdict is remembered the same way (picture bytes + what it was 
 picture isn't paid for a second inspection either.
 
 Kept in workspace/picture-memory (outside the projects, so deleting a project never breaks another project's
-reuse); entries unused for MEMORY_DAYS are removed. Each reuse is counted with the price it saved.
+reuse). Pictures are never removed or written over; only inspector verdicts unused for MEMORY_DAYS are cleared.
+Each reuse is counted with the price it saved.
 """
 import hashlib
 import json
@@ -59,8 +60,8 @@ def recall(k: str, out: Path) -> bool:
     src = _png(k)
     if not src.exists():
         return False
-    out.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(src, out)
+    from app.studio import assets
+    assets.put(src, out)                   # what stood there is preserved
     try:
         os.utime(src)                      # recently used → kept longer
     except OSError:
@@ -72,6 +73,9 @@ def remember(k: str, picture: Path) -> None:
     dst = _png(k)
     try:
         dst.parent.mkdir(parents=True, exist_ok=True)
+        if dst.exists() and _file_sha(dst) != _file_sha(picture):
+            from app.studio import assets
+            assets.keep_beside(dst)        # a paid picture is never written over
         tmp = dst.with_suffix(".tmp")
         shutil.copyfile(picture, tmp)
         tmp.replace(dst)
@@ -171,12 +175,12 @@ def _maybe_prune() -> None:
 
 
 def prune(days: int = MEMORY_DAYS) -> int:
-    """Remove remembered pictures and verdicts unused for `days`. Returns how many were removed."""
+    """Remove inspection verdicts unused for `days`. Returns how many. Pictures are paid files and are never removed."""
     cut = time.time() - days * 86400
     gone = 0
     if not DIR.exists():
         return 0
-    for p in list(DIR.glob("*/*.png")) + list(DIR.glob("inspections/*.json")):
+    for p in DIR.glob("inspections/*.json"):
         try:
             if p.stat().st_mtime < cut:
                 p.unlink()
@@ -195,4 +199,4 @@ def stats() -> dict:
                 n += 1
             except OSError:
                 pass
-    return {"pictures": n, "mb": round(size / 1e6, 1), "keep_days": MEMORY_DAYS}
+    return {"pictures": n, "mb": round(size / 1e6, 1)}

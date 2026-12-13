@@ -72,8 +72,8 @@ def test_the_storage_card_says_what_happens_to_files():
                           text=True, check=True).stdout
     text = " ".join(re.sub(r"<[^>]+>", " ", json.loads(html)).split())
     assert "removed automatically" not in text
-    assert "Approving the final video deletes nothing" in text and "a rejected picture is deleted at once" in text
-    assert "rejected clips are kept" in text and f"restored for {trash.TRASH_DAYS} days" in text
+    assert "Approving the final video deletes nothing" in text and "keep the earlier files too" in text
+    assert "until the video is deleted" in text and f"restored for {trash.TRASH_DAYS} days" in text
 
 
 def test_the_card_is_right_about_rejected_files(studio):
@@ -84,3 +84,4 @@ def test_the_card_is_right_about_rejected_files(studio):
     jobs.delete_rejected(slug, "images/p.png", "picture")
     kept = jobs.delete_rejected(slug, "video/c.mp4", "clip")
     assert not picture.exists() and (storage.project_dir(slug) / kept).read_bytes() == b"clip"
+    assert [p.read_bytes() for p in (storage.project_dir(slug) / "takes" / "images").glob("p-*.png")] == [b"picture"]

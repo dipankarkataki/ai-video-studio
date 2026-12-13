@@ -125,10 +125,11 @@ def test_every_generated_file_of_a_whole_video_has_a_record(studio, web, net, mo
     assert len({a["id"] for a in got}) == len(got) and all(a["id"].startswith("a_") for a in got)
     root = storage.project_dir(slug)
     available = {a["path"] for a in got if a["state"] == "available"}
-    made = {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file() and (
+    made = {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file() and assets.TAKES not in p.parts and (
         (p.parent.name == "lines" and p.suffix == ".wav") or (p.parent.name == "images" and p.suffix == ".png")
         or p.name in ("thumbnail.jpg", "thumbnail-title.jpg"))}
     assert made and made <= available, made - available
+    assert all(a["file"].startswith("takes/") and (root / a["file"]).is_file() for a in got)        # PE2.2: its own file
     for a in got:
         assert a["project"] == slug and a["provider"] == "google" and a["model"] and a["prompt"] and a["at"]
         assert a["operation"]["kind"] == "live" and a["operation"]["id"].startswith("live:")

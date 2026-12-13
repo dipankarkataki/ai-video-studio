@@ -93,13 +93,12 @@ def _tts(slug: str, text: str, voice: str, out: Path, fresh: bool) -> None:
     changed. An explicit "re-record" passes fresh=True and gets new takes."""
     cached = _line_cache(slug, text, voice)
     if not fresh and cached.exists() and cached.stat().st_size > 1000:
-        shutil.copyfile(cached, out)
+        assets.put(cached, out)
         return
     shared = _shared_line(text, voice)           # the same line in the same voice from any earlier video
     if not fresh and shared.exists() and shared.stat().st_size > 1000:
-        shutil.copyfile(shared, out)
-        cached.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(shared, cached)
+        assets.put(shared, out)
+        assets.put(shared, cached)
         assets.reused("voice", cached, "voice memory", text, GEMINI_TTS_MODEL)
         from app.ai import picture_memory
         picture_memory.count_saving(0.005, "voice line")
@@ -112,9 +111,9 @@ def _tts(slug: str, text: str, voice: str, out: Path, fresh: bool) -> None:
                 gemini.tts(re.sub(r"^\[[^\]]*\]\s*", "", text), voice, out)
             _log(slug, "A voice line was recorded on the second try, without its delivery tag")
         shared.parent.mkdir(parents=True, exist_ok=True)
+        assets.keep_beside(shared)          # an earlier recording of these words is set aside, not written over
         shutil.copyfile(out, shared)
-    cached.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(out, cached)
+    assets.put(out, cached)
 
 
 def _record_beats(slug: str, d: dict, sc: dict, wav: Path, g: dict, fixes: dict, fresh: bool = False) -> dict:
@@ -168,7 +167,7 @@ def _record_beats(slug: str, d: dict, sc: dict, wav: Path, g: dict, fixes: dict,
             for j in bad:  # never reuse a take where the tag was read out
                 take = keys[[x for x, y in enumerate(timeline) if y["kind"] == "line"].index(tagged[j][0])]
                 assets.rejected(take, by="studio: the delivery tag was read aloud")
-                take.unlink(missing_ok=True)
+                assets.discard(take)
             return _record_beats(slug, d, _without_tags(sc, [tagged[j][1]["i"] for j in bad]), wav, g, fixes, fresh)
     # effects: level-matched (your files and downloads differ a lot), then the beat's volume
     for j, (p, start, vol) in enumerate(effects):
@@ -234,6 +233,8 @@ def record_voice(slug: str, scene_ids: Optional[List[int]] = None, fresh: bool =
         _progress(slug, i, len(scenes), f"Recording Hindi voice-over: scene {sc['id']} ({i + 1}/{len(scenes)})")
         wav = _p(slug) / "audio" / f"scene-{sc['id']:03}.wav"
         wav.parent.mkdir(exist_ok=True)
+        assets.keep(wav)                                        # the recording there is now is about to be made over
+        assets.keep(wav.with_name(wav.stem + "-sfx.wav"))
         if sc.get("audio") and scene_ids is not None:
             delete_rejected(slug, sc["audio"], f"voice-over of scene {sc['id']}")
         delete_rejected(slug, sc.get("sfx_audio"), f"sound effects of scene {sc['id']}")

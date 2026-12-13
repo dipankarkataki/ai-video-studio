@@ -230,7 +230,7 @@ function bindSceneEditor() {
   }));
   $$(".sc-del").forEach((b) => (b.onclick = () => {
     const n = data.script.scenes.findIndex((s) => String(s.id) === b.dataset.scene) + 1;
-    if (!confirm(`Remove scene ${n}?\n\nIts voice-over, images${SYS.stills_mode ? "" : " and clips"} are deleted immediately. You'll need to re-assemble the video.`)) return;
+    if (!confirm(`Remove scene ${n}?\n\nIts voice-over, images${SYS.stills_mode ? "" : " and clips"} leave the video immediately; their files are kept. You'll need to re-assemble the video.`)) return;
     act(() => api("DELETE", `${P}/scenes/${b.dataset.scene}`), "Scene removed");
   }));
 }

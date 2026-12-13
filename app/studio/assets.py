@@ -1,4 +1,5 @@
-"""Asset records (PE2.1): a lasting identity and history for every generated picture, clip and voice take.
+"""Asset records and safe takes (PE2.1, PE2.2): a lasting identity, history and file for every generated picture, clip
+and voice take.
 
 Each project keeps them in asset-records.jsonl, a file of its own that is only ever appended to. project.json is never
 touched for them, so a project made before this opens exactly as before and simply has no records.
@@ -8,12 +9,17 @@ at. A record is written BEFORE the provider is asked (like the spending ledger),
 What happens later (moved, approved, rejected) is appended. Money is not copied here: it is read from the ledger by the
 record's references, so an uncertain charge stays uncertain until you reconcile it.
 
-Nothing here keeps or protects files. A redraw or re-record still replaces a file as before (PE2.2): the older record
-then reads "replaced".
+Files (PE2.2). Each generation is written to a file of its own under takes/, named after its content, which is never
+written, moved or deleted again - only deleting the whole project removes it. The studio's usual file names
+(images/scene-001-part-001.png …) stay as the working copies it uses; whatever stands there is preserved in takes/
+BEFORE it is replaced or removed, including files made before this existed. Every code path that writes over or
+removes a generated file goes through keep / put / move / discard below (tests/test_takes.py fails on a new one).
 """
 import contextvars
 import hashlib
 import json
+import os
+import shutil
 import threading
 import time
 import uuid
@@ -30,6 +36,7 @@ except ImportError:          # not on this system: the in-process lock still app
     fcntl = None
 
 FILE = "asset-records.jsonl"
+TAKES = "takes"
 PROVIDER = "google"
 KINDS = {"picture": "image", "voice": "voice", "clip": "video"}        # asset type → the ledger's kind of model
 
@@ -56,6 +63,100 @@ def locate(path: Path) -> Optional[tuple]:
     if len(rel.parts) < 2 or not (storage.PROJECTS_DIR / rel.parts[0] / "project.json").exists():
         return None
     return rel.parts[0], Path(*rel.parts[1:]).as_posix()
+
+
+# ------------------------------------------------------------------ takes: files that are never replaced or removed
+
+def _take_path(slug: str, rel: str, sha: str) -> Path:
+    r = Path(rel)
+    folder = storage.project_dir(slug) / TAKES / r.parent
+    for cut in (16, 64):
+        take = folder / f"{r.stem}-{sha[:cut]}{r.suffix}"
+        if not take.exists() or _sha(take) == sha:
+            return take
+    raise FileExistsError(f"A different file is already kept as {take.name}; nothing was changed")
+
+
+def _add(src: Path, take: Path) -> None:
+    """Make `take` hold src's content, whole, without ever replacing a file."""
+    if take.exists():
+        return
+    part = take.with_name(f".{uuid.uuid4().hex}.tmp")
+    shutil.copy2(src, part)
+    try:
+        os.link(part, take)          # fails, rather than replaces, if someone else just made it
+    except FileExistsError:
+        pass
+    except OSError:                  # a disk without hard links
+        if not take.exists():
+            os.replace(part, take)
+    finally:
+        part.unlink(missing_ok=True)
+
+
+def keep(path: Path) -> Optional[str]:
+    """Preserve what is at `path` now. Returns its place under takes/. Call BEFORE writing over or removing it: if it
+    cannot be preserved this raises, and the caller must not go on. Nothing to do outside a project."""
+    where = locate(path)
+    if not where:
+        return None
+    slug, rel = where
+    path = Path(path)
+    if Path(rel).parts[0] in (TAKES, "work") or not path.is_file() or not path.stat().st_size:
+        return None
+    with _lock:
+        sha = _sha(path)
+        a = _at(slug, rel, sha)
+        if a and a.get("take") and _holds(storage.project_dir(slug) / a["take"], a["take_sha"]):
+            return a["take"]
+        take = _take_path(slug, rel, sha)
+        take.parent.mkdir(parents=True, exist_ok=True)
+        _add(path, take)
+        kept = take.relative_to(storage.project_dir(slug)).as_posix()
+        if a:
+            _quietly(slug, a["id"], "kept", take=kept, take_sha=sha)
+    return kept
+
+
+def _holds(path: Path, sha: str) -> bool:
+    return path.is_file() and _sha(path) == sha
+
+
+def put(src: Path, dst: Path) -> None:
+    """Copy src over the working file dst, whole, preserving what was there."""
+    src, dst = Path(src), Path(dst)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    with _lock:
+        if dst.is_file() and dst.stat().st_size == src.stat().st_size and _sha(dst) == _sha(src):
+            return
+        keep(dst)
+        part = dst.with_name(f".{uuid.uuid4().hex}.tmp")
+        shutil.copyfile(src, part)
+        os.replace(part, dst)
+
+
+def move(src: Path, dst: Path) -> None:
+    """Rename a file to its new working name (a test picture becomes the shot's picture), preserving both."""
+    with _lock:
+        keep(dst)
+        keep(src)
+        Path(src).replace(dst)
+
+
+def discard(path: Path) -> None:
+    """Remove a working file from use. Its content stays in takes/."""
+    with _lock:
+        keep(path)
+        Path(path).unlink(missing_ok=True)
+
+
+def keep_beside(path: Path) -> None:
+    """For the shared caches outside projects: before an entry is replaced, set the old one aside in earlier/."""
+    path = Path(path)
+    if path.is_file():
+        take = path.parent / "earlier" / f"{path.stem}-{_sha(path)[:16]}{path.suffix}"
+        take.parent.mkdir(parents=True, exist_ok=True)
+        _add(path, take)
 
 
 # ------------------------------------------------------------------ the file
@@ -108,6 +209,10 @@ def _fold(events) -> List[dict]:
         a["history"].append({k: v for k, v in e.items() if k != "id"})
         if what == "made":
             a.update(made=True, path=e["path"], sha256=e["sha256"], bytes=e["bytes"])
+            if e.get("take"):
+                a.update(take=e["take"], take_sha=e["sha256"])
+        elif what == "kept":
+            a.update(take=e["take"], take_sha=e["take_sha"])
         elif what == "moved":
             a.update(path=e["path"], sha256=e["sha256"], bytes=e["bytes"])
         elif what == "copied":
@@ -188,33 +293,54 @@ class Making:
 
 @contextmanager
 def making(kind: str, out: Path, prompt: str, model: str, settings: Optional[dict] = None, inputs=None):
-    """Around one call to the provider that writes `out`. The record is written first: if it can't be, nothing is sent.
-    Files outside a project are not recorded."""
+    """Around one call to the provider. Yields the file the call must write: a new one under takes/, copied to `out`
+    when it is whole (what stood at `out` is preserved). The record is written first: if it can't be, nothing is sent.
+    Files outside a project are not recorded, and are written to `out` directly."""
     ctx = _about.get() or {}
+    out = Path(out)
     final = ctx.get("file") or out
     where = locate(final)
     if not where:
-        yield None
+        yield out
         return
     slug, rel = where
     settings = dict(settings or {})
     if inputs:
         settings["inputs"] = _refs(slug, inputs)
     aid = _create(slug, kind, rel, {"id": f"live:{uuid.uuid4().hex}", "kind": "live"}, prompt, model, settings)
+    arriving = storage.project_dir(slug) / TAKES / Path(rel).parent / f"incoming-{aid[2:]}"
+    arriving.mkdir(parents=True, exist_ok=True)
+    incoming = arriving / out.name              # whatever arrives stays here if anything goes wrong
+
     def charge(of: str, ref: str) -> None:
         if of == KINDS[kind]:
             _event(slug, aid, "charge", ledger=ref)
 
     with costs.watch(charge):
         try:
-            yield aid
+            yield incoming
         except BaseException as e:
             _quietly(slug, aid, "failed", error=f"{type(e).__name__}: {e}"[:300])
+            _drop_if_empty(arriving)
             raise
+    sha = _sha(incoming)
+    take = _take_path(slug, rel, sha)
+    _add(incoming, take)
+    incoming.unlink()                                   # the same bytes are in `take`
+    _drop_if_empty(arriving)
     try:
-        _event(slug, aid, "made", path=rel, **_stamp(out))
+        _event(slug, aid, "made", path=rel, sha256=sha, bytes=take.stat().st_size,
+               take=take.relative_to(storage.project_dir(slug)).as_posix())
     except Exception as e:  # noqa: BLE001 - the picture is paid for and on disk; the record still names it
         logs.record("assets", e)
+    put(take, out)
+
+
+def _drop_if_empty(folder: Path) -> None:
+    try:
+        folder.rmdir()                  # refuses a folder that holds anything
+    except OSError:
+        pass
 
 
 def _quietly(slug: str, aid: str, what: str, **kw) -> None:
@@ -234,6 +360,8 @@ def recorded(kind: str, path: Path, operation: dict, prompt: str, model: str, se
     aid = _create(slug, kind, rel, operation, prompt, model, dict(settings or {}))
     if not next((a.get("made") for a in records(slug) if a["id"] == aid), False):
         _event(slug, aid, "made", path=rel, **_stamp(path))
+    if operation.get("kind") != "reuse":
+        keep(path)                  # a new generation (a batch result) gets its own file at once
 
 
 def reused(kind: str, path: Path, source: str, prompt: str = "", model: str = "") -> None:
@@ -315,7 +443,8 @@ def approved(slug: str, step: str, by: str = "creator") -> None:
 # ------------------------------------------------------------------ reading
 
 def load(slug: str) -> List[dict]:
-    """Records with what is true now: the file's state and what the ledger says was paid. Writes nothing."""
+    """Records with what is true now: whether the file is the one in use (state, path), where its exact content is kept
+    (file; None if it is gone) and what the ledger says was paid. Writes nothing."""
     found = records(slug)
     if not found:
         return []
@@ -338,7 +467,12 @@ def load(slug: str) -> List[dict]:
             state = "removed"
         else:
             state = "available" if _same(path, a) else "replaced"
-        out.append({**a, "state": state, "decision": a.get("decision"), "billing": _billing(a, money)})
+        take = a.get("take")
+        if take and _holds(storage.project_dir(slug) / take, a["take_sha"]):
+            file = take
+        else:
+            file = a["path"] if state in ("available", "unconfirmed") else None
+        out.append({**a, "state": state, "file": file, "decision": a.get("decision"), "billing": _billing(a, money)})
     return out
 
 

@@ -305,8 +305,8 @@ def set_stage(slug: str, stage: str) -> None:
 
 
 def delete_rejected(slug: str, rel_path: Optional[str], what: str) -> Optional[str]:
-    """Delete a rejected file right away and record it. Video clips were paid for: they are moved to video/kept
-    instead of deleted (in every video mode), and the new place is returned."""
+    """Take a rejected file out of use and record it. Nothing is lost: it is preserved under takes/ first. Video clips
+    are moved to video/kept (in every video mode), and the new place is returned."""
     if not rel_path:
         return None
     f = _p(slug) / rel_path.split("?")[0]
@@ -319,8 +319,9 @@ def delete_rejected(slug: str, rel_path: Optional[str], what: str) -> Optional[s
         assets.became(f, kept)
         _log(slug, f"Rejected {what} kept: {kept.relative_to(_p(slug))}")
         return str(kept.relative_to(_p(slug)))
-    f.unlink()
-    _log(slug, f"Rejected {what} deleted: {f.relative_to(_p(slug))}")
+    kept = assets.keep(f)
+    assets.discard(f)
+    _log(slug, f"Rejected {what} removed from use" + (f", kept: {kept}" if kept else ""))
     return None
 
 

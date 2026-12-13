@@ -318,7 +318,7 @@ def reject_image(slug: str, shot_id: str, body: Rejection):
     _require_no_batch(d)
     costs.require_room(_picture_hold())   # nothing is thrown away when it couldn't be made again
     lessons.from_redo("pictures", slug, body.feedback)
-    pipeline.reject_image_now(slug, shot_id)  # deleted immediately
+    pipeline.reject_image_now(slug, shot_id)  # out of use immediately; kept in takes/
     pipeline.submit(slug, f"image {shot_id}", lambda: pipeline.regenerate_image(slug, shot_id, body.feedback, body.prompt))
     return {"ok": True}
 

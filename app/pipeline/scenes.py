@@ -1,13 +1,12 @@
 """Editing, adding and removing scenes after the script is approved."""
 import json
-import shutil
 from typing import List, Optional
 
 from app.studio import dialogue
 from app.studio import genres
 from app.ai import llm
 from app.media import sounds
-from app.studio import storage
+from app.studio import assets, storage
 from app.core.config import STILLS_MODE
 from app.pipeline.images import framing_fields, generate_images, write_scene_plan
 from app.pipeline.jobs import _channel_brief, _log, _p, _set_job, delete_rejected, shots_for
@@ -38,7 +37,7 @@ def _keep_style_ref(slug: str, sc: dict) -> None:
     src = _p(slug) / ref
     if src.exists():
         dst = _p(slug) / "images" / f"style-ref{src.suffix}"
-        shutil.copyfile(src, dst)
+        assets.put(src, dst)
         storage.update(slug, lambda x: x.__setitem__("style_ref", storage.rel(dst, slug, bust=False)))
 
 

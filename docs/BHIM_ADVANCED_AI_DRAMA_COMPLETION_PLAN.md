@@ -2,7 +2,7 @@
 
 13 December 2026, at commit `124fea6`. **The authoritative completion plan. It authorizes nothing by itself.** Each milestone needs its own authorization under [the engineering protocol](BHIM_AEP.md).
 
-**Status:** decisions D1 to D6 approved. **F1 is accepted and closed**, verified with fakes only ([report](#f1-verification)). **F2 is accepted and closed** (commit `1bcf72e`, [report](#f2-verification)). **PE2.1 is implemented and verified with fakes, awaiting acceptance** ([report](#pe21-verification)). **PE2.2, PE2.3 and PE2.4 are not started.** Economy stays switched off until separately authorized.
+**Status:** decisions D1 to D6 approved. **F1 is accepted and closed**, verified with fakes only ([report](#f1-verification)). **F2 is accepted and closed** (commit `1bcf72e`, [report](#f2-verification)). **PE2.1 is accepted and closed** (commit `a7ec890`, [report](#pe21-verification)). **PE2.2 is accepted and closed**, verified with fakes only ([report](#pe22-verification)). **PE2.3 and PE2.4 are not started.** Economy stays switched off until separately authorized.
 
 This is the one place for what remains. It replaces the PE2–PE8 outline in [the production engine roadmap](BHIM_PRODUCTION_ENGINE_ROADMAP.md), which stays as the record of PE0 and PE1. It does not change [the master implementation roadmap](BHIM_IMPLEMENTATION_ROADMAP.md), which is on hold.
 
@@ -61,7 +61,7 @@ Last full run: 675 passed, 0 failed, 0 skipped. Commits are local; the GitHub CI
 | B10 | Found at F1 review: collected pictures were drawn again if their check was interrupted (records from the old code) | Fixed (F1) |
 | U1 | Video page unusable at about 1280 px with the BHIM panel shown | Fixed (F2) |
 | U2 | The Storage card said working files are removed on final approval. They are kept | Fixed (F2) |
-| U3 | D4 is not yet true: rejecting a picture still deletes it, and redoing a picture or voice line replaces the old one | Open (PE2.2) |
+| U3 | Rejecting a picture deleted it, and redoing a picture or voice line replaced the old one (against D4) | Fixed (PE2.2). Removing takes by hand and showing their disk use separately are still open |
 
 "Fixed" means tested with fake providers only.
 
@@ -184,11 +184,38 @@ The record is written before the provider is asked; if it cannot be written, not
 
 **Not covered.** Files made in BHIM chat folders, voice samples and the shared disclaimer clips are not project assets and get no record. Assembled files (a scene's joined voice track, the video, locally drawn thumbnail titles) are not generated takes. Projects made earlier get no records; only what is generated from now on does.
 
-**Still true until PE2.2.** A redraw or re-record replaces the file and a rejected picture is deleted. The earlier record remains and reads `replaced` or `removed`.
+**Changed by PE2.2.** A redraw, re-record or rejection no longer loses the earlier file (below).
 
 **Results.** 771 passed, 0 failed, 0 skipped from a fresh copy (749 before, 22 in `tests/test_assets.py`), outside connections blocked. The real `gemini.image`, `tts` and `video` ran over a fake network. Protections broken on purpose were caught. Browser, isolated copy: a video run from script to review left its records; an older project opened with every file unchanged.
 
 **Limits.** Verified with fakes only. The record file appears in the video's Files tab, beside `project.json`. There is no screen for the records yet (PE2.3, PE4.3).
+
+#### PE2.2 verification
+
+**What changed.** Each generation is written to its own file under the project's `takes/`, named after its content, and only then copied to the working name the studio already used (`images/scene-001-part-001.png` …). Takes are never written, moved or removed again. Whatever is about to be replaced or removed, including files made before this, is preserved in `takes/` first; if that fails, the file is left alone. Records gain `take`, and reading them gives `file`: where that exact content is now.
+
+| Action | Before | Now |
+|---|---|---|
+| Redraw a picture | Old file replaced | Old take stays |
+| Reject a picture, remove or re-plan a scene | File deleted | Taken out of use, kept |
+| Re-record a voice | Old line and scene audio replaced | Both kept |
+| New, rejected or approved clip | Kept in `video/kept` when rejected or remade | Also has its own take |
+| Your upload over a drawn sheet, thumbnail redrawn | Replaced | Kept first |
+| Picture memory | Entries removed after 60 days; a new take wrote over the old | Pictures are never removed or written over |
+| Shared voice memory | A new recording wrote over the old | Old one set aside |
+| Library, Delete | Unused files could be trashed | Takes are refused |
+
+**Results.** 798 passed, 0 failed, 0 skipped from a fresh copy (771 before, 27 in `tests/test_takes.py`), outside connections blocked and none attempted; lint and page syntax clean. One wording test in `tests/test_f2.py` changed with the Storage card, and the whole-video test in `tests/test_assets.py` now leaves `takes/` out of its file scan. 15 protections were broken on purpose and the tests caught every one (the first run missed three; tests were added). Browser, isolated copy, 10 of 10. The guard test lists every call that can delete or replace a file and fails on a new one; it reads source code, so it cannot see a write made some other way.
+
+**Limits.**
+- Verified with fakes only. How Google bills these requests remains unverified.
+- Disk use grows: a generated file in use is stored twice, and every replaced or rejected one stays. Project backups and "Download everything" include `takes/`.
+- Individual takes cannot be deleted through the Library. They stay until the project is deleted, and their disk use is counted with working files, not shown apart. D4's "you remove takes by hand" waits for a later milestone.
+- There is no comparison or rollback screen yet (PE2.3). Earlier takes are in the Library's Files list.
+- Takes are not locked against you: a tool outside the studio can still change them.
+- Your own uploads get no take when added. A video's intro, ending or music that you replace is preserved first; the studio-wide default intro, ending and logos are replaced as before. Renders are remade as before (scene audio is preserved; previews and Shorts are not). Rejected script drafts are preserved but have no records.
+- Files already deleted or replaced before this cannot be brought back.
+- Files you move to the Trash yourself are still purged after 30 days.
 
 ### PE3: character and world library
 

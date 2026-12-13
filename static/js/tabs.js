@@ -161,7 +161,7 @@ function detailsCard() {
 function storageCard() {
   return `<div class="card"><h3>Storage</h3><dl class="kv"><dt>Working files</dt><dd id="stWork">…</dd><dt>Final + kit</dt><dd id="stFinal">…</dd></dl>
     <div class="meta" style="margin:10px 0">Approving the final video deletes nothing: working files are kept, so you can re-open and edit it.
-    Redoing a picture or a voice line replaces the old one (a rejected picture is deleted at once; rejected clips are kept).
+    Redrawing, re-recording and rejecting keep the earlier files too (in takes, until the video is deleted), so videos use more disk over time.
     A video moved to the Trash can be restored for 30 days; after that the studio deletes it.</div>
     <button class="small danger" id="delProject">🗑 Move to trash</button></div>`;
 }

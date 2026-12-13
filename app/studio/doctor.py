@@ -408,7 +408,7 @@ def check_memory_working() -> List[dict]:
     return [_f("memory-savings", "cost", "good", f"The picture memory saved ${s['saved_usd']:.2f}",
                "Pictures asked for again with the same description were reused instead of paid for again.",
                [f"{s['reuses']} pictures reused in the last {WINDOW_DAYS} days",
-                f"{st['pictures']} pictures remembered ({st['mb']} MB, unused ones removed after {st['keep_days']} days)"])]
+                f"{st['pictures']} pictures remembered ({st['mb']} MB, all kept)"])]
 
 
 def check_stale_jobs(projects: List[dict]) -> List[dict]:

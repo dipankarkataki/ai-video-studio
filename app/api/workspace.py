@@ -58,7 +58,7 @@ def library():
         for f in sorted(root.rglob("*")):
             rel = f.relative_to(root)
             if not f.is_file() or f.is_symlink() or rel.parts[0] in ("work",) or rel.parts[0].startswith(".") \
-                    or f.name.endswith((".tmp", ".jsonl")) or "lines" in rel.parts \
+                    or f.name.endswith((".tmp", ".jsonl")) or ("lines" in rel.parts and rel.parts[0] != "takes") \
                     or f.name in ("project.json", "PROGRESS.md"):
                 continue
             size = f.stat().st_size
@@ -267,7 +267,10 @@ def delete_files(body: DeleteFiles):
             refused.append({"path": ref.path, "reason": "not found"})
             continue
         if ref.type == "project":
-            if f.name in PROTECTED:
+            if f.resolve().relative_to(storage.project_dir(ref.id).resolve()).parts[0].lower() == "takes":          # this disk ignores case
+                refused.append({"path": ref.path, "reason": "an earlier or rejected take - kept until the project is deleted"})
+                continue
+            if f.name.lower() in {p.lower() for p in PROTECTED}:
                 refused.append({"path": ref.path, "reason": "the project's own record - move the whole project to the trash instead"})
                 continue
             d = storage.load(ref.id)

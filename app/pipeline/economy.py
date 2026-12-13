@@ -273,6 +273,7 @@ def _collect(slug: str, rec: dict, name: str, status: dict) -> Settled:
             now = fingerprint(d, slug, shot) if shot else None
             if shot and shot.get("image_status") != "done" and (not sent or now == sent):
                 out = storage.image_file(slug, shot)
+                assets.keep(out)
                 batch_images.save_png(data, out)
                 _record(slug, rec, name, shot, out, images._shot_prompt(d, shot, shot["image_prompt_en"]))
                 _mark(slug, sid, out, sent or now)
@@ -281,6 +282,7 @@ def _collect(slug: str, rec: dict, name: str, status: dict) -> Settled:
             else:                  # the shot changed, went away or already has a picture: keep the result beside it
                 stem = storage.shot_stem(shot) if shot else f"shot-{sid}"
                 out = _p(slug) / "images" / "kept" / f"{stem}-batch-{(rec.get('intent') or 'old')[:8]}.png"
+                assets.keep(out)
                 batch_images.save_png(data, out)
                 _record(slug, rec, name, shot or {"id": sid}, out, "")     # the words sent for it are no longer known
                 state = "kept"
@@ -354,7 +356,7 @@ def decide(slug: str, keep: bool) -> None:
             continue
         if path.exists():
             keep_copy(slug, path, storage.shot_stem(shot))
-            path.unlink()
+            assets.discard(path)
         storage.update(slug, lambda x, sid=shot["id"]: storage.find_shot(x, sid).pop("batch_picture", None) and None)
     storage.update(slug, lambda x: x.pop("unchecked_pictures", None) and None)
 

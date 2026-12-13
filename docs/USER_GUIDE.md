@@ -43,9 +43,9 @@ A personal web app that turns a topic into a finished **Hindi-narrated animated 
 Topic + length → Gemini researches the web (Google Search) (sources saved)          ──► YOU APPROVE
   → Gemini writes the Hindi script from verified facts only            ──► YOU APPROVE
   → Gemini records the Hindi voice-over (each scene measured)          ──► YOU APPROVE
-  → Gemini plans the shots → Gemini draws ONE test image               ──► YOU APPROVE (or reject → deleted, redrawn)
-  → Gemini draws all other images in the approved style                ──► YOU APPROVE (reject any → deleted, redrawn)
-  → Veo makes ONE test video                                           ──► YOU APPROVE (or reject → deleted, redone)
+  → Gemini plans the shots → Gemini draws ONE test image               ──► YOU APPROVE (or reject → kept aside, redrawn)
+  → Gemini draws all other images in the approved style                ──► YOU APPROVE (reject any → kept aside, redrawn)
+  → Veo makes ONE test video                                           ──► YOU APPROVE (or reject → kept aside, redone)
   → Veo makes all other clips → FFmpeg assembles + quality checks      ──► YOU APPROVE the final video
   → YouTube kit (titles, description, chapters, tags, thumbnail) → all files kept (re-open to edit)
 ```
@@ -91,11 +91,11 @@ The workflow follows the production rules in your spec, with these deliberate di
 **Changing scenes after the script is approved:** in the Voice, Images, Clips and Final review steps (inside **✏️ Edit scenes / fix something**), every scene has:
 - **✏️ Edit:** change its Hindi narration and/or visual. New narration re-records only that scene's voice and keeps its images. A changed visual, or the "Also redraw this scene's images" option, plans new shots and redraws them.
 - **＋ Scene after:** add a new scene. Its voice is recorded, then its shots are planned and its images drawn.
-- **🗑️ Remove:** removes the scene and deletes its voice, images and clips right away.
+- **🗑️ Remove:** removes the scene and takes its voice, images and clips out of use. Their files are kept.
 
 Other scenes are never touched. The review copy is marked out of date, so click **🧩 Re-assemble** before approving. `script/script-approved.md` and `production/scene-plan.md` are updated to match. If the approved test image (the style reference) belongs to a removed or redrawn scene, a copy is kept, so new images still match the look. These buttons aren't shown during the test image and test video steps.
 
-Rejected images and videos are deleted **as soon as you reject them**. If a provider runs out of quota, the step **pauses** at its checkpoint; click **Resume** later. Finished work is never redone.
+Rejected images and videos leave the video **as soon as you reject them**, and their files are kept (see Takes below). If a provider runs out of quota, the step **pauses** at its checkpoint; click **Resume** later. Finished work is never redone.
 
 ## Genres
 
@@ -455,6 +455,8 @@ The **💬 Video Assistant** panel on the right of every project changes the pro
 
 Uploads are kept in `uploads/` until the project is deleted.
 
+**Takes.** Every picture, voice line and clip the studio generates also gets a file of its own under `takes/` in the project. A redraw, re-record or rejection never writes over or removes it; a file made before this existed is copied there before it is replaced. Look at earlier takes in the Library's Files list (voice takes are under `takes/audio`). They stay until the project is deleted and cannot be removed one by one yet, so projects use more disk over time.
+
 **Working with BHIM.** The Video Assistant is the project's quick editor. BHIM (the studio manager on the Dashboard) runs the whole agent team. When you ask the assistant for something its own tools can't do, it hands the task to BHIM. Examples:
 - editing an image while keeping the rest of it the same
 - a custom thumbnail or logo
@@ -528,6 +530,7 @@ projects/how-owls-hunt-at-night/
   images/           char-*.png, image-test-NN.png, scene-001-part-001.png …
   video/            video-test-NN.mp4, scene-001-part-001.mp4 …
   production/       scene-plan.md, quality-checks.md         (kept)
+  takes/            every generated take, never changed       (kept until the project is deleted)
   work/             intermediate files                        (deleted)
   publish/          <name>.mp4, <name>.hi.srt, thumbnail, youtube-metadata.md/.json  (kept)
   log-archive.jsonl ← older log entries (project.json keeps the latest 300)

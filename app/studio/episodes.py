@@ -10,11 +10,10 @@ A new episode names the video it continues (`project["episode"]["prev"]`). From 
 Different from a long video made in parts: those parts are joined into ONE video. Episodes stay separate videos.
 """
 import re
-import shutil
 from pathlib import Path
 from typing import Optional
 
-from app.studio import storage
+from app.studio import assets, storage
 
 STORY_MAX = 6000     # characters of "story so far" passed on (the most recent episodes win)
 EPISODE_MAX = 1400   # characters summarising one episode
@@ -123,7 +122,7 @@ def save_kit(slug: str) -> None:
     kit.mkdir(parents=True, exist_ok=True)
     for name, f in found.items():
         if f.is_file() and not f.is_symlink():
-            shutil.copyfile(f, kit / f"{name}{f.suffix.lower()}")
+            assets.put(f, kit / f"{name}{f.suffix.lower()}")
 
 
 def asset(d: dict, name: str) -> Optional[Path]:

@@ -13,7 +13,6 @@ same text is spoken in the very same voice (see pipeline/voice.py).
 A reused picture says where it came from (qa.reused_from), so you can redraw it with one click if it doesn't fit.
 """
 import re
-import shutil
 from typing import List, Optional, Set, Tuple
 
 from app.core import logs
@@ -100,9 +99,8 @@ def reuse(slug: str, shot_ids: List[str]) -> List[str]:
         if not hit:
             continue
         out = storage.image_file(slug, shot)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(hit["path"], out)
         from app.studio import assets
+        assets.put(hit["path"], out)
         with assets.about(shot=sid, purpose="shot picture"):
             assets.reused("picture", out, f"library: {hit['slug']}, shot {hit['shot']}")
         taken.add((hit["slug"], hit["shot"]))

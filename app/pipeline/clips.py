@@ -48,7 +48,7 @@ def approve_test_video(slug: str) -> List[str]:
     shot = storage.find_shot(d, t["shot_id"])
     dst = storage.clip_file(slug, shot)
     keep_clip(slug, dst)
-    (_p(slug) / t["file"].split("?")[0]).replace(dst)
+    assets.move(_p(slug) / t["file"].split("?")[0], dst)
     assets.became(_p(slug) / t["file"].split("?")[0], dst)
     _update_shot(slug, shot["id"], clip=storage.rel(dst, slug), clip_status="done", error=None,
                  clip_seconds=t.get("seconds"))

@@ -1,5 +1,4 @@
 """Steps 4-5 - style reference, character sheets, the test image and all shot images."""
-import shutil
 from pathlib import Path
 from typing import List, Optional
 
@@ -58,7 +57,7 @@ def plan_and_test_image(slug: str) -> None:
     style = series.asset(d, "style")
     if style and not d.get("style_ref"):  # a later part: the look approved in part 1
         dst = pdir / "images" / f"style-ref{style.suffix}"
-        shutil.copyfile(style, dst)
+        assets.put(style, dst)
         storage.update(slug, lambda x: x.__setitem__("style_ref", storage.rel(dst, slug, bust=False)))
     for i, ch in enumerate(chars):
         _progress(slug, 1, 3, f"Designing character {i + 1}/{len(chars)}: {ch['name']}")
@@ -265,7 +264,7 @@ def approve_test_image(slug: str) -> List[str]:
     t = d["test"]["image"]
     shot = storage.find_shot(d, t["shot_id"])
     dst = storage.image_file(slug, shot)
-    (_p(slug) / t["file"].split("?")[0]).replace(dst)
+    assets.move(_p(slug) / t["file"].split("?")[0], dst)
     assets.became(_p(slug) / t["file"].split("?")[0], dst)
     _update_shot(slug, shot["id"], image=storage.rel(dst, slug), image_status="done", error=None)
 
@@ -469,7 +468,7 @@ def _finish_shot(slug: str, sid: str) -> None:
 
 
 def reject_image_now(slug: str, shot_id: str) -> None:
-    """Delete the rejected image (and the clip made from it) immediately."""
+    """Take the rejected image (and the clip made from it) out of use immediately. Both are kept."""
     d = storage.load(slug)
     shot = storage.find_shot(d, shot_id)
     delete_rejected(slug, shot.get("image"), f"image of shot {shot_id}")
@@ -532,7 +531,7 @@ def _draw_character(slug: str, d: dict, ch: dict) -> None:
     out = pdir / "images" / f"char-{ch['id']}.png"
     sheet = series.asset(d, f"char-{ch['id']}")
     if sheet:  # drawn in an earlier part - reuse it so the character looks the same
-        shutil.copyfile(sheet, out)
+        assets.put(sheet, out)
         with assets.about(character=ch["id"], purpose="character sheet"):
             assets.reused("picture", out, "an earlier part or episode")
     else:
@@ -544,7 +543,7 @@ def _draw_character(slug: str, d: dict, ch: dict) -> None:
         face = pdir / "images" / f"face-{ch['id']}.png"
         kept = series.asset(d, f"face-{ch['id']}")
         if kept:
-            shutil.copyfile(kept, face)
+            assets.put(kept, face)
             with assets.about(character=ch["id"], purpose="expression sheet"):
                 assets.reused("picture", face, "an earlier part or episode")
         else:

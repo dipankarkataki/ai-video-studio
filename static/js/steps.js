@@ -82,7 +82,7 @@ function renderScript() {
     <button id="addScene">+ Add scene</button>
     <h2>Not happy? Ask Gemini to revise</h2>
     <div class="card"><textarea id="feedback" placeholder="e.g. Make the opening more dramatic, shorter sentences."></textarea>
-      <button id="reviseBtn" style="margin-top:8px" ${busy() ? "disabled" : ""}>${data.settings.own_script ? "🔁 Re-adapt (your words stay the same)" : "🔁 Revise script (this draft is deleted)"}</button></div>
+      <button id="reviseBtn" style="margin-top:8px" ${busy() ? "disabled" : ""}>${data.settings.own_script ? "🔁 Re-adapt (your words stay the same)" : "🔁 Revise script (this draft is set aside)"}</button></div>
     ${footer(`<button id="saveScript">💾 Save edits</button>
       <button data-readscript>📖 Read full script</button>
       <span class="grow meta">Approving records the Hindi voice-over only (cheap). Nothing else is generated until you approve the voice.</span>
@@ -221,7 +221,7 @@ function rejectBox(kind, sh, extra = "") {
     <label>What's wrong? Gemini rewrites the prompt from this</label>
     <textarea id="tFeedback" placeholder="${kind === "image" ? "e.g. The owl looks too cartoonish; make it realistic. The sky should be night, not day." : "e.g. Too much camera shake; the owl should fly left to right, slowly."}"></textarea>
     <div class="row" style="margin-top:8px"><button id="rejectTest" ${busy() ? "disabled" : ""}>✖ Reject & regenerate${extra}</button>
-      <span class="meta">The rejected ${kind} is deleted immediately.</span></div>`;
+      <span class="meta">The rejected ${kind} is kept, out of use.</span></div>`;
 }
 
 function renderTestImage() {
@@ -273,7 +273,7 @@ function renderShot(sh, mode) {
             <button class="small sh-redraw">✖ Reject image & redraw</button>
             ${mode !== "images" ? `<button class="small sh-reclip">✖ Reject clip & redo (~${money(sh.duration * SYS.veo_price_per_second)})</button>` : ""}
           </div>
-          <div class="meta">Rejected pictures are deleted immediately; video clips are always kept (video/kept).</div>
+          <div class="meta">Rejected pictures and clips are kept (Files tab: takes, video/kept).</div>
         </details>
       </div>
     </div>`;
@@ -327,7 +327,7 @@ function stillsSwitch() {
   return `<div class="card"><h3 style="margin-top:0">🆓 Free stills mode is on</h3>
     <div>AI video is switched off, so no more clips will be paid for. Your ${data.script.scenes.flatMap((s) => s.shots || []).length} approved images
       will each get a smooth zoom or pan, synced to the Hindi voice-over, and the video is assembled for review.</div>
-    ${data.test?.video?.file ? `<div class="meta" style="margin-top:6px">The unused test video is deleted.</div>` : ""}
+    ${data.test?.video?.file ? `<div class="meta" style="margin-top:6px">The unused test video is kept, out of use.</div>` : ""}
     <button class="primary" id="useStills" style="margin-top:10px" ${busy() ? "disabled" : ""}>🎞️ Build video free from the images</button></div>`;
 }
 

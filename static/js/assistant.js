@@ -49,7 +49,7 @@ async function decide(pid, decision) {
   const p = (data.assistant || []).flatMap((m) => m.proposals || []).find((x) => x.id === pid);
   if (decision === "confirm" && p && ["approve_final", "back_to_script"].includes(p.action)
       && !confirm(p.action === "approve_final"
-        ? "Approve the final video? All intermediate images, clips, voice and test files will be DELETED."
+        ? "Approve the final video? No files are deleted."
         : "Go back to the script? The shot plan and test picture are made again afterwards.")) return;
   await act(() => api("POST", `/api/projects/${current}/assistant/proposals/${pid}/${decision}`),
     decision === "confirm" ? "Done - running it now…" : "Dismissed");

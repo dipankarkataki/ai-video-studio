@@ -22,7 +22,7 @@ from app.core import config
 from app.studio import dialogue, guidelines
 from app.studio import genres
 from app.media import sounds
-from app.studio import storage
+from app.studio import assets, storage
 from app.studio.dialogue import EMOTIONS
 from app.ai.gemini import _fit_16x9, _retry, client
 from app.core.errors import BudgetStop
@@ -400,6 +400,7 @@ def t_edit_shot_prompt(slug: str, a: dict) -> str:
 
 def _to_png(src: Path, dst: Path, fit: bool) -> None:
     img = Image.open(src).convert("RGB")
+    assets.keep(dst)                       # e.g. a drawn character sheet that your picture replaces
     (_fit_16x9(img) if fit else img).save(dst, "PNG")
 
 
@@ -429,9 +430,9 @@ def t_use_upload(slug: str, a: dict) -> str:
         if not u["mime"].startswith("audio/"):
             return "That file is not audio."
         for old in pdir.glob("music.*"):
-            old.unlink()
+            assets.discard(old)
         dst = pdir / f"music{Path(u['path']).suffix or '.mp3'}"
-        shutil.copyfile(src, dst)
+        assets.put(src, dst)
         storage.update(slug, lambda x: x["settings"].__setitem__("music_file", u["name"]))
         storage.log(slug, f"Video Assistant: background music set to {u['name']}")
         return f"Background music set to {u['name']}. It's used the next time the video is assembled."

@@ -88,8 +88,8 @@ function bind() {
   on("#rejectTest", () => {
     const body = { feedback: $("#tFeedback").value.trim(), prompt: $("#tPrompt").value.trim() };
     const kind = data.stage === "test_image" ? "test-image" : "test-video";
-    if (kind === "test-video" && !confirm(`Delete this test video and make a new one (~${money(data.cost?.test_usd || 0)})?`)) return;
-    act(() => api("POST", `${P}/${kind}/reject`, body), "Rejected & deleted. Regenerating…");
+    if (kind === "test-video" && !confirm(`Reject this test video (it is kept) and make a new one (~${money(data.cost?.test_usd || 0)})?`)) return;
+    act(() => api("POST", `${P}/${kind}/reject`, body), "Rejected (kept). Regenerating…");
   });
   on("#approveTestImage", () => act(() => api("POST", `${P}/test-image/approve`, { economy: false }), "Drawing the remaining images…"));
   on("#approveTestEco", () => act(() => api("POST", `${P}/test-image/approve`, { economy: true }), "Sending the pictures to Google's batch (half price)…"));
@@ -146,11 +146,11 @@ function bind() {
     $(".sh-mot", el).onchange = () => api("PATCH", `${P}/shots/${id}`, prompts()).then(() => toast("Prompt saved"));
     const fb = () => $(".sh-fb", el).value.trim();
     const rd = $(".sh-redraw", el);
-    if (rd) rd.onclick = () => confirm(`Reject and delete the image of shot ${id}, then redraw?${data.stage !== "images" ? " A video clip it has is kept in video/kept." : ""}`)
-      && act(() => api("POST", `${P}/shots/${id}/image/reject`, { feedback: fb(), prompt: $(".sh-img", el).value }), `Deleted. Redrawing ${id}…`);
+    if (rd) rd.onclick = () => confirm(`Reject the image of shot ${id} (it is kept), then redraw?${data.stage !== "images" ? " A video clip it has is kept in video/kept." : ""}`)
+      && act(() => api("POST", `${P}/shots/${id}/image/reject`, { feedback: fb(), prompt: $(".sh-img", el).value }), `Rejected (kept). Redrawing ${id}…`);
     const rc = $(".sh-reclip", el);
     if (rc) rc.onclick = () => confirm(`Reject the clip of shot ${id} and make a new one? The old clip is kept in video/kept.`)
-      && act(() => api("POST", `${P}/shots/${id}/clip/reject`, { feedback: fb(), prompt: $(".sh-mot", el).value }), `Deleted. Animating ${id}…`);
+      && act(() => api("POST", `${P}/shots/${id}/clip/reject`, { feedback: fb(), prompt: $(".sh-mot", el).value }), `Rejected (kept). Animating ${id}…`);
   });
 
   $$("textarea[data-max]").forEach((t) => (t.oninput = () => {

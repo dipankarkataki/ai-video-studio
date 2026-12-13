@@ -22,7 +22,7 @@ from app.studio import branding
 from app.studio import genres
 from app.ai import llm
 from app.media import ffmpeg as media
-from app.studio import episodes, storage
+from app.studio import assets, episodes, storage
 from app.core.config import MAX_VIDEO_MIN, STILLS_MODE, VIDEO_TARGET_MIN
 
 PART_TARGET_MIN = VIDEO_TARGET_MIN       # every part ≤ 15 min (split at natural breaks), never over MAX_VIDEO_MIN
@@ -235,7 +235,7 @@ def save_asset(d: dict, name: str, src: Path) -> None:
     """Keep a part's style reference / character sheet in the main project for the later parts."""
     a = _assets(d)
     if a and src.exists():
-        shutil.copyfile(src, a / f"{name}{src.suffix.lower()}")
+        assets.put(src, a / f"{name}{src.suffix.lower()}")
 
 
 def _episode_src(d: dict) -> Optional[dict]:

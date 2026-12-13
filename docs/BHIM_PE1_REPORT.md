@@ -72,7 +72,7 @@ The fix is in `tests/conftest.py` only: tests have their own voice list, and the
 **Browser:** 21 of 21 checks passed on an isolated copy with a fake Google, no real key, no database and outside connections blocked, at 1280 px and 390 px. No page errors or blocked requests.
 
 ### Outstanding faults
-Accepted as open. Neither is fixed.
+Accepted as open when PE1 closed. Fault 1 has since been fixed (F1, see [the completion plan](BHIM_ADVANCED_AI_DRAMA_COMPLETION_PLAN.md#f1-verification)); Economy stays switched off until it is separately authorized. Fault 2 is still open.
 1. **Economy batch: a resumed batch can be abandoned and partly paid for twice** (possible duplicate spend). Library reuse runs before the saved batch is looked at (`generate_images`, `app/pipeline/images.py`). If a resumed step finds newly reusable pictures and fewer than three remain, the rest are drawn at the normal price, and the batch is neither collected nor cancelled. Its hold stays counted. Reproduced with a simulated reuse: of 4 pictures in the batch, 2 were reused and 2 drawn again. It needs a finished video to appear between sending and resuming, with library reuse on (the default). The code predates PE0.
 2. **1280 px layout (UI issue, tracked separately): the video page's main column is unusable at about 1280 px with the BHIM panel shown** (168 px wide; 328 px at 1440). The same with the PE1 cards removed; `static/ui.css` is unchanged since before this work.
 

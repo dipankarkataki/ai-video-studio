@@ -528,6 +528,40 @@ def close_batch(name: str, usd: Optional[float] = None, tokens_in: int = 0, toke
         return True
 
 
+def _intent_holds(intent: str) -> list:
+    """The holds written for one intended batch (more than one only if a refused send was repeated)."""
+    mine = [e for e in lines() if e.get("hold_id")]
+    ids = [e["hold_id"] for e in mine if intent and e.get("intent") == intent]
+    return [_hold_from([e for e in mine if e["hold_id"] == hid]) for hid in dict.fromkeys(ids)]
+
+
+def intent_unsent(intent: str) -> bool:
+    """True only when nothing can have reached Google: nothing was held, or every hold was released."""
+    return all(h["outcome"] == "released" for h in _intent_holds(intent))
+
+
+def intent_batch(intent: str) -> Optional[str]:
+    """The batch name the ledger already has for this intent, if the answer got that far."""
+    holds = {h["hold_id"] for h in _intent_holds(intent)}
+    return next((e["batch"] for e in lines() if e.get("hold_id") in holds and e.get("batch")), None)
+
+
+def attach_batch(intent: str, name: str) -> None:
+    """A batch found again after a lost answer: its latest hold waits for it like any other."""
+    with _locked():
+        waiting = [h for h in _intent_holds(intent) if h["outcome"] in ("reserved", "uncertain")]
+        if waiting:
+            settle_hold(waiting[-1], "batch-open", extra={"batch": name})
+
+
+def give_up_intent(intent: str) -> None:
+    """Never confirmed and no longer awaited: whatever was held stays counted, and can be reconciled."""
+    with _locked():
+        for h in _intent_holds(intent):
+            if h["outcome"] in ("reserved", "batch-open"):
+                settle_hold(h, "uncertain")
+
+
 def open_since() -> Optional[float]:
     """When the oldest call still waiting for its outcome was made (the database copy stops short of it)."""
     return min((e["at"] for e in entries() if e.get("outcome") == "batch-open"

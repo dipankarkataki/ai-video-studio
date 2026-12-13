@@ -117,8 +117,13 @@ def log(slug: str, event: str) -> None:
 
 
 def list_projects() -> List[dict]:
-    out = []
-    for p in sorted(PROJECTS_DIR.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+    out, found = [], []
+    for p in PROJECTS_DIR.iterdir():
+        try:
+            found.append((p.stat().st_mtime, p))
+        except FileNotFoundError:      # gone since it was listed (e.g. the temporary file of a save): nothing to show
+            continue
+    for _, p in sorted(found, key=lambda e: e[0], reverse=True):
         if (p / "project.json").exists():
             try:
                 d = load(p.name)

@@ -231,6 +231,10 @@ def delete(slug: str):
     if d.get("part_of") and storage.project_dir(d["part_of"]["id"]).exists():
         raise HTTPException(409, "This is one part of a long video - delete the whole video from its main project.")
     parts = [p["slug"] for p in (d.get("series") or {}).get("parts", []) if p.get("slug")]
+    waiting = [s for s in [slug, *parts] if storage.project_dir(s).exists() and storage.load(s).get("image_batch")]
+    if waiting:
+        raise HTTPException(409, "An economy picture batch is still outstanding for this video. Collect it first (Resume), "
+                                 "or choose Draw now, so its charge isn't left open.")
     tid = trash.move(slug, parts=parts)  # recoverable for trash.TRASH_DAYS days
     return {"ok": True, "trash_id": tid, "restore_days": trash.TRASH_DAYS}
 
@@ -281,6 +285,8 @@ def update_settings(slug: str, body: Settings):
             storage.update(slug, lambda x: x["final"].__setitem__("stale", True) if x.get("final") else None)
     if "image_mode" in vals and vals["image_mode"] not in ("economy", "now"):
         raise HTTPException(400, "Pictures: economy or now")
+    if vals.get("image_mode") == "economy" and not config.ECONOMY_BATCHES:
+        raise HTTPException(409, "Economy batches are switched off until a billing fault fix is accepted.")
     if "story_mode" in vals and vals["story_mode"] not in policy.MODES:
         raise HTTPException(400, "Unknown story type")
     if "disclaimer" in vals:   # the finished video must be re-assembled to add or drop the clip

@@ -57,6 +57,45 @@ function schedulePoll() {
   pollTimer = setTimeout(() => refresh(false), busy() ? 2500 : 15000);
 }
 
+// Cancelling a batch can mean paying twice, so it always asks first.
+async function drawNow(button) {
+  const n = (data.image_batch?.ids || []).length;
+  if (!confirm(`Cancel the economy batch and draw its ${n} pictures now at the normal price (≈ ${money(n * IMAGE_USD)})?\n\n`
+    + "Google may still bill the cancelled batch, so these pictures could be paid twice.")) return;
+  if (button) button.disabled = true;
+  try { await api("POST", `/api/projects/${current}/images/draw-now`, { confirm: true }); toast("Switching to drawing now…"); }
+  catch (e) { toast("⚠️ " + e.message); if (button) button.disabled = false; }
+  refresh(true);
+}
+
+// A batch nobody is waiting for is shown until it is collected or you give it up.
+function batchNotice() {
+  const b = data.image_batch;
+  return `<div class="row" style="flex-wrap:wrap"><div class="msg grow">📦 An economy batch of ${(b.ids || []).length} pictures is outstanding${b.state === "open" || b.name ? "" : " and was never confirmed"}. Nothing else is drawn until it is collected or given up.</div>
+    <button class="small" id="collectBatchBtn">↻ Collect it</button><button class="small" id="giveUpBatchBtn">⚡ Draw now</button></div>`;
+}
+
+function bindBatchNotice() {
+  const c = $("#collectBatchBtn"), g = $("#giveUpBatchBtn");
+  if (c) c.onclick = () => act(() => api("POST", `/api/projects/${current}/images/retry-failed`), "Looking for the batch…");
+  if (g) g.onclick = () => drawNow(g);
+}
+
+// Batch pictures on disk that were never checked: your call, and the old files are kept either way.
+function uncheckedNotice() {
+  return `<div class="row" style="flex-wrap:wrap"><div class="msg grow">🖼 ${data.unchecked_pictures.length} picture(s) from an economy batch were never checked.</div>
+    <button class="small" id="keepUnchecked">Keep them</button><button class="small" id="redrawUnchecked">Draw new ones</button></div>`;
+}
+
+function bindUncheckedNotice() {
+  const answer = (keep, question, done) => () => {
+    if (confirm(question)) act(() => api("POST", `/api/projects/${current}/images/unchecked`, { keep, confirm: true }), done);
+  };
+  const k = $("#keepUnchecked"), r = $("#redrawUnchecked");
+  if (k) k.onclick = answer(true, "Keep these pictures? They are checked, not drawn again. A missing or damaged one is drawn anew.", "Checking them…");
+  if (r) r.onclick = answer(false, `Draw new pictures at the normal price (≈ ${money(data.unchecked_pictures.length * IMAGE_USD)})? These may already have been paid for. The old files are kept in images/kept.`, "Drawing…");
+}
+
 function renderJob() {
   const box = $("#jobBox");
   if (!box || !data) return;
@@ -73,17 +112,13 @@ function renderJob() {
       <div class="bar"><div style="width:${pct}%"></div></div>`;
     $("#stopJobBtn").onclick = () => stopProject(current);
     const dn = $("#drawNowBtn");
-    if (dn) dn.onclick = async () => {
-      const n = (data.image_batch?.ids || []).length;
-      if (!confirm(`Stop waiting for the economy batch and draw the ${n} pictures now at the normal price (≈ ${money(n * IMAGE_USD)} instead of ≈ ${money(n * IMAGE_USD / 2)})?`)) return;
-      dn.disabled = true;
-      try { await api("POST", `/api/projects/${current}/images/draw-now`); toast("Switching to drawing now…"); refresh(true); }
-      catch (e) { toast("⚠️ " + e.message); dn.disabled = false; }
-    };
+    if (dn) dn.onclick = () => drawNow(dn);
   } else if (j.state === "error" || j.state === "paused" || j.state === "stopped") {
     box.className = "job error";
     box.innerHTML = `<div class="row"><div class="msg grow">${j.state === "paused" ? "⏸ Paused" : j.state === "stopped" ? "■ Stopped by you" : "⚠️ Stopped"} during "${esc(j.name)}": ${esc(j.state === "stopped" ? (j.message || "").replace(/^Stopped by you\.?\s*/, "") : j.message)}</div>
-      <button class="primary small" id="resumeBtn">↻ Resume</button></div>`;
+      <button class="primary small" id="resumeBtn">↻ Resume</button></div>${data.image_batch ? batchNotice() : ""}${data.unchecked_pictures ? uncheckedNotice() : ""}`;
+    bindBatchNotice();
+    bindUncheckedNotice();
     $("#resumeBtn").onclick = async () => {
       // a step that buys AI video says what it costs, and starts only if you agree
       let paid = "";
@@ -96,6 +131,10 @@ function renderJob() {
       }
       act(() => api("POST", `/api/projects/${current}/resume${paid}`), "Resuming from the saved checkpoint…");
     };
+  } else if (data.image_batch) {
+    box.className = "job error";
+    box.innerHTML = batchNotice();
+    bindBatchNotice();
   } else {
     box.className = "";
     box.innerHTML = "";

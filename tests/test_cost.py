@@ -103,7 +103,8 @@ def test_switch_from_economy_to_draw_now(studio, monkeypatch):
     ids = [s["id"] for s in storage.all_shots(storage.load(slug))]
     cancelled = []
     monkeypatch.setattr(batch_images, "submit", lambda items, label: "batches/slow")
-    monkeypatch.setattr(batch_images, "status", lambda name: {"done": False, "ok": False, "succeeded": 0, "state": "RUNNING"})
+    monkeypatch.setattr(batch_images, "status", lambda name: {"done": bool(cancelled), "ok": False, "succeeded": 0,
+                                                              "state": "CANCELLED" if cancelled else "RUNNING"})
     monkeypatch.setattr(batch_images, "cancel", lambda name: cancelled.append(name))
     pressed = []
 

@@ -8,8 +8,10 @@ from app.ai import llm
 from app.studio import lessons
 from app.studio import series
 from app.studio import storage
+from app.core import config
 from app.core.config import IMAGE_CONCURRENCY
-from app.core.errors import GenerationBlocked
+from app.core.errors import GenerationBlocked, NeedsYou
+from app.pipeline import economy
 from app.pipeline.assemble import design_sound
 from app.pipeline.jobs import (_channel_brief, _log, _p, _parallel, _progress, _update_shot, approve, delete_rejected,
                                shots_for)
@@ -193,6 +195,8 @@ MAX_CHARACTER_REFS = 4      # the image models take up to 4 character pictures; 
 def _draw(slug: str, shot_id: str, out: Path, avoid: str = "", fresh: bool = False) -> None:
     """Draw one shot's first frame to `out` (safety-rewrites the prompt once if blocked). The same request as before
     comes from the picture memory for free; fresh=True (the creator asked for a new take) always draws."""
+    if economy.covers(slug, shot_id):      # every caller settles first; this stops one that forgot
+        raise NeedsYou(f"Shot {shot_id} is in an economy batch that is still outstanding. Nothing was sent.")
     d = storage.load(slug)
     shot = storage.find_shot(d, shot_id)
     refs = _image_refs(d, slug, shot, out)
@@ -228,6 +232,7 @@ def _maybe_revise(slug: str, shot_id: str, kind: str, feedback: str, prompt: Opt
 
 
 def make_test_image(slug: str, feedback: str = "", prompt: Optional[str] = None) -> None:
+    economy.settle(slug)
     d = storage.load(slug)
     t = d["test"]["image"]
     retake = bool(t.get("file"))
@@ -336,6 +341,16 @@ def _render_image(slug: str, shot_id: str, fresh: bool = False) -> None:
 
 
 def generate_images(slug: str, shot_ids: List[str]) -> None:
+    settled = economy.settle(slug)          # an outstanding batch is dealt with before anything is reused or drawn
+    d = storage.load(slug)
+    if settled.done or settled.redraw:
+        have = {s["id"] for s in storage.all_shots(d)}
+        shot_ids = [s for s in shot_ids if s in have and s not in settled.done]
+        if not shot_ids:
+            return
+    shot_ids = _finish_collected(slug, shot_ids)     # a collected picture is checked, never drawn or sent again
+    if not shot_ids:
+        return
     d = storage.load(slug)
     from app.studio import library_reuse, prefs
     if prefs.for_video(d, "REUSE_LIBRARY"):          # a picture that already exists and fits is used, not drawn again
@@ -350,8 +365,46 @@ def generate_images(slug: str, shot_ids: List[str]) -> None:
             if not shot_ids:
                 return
     d = storage.load(slug)
-    if d["settings"].get("image_mode") == "economy" and len(shot_ids) >= 3:
+    wants_batch = d["settings"].get("image_mode") == "economy" and len(shot_ids) >= 3 and not settled.redraw
+    if wants_batch and config.ECONOMY_BATCHES:
         return _generate_batch(slug, shot_ids)
+    if wants_batch:
+        _log(slug, "Economy batches are switched off until a billing fault fix is accepted - drawing at the normal price")
+    _draw_now(slug, shot_ids)
+
+
+def _finish_collected(slug: str, shot_ids: List[str]) -> List[str]:
+    """Check the pictures an economy batch already delivered. Returns the shots that still need one."""
+    d = storage.load(slug)
+    shots = {s["id"]: s for s in storage.all_shots(d)}
+    rest, unsure = [], economy.leftovers(slug, shot_ids)
+    for sid in shot_ids:
+        shot = shots.get(sid)
+        mark = (shot or {}).get("batch_picture")
+        if sid in unsure:
+            continue
+        if not mark or shot.get("image_status") == "done":
+            rest.append(sid)
+            continue
+        path = _p(slug) / mark["file"]
+        if not economy.valid_file(path):
+            unsure.append(sid)                       # paid for and gone or damaged: your decision
+        elif mark.get("fp") and economy.fingerprint(d, slug, shot) != mark["fp"]:
+            economy.keep_copy(slug, path, storage.shot_stem(shot))       # the shot changed since: keep it, draw anew
+            _update_shot(slug, sid, batch_picture=None)
+            rest.append(sid)
+        else:
+            _finish_shot(slug, sid)
+    if unsure:
+        storage.update(slug, lambda x: x.__setitem__("unchecked_pictures", unsure))
+        raise NeedsYou(f"{len(unsure)} picture(s) from an economy batch were never checked, and the studio can't be sure "
+                       "of them. Nothing was drawn. Choose whether to keep them or draw new ones.")
+    if d.get("unchecked_pictures"):          # answered some other way (e.g. a picture you rejected): stop asking
+        storage.update(slug, lambda x: x.pop("unchecked_pictures", None) and None)
+    return rest
+
+
+def _draw_now(slug: str, shot_ids: List[str]) -> None:
     for sid in shot_ids:
         _update_shot(slug, sid, image_status="running")
     _parallel(slug, shot_ids, _render_image, IMAGE_CONCURRENCY, "Drawing images", "image_status")
@@ -359,127 +412,51 @@ def generate_images(slug: str, shot_ids: List[str]) -> None:
 
 
 def request_draw_now(slug: str) -> bool:
-    """Ask a waiting economy batch to switch to drawing now (the job picks it up within ~5 s)."""
-    d = storage.load(slug)
-    if not d.get("image_batch"):
-        return False
-
-    def fn(x):
-        x["image_batch"]["switch_now"] = True
-        x["settings"]["image_mode"] = "now"
-    storage.update(slug, fn)
-    return True
-
-
-def _switch_to_now(slug: str, shot_ids: List[str], name: str) -> None:
-    """The creator chose not to wait: cancel the batch and draw the same pictures now, at the normal price."""
-    from app.ai import batch_images
-    batch_images.cancel(name)
-    storage.update(slug, _drop_batch)
-    _log(slug, f"Economy batch cancelled by you - drawing the {len(shot_ids)} pictures now (normal price)")
-    _parallel(slug, shot_ids, _render_image, IMAGE_CONCURRENCY, "Drawing images", "image_status")
-    _log(slug, f"Images generated for {len(shot_ids)} shot(s)")
-
-
-def _drop_batch(x: dict) -> None:
-    x.pop("image_batch", None)      # (returns None: storage.update would take a returned value as the new record)
+    """Stop waiting for the economy batch and draw now (the job picks it up within ~5 s)."""
+    return economy.request_draw_now(slug)
 
 
 def _generate_batch(slug: str, shot_ids: List[str]) -> None:
     """Economy: every picture through Gemini's Batch mode at half price (same model, prompts and references).
-    The batch name is kept on the project, so Resume after a restart waits for the same batch instead of paying
-    twice; Stop cancels it. Pictures the batch couldn't make are drawn the normal way; all go through the inspector."""
-    import time as _t
-
+    The batch is owned by app/pipeline/economy.py, so a restart waits for the same batch instead of paying twice.
+    Pictures the batch couldn't make are drawn the normal way; all go through the inspector."""
     from app.ai import batch_images, picture_memory
-    from app.core import cancel
-    from app.core.config import GEMINI_IMAGE_MODEL
     d = storage.load(slug)
     for sid in shot_ids:
         _update_shot(slug, sid, image_status="running")
-    cur = d.get("image_batch") or {}
-    memo = {}                                    # shot id → picture-memory fingerprint
+    prints = {sid: economy.fingerprint(d, slug, storage.find_shot(d, sid)) for sid in shot_ids}
+    reused = [sid for sid in shot_ids if picture_memory.recall(prints[sid], storage.image_file(slug, storage.find_shot(d, sid)))]
+    for sid in reused:                       # asked for before - free, no batch needed
+        picture_memory.count_saving(picture_memory.one_picture_price() * batch_images.BATCH_DISCOUNT)
+        _finish_shot(slug, sid)
+    if reused:
+        _log(slug, f"Picture memory: {len(reused)} picture(s) reused for free (same request as before)")
+    shot_ids = [sid for sid in shot_ids if sid not in reused]
+    if not shot_ids:
+        return
+    if len(shot_ids) < 3:                    # too few left for a batch to be worth the wait
+        return _draw_now(slug, shot_ids)
+    items = []
     for sid in shot_ids:
         shot = storage.find_shot(d, sid)
         out = storage.image_file(slug, shot)
-        memo[sid] = picture_memory.key(GEMINI_IMAGE_MODEL, _shot_prompt(d, shot, shot["image_prompt_en"]),
-                                       "16:9", _image_refs(d, slug, shot, out), detail_for(d, shot))
-    if not (cur.get("name") and set(shot_ids) <= set(cur.get("ids", []))):
-        reused = [sid for sid in shot_ids if picture_memory.recall(memo[sid], storage.image_file(slug, storage.find_shot(d, sid)))]
-        for sid in reused:                       # asked for before - free, no batch needed
-            picture_memory.count_saving(picture_memory.one_picture_price() * batch_images.BATCH_DISCOUNT)
-            _finish_shot(slug, sid)
-        if reused:
-            _log(slug, f"Picture memory: {len(reused)} picture(s) reused for free (same request as before)")
-        shot_ids = [sid for sid in shot_ids if sid not in reused]
-        if not shot_ids:
-            return
-        if len(shot_ids) < 3:                    # too few left for a batch to be worth the wait
-            _parallel(slug, shot_ids, _render_image, IMAGE_CONCURRENCY, "Drawing images", "image_status")
-            return
-    if cur.get("name") and set(shot_ids) <= set(cur.get("ids", [])):
-        name = cur["name"]
-        _log(slug, f"Economy batch: continuing to wait for {name}")
-    else:
-        items = []
-        for sid in shot_ids:
-            shot = storage.find_shot(d, sid)
-            out = storage.image_file(slug, shot)
-            items.append({"key": sid, "prompt": _shot_prompt(d, shot, shot["image_prompt_en"]),
-                          "refs": _image_refs(d, slug, shot, out), "aspect": "16:9", "size": detail_for(d, shot)})
-        _progress(slug, 0, len(shot_ids), f"Sending {len(items)} pictures to Google's batch (half price)…")
-        name = batch_images.submit(items, f"{slug}-{int(_t.time())}")
-        storage.update(slug, lambda x: x.__setitem__("image_batch", {"name": name, "ids": shot_ids, "at": _t.time()}))
-        _log(slug, f"Economy batch started for {len(items)} pictures (half price): {name}")
-    started = (storage.load(slug).get("image_batch") or {}).get("at") or _t.time()
-    switch = lambda: bool((storage.load(slug).get("image_batch") or {}).get("switch_now"))   # noqa: E731
-    try:
-        while True:
-            if switch():
-                return _switch_to_now(slug, shot_ids, name)
-            st = batch_images.status(name)
-            if st["done"]:
-                break
-            waited = int((_t.time() - started) / 60)
-            _progress(slug, st["succeeded"], len(shot_ids), f"Economy batch at Google ({len(shot_ids)} pictures, half price): "
-                      f"waiting {waited} min - usually minutes to a few hours; you can leave the studio running")
-            for _ in range(6):                 # check the batch every 30 s, a switch to 'draw now' every 5 s
-                cancel.sleep(5)
-                if switch():
-                    break
-    except cancel.Stopped:
-        batch_images.cancel(name)
-        storage.update(slug, _drop_batch)
-        raise
-    if not st["ok"]:
-        from app.core import costs
-        costs.close_batch(name)            # failed or expired: what it cost isn't known
-    got = batch_images.results(name) if st["ok"] else {}
-    for sid, data in got.items():          # keep every paid picture before anything else can stop the step
-        if isinstance(data, (bytes, bytearray)) and sid in shot_ids:
-            out = storage.image_file(slug, storage.find_shot(storage.load(slug), sid))
-            batch_images.save_png(data, out)
-            picture_memory.remember(memo[sid], out)
-    storage.update(slug, _drop_batch)
-    fallback = []
-    for i, sid in enumerate(shot_ids):
-        _progress(slug, i, len(shot_ids), f"Checking picture {i + 1}/{len(shot_ids)}…")
-        data = got.get(sid)
-        if not isinstance(data, (bytes, bytearray)):
-            fallback.append(sid)
-            continue
-        _finish_shot(slug, sid)
-    if fallback:
-        _log(slug, f"Economy batch: {len(fallback)} picture(s) not returned ({st['state']}) - drawing them the normal way")
-        _parallel(slug, fallback, _render_image, IMAGE_CONCURRENCY, "Drawing the remaining images", "image_status")
-    _log(slug, f"Images generated for {len(shot_ids)} shot(s) - economy batch ({len(shot_ids) - len(fallback)} at half price)")
+        items.append({"key": sid, "prompt": _shot_prompt(d, shot, shot["image_prompt_en"]),
+                      "refs": _image_refs(d, slug, shot, out), "aspect": "16:9", "size": detail_for(d, shot)})
+    _progress(slug, 0, len(shot_ids), f"Sending {len(items)} pictures to Google's batch (half price)…")
+    economy.send(slug, shot_ids, items, prints)
+    settled = economy.settle(slug)
+    if settled.redraw:
+        _log(slug, f"Economy batch: drawing {len(settled.redraw)} picture(s) the normal way")
+        _draw_now(slug, settled.redraw)
+    _log(slug, f"Images generated for {len(shot_ids)} shot(s) - economy batch "
+               f"({len(settled.done)} at half price)")
 
 
 def _finish_shot(slug: str, sid: str) -> None:
     """Inspect a picture that is already on disk and mark the shot done."""
     out = storage.image_file(slug, storage.find_shot(storage.load(slug), sid))
     qa = inspect_and_fix(slug, sid, out)
-    _update_shot(slug, sid, image=storage.rel(out, slug), image_status="done", error=None,
+    _update_shot(slug, sid, image=storage.rel(out, slug), image_status="done", error=None, batch_picture=None,
                  focus=qa.get("focus", []), qa={k: qa[k] for k in ("ok", "fix", "auto_fixed") if qa.get(k) is not None})
 
 
@@ -491,10 +468,12 @@ def reject_image_now(slug: str, shot_id: str) -> None:
     kept = delete_rejected(slug, shot.get("clip"), f"clip of shot {shot_id} (its image was rejected)")
     if kept:
         _update_shot(slug, shot_id, kept_clips=[*shot.get("kept_clips", []), kept])
-    _update_shot(slug, shot_id, image=None, image_status="running", clip=None, clip_status="pending", error=None)
+    _update_shot(slug, shot_id, image=None, image_status="running", clip=None, clip_status="pending", error=None,
+                 batch_picture=None)
 
 
 def regenerate_image(slug: str, shot_id: str, feedback: str = "", prompt: Optional[str] = None) -> None:
+    economy.settle(slug)
     try:
         _maybe_revise(slug, shot_id, "image", feedback, prompt)
         _render_image(slug, shot_id, fresh=True)       # the creator asked for a new take

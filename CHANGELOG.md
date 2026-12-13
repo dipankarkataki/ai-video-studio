@@ -2,6 +2,7 @@
 
 ## Unreleased — Tracking, failure reasons and agent memory
 
+- **An economy picture batch can no longer make you pay twice for a picture, and economy batches are switched off for now.** A waiting batch is collected before anything else is drawn, pictures it returned are never asked for again (even if the batch failed or the studio stopped half-way), and cancelling one always asks first. Verified with a fake Google only.
 - **You approve a spending amount per video.** With **Stop at the budget** on, no paid step runs for a video until you approve a total on its page (or when you create it), and nothing is sent that could pass it. Autopilot and agents can't approve. With the switch off nothing changes.
 - **Uncertain charges can be settled.** Settings → Usage & spend lists them; after checking Google's billing you record what it shows. Earlier lines are kept.
 - **The New video page shows the cost before anything starts,** and Resume shows the price before it makes paid AI video.

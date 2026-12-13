@@ -21,6 +21,9 @@ GEMINI_API_KEY = _env("GEMINI_API_KEY", "")
 # Length rules: a video aims at ≤ 15 minutes (attention); nothing is ever longer than 20. Longer stories are split
 # at natural breaks into parts of ≤ 15 minutes (published as separate episodes, or joined into one long video).
 VIDEO_TARGET_MIN = float(_env("VIDEO_TARGET_MIN", "15"))
+# Economy picture batches could pay twice for the same pictures. Off until that fix (F1) is accepted. A batch that is
+# already outstanding is still collected.
+ECONOMY_BATCHES = False
 MAX_VIDEO_MIN = float(_env("MAX_VIDEO_MIN", "20"))
 FREESOUND_API_KEY = _env("FREESOUND_API_KEY", "")
 os.environ.pop("FREESOUND_API_KEY", None)

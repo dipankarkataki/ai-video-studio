@@ -12,7 +12,7 @@ from typing import Callable, Dict, List, Optional
 from app.studio import channels
 from app.studio import storage
 from app.core import cancel, costs, logs
-from app.core.errors import BudgetStop, QuotaExhausted
+from app.core.errors import BudgetStop, QuotaExhausted, NeedsYou
 
 
 VIDEOS_AT_ONCE = 8   # videos worked on at the same time (a long economy-batch wait holds one slot)
@@ -150,6 +150,12 @@ def submit(slug: str, name: str, fn: Callable[[], None]) -> None:
             _set_job(slug, state="paused", interrupted=False, error=None,
                      message=f"{e} Finished work is kept - Resume continues from here.")
             _log(slug, f"PAUSED during '{name}' by the spending limit. {e}")
+        except NeedsYou as e:
+            tracking.run(run_id, "stopped", source="video-step", kind=name, project=slug, message=f"Paused: {e}")
+            why = str(e)
+            storage.update(slug, lambda d: _after_stop(d, why))
+            _set_job(slug, state="paused", interrupted=False, error=None, message=why)
+            _log(slug, f"PAUSED during '{name}', waiting for you. {why}")
         except QuotaExhausted as e:
             tracking.run(run_id, "stopped", source="video-step", kind=name, project=slug, message=f"Paused: {e}")
             _set_job(slug, state="paused", message=f"{e} - paused here. Click Resume when quota is available.",

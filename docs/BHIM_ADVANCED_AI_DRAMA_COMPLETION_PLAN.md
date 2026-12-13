@@ -1,0 +1,273 @@
+# BHIM Advanced AI Drama: completion plan
+
+13 December 2026, at commit `124fea6`. **The authoritative completion plan. It authorizes nothing by itself.** Each milestone needs its own authorization under [the engineering protocol](BHIM_AEP.md).
+
+**Status:** decisions D1 to D6 approved. **F1 is accepted and closed**, verified with fakes only ([report](#f1-verification)). Economy stays switched off until separately authorized. No other milestone is authorized; F2 is next.
+
+This is the one place for what remains. It replaces the PE2–PE8 outline in [the production engine roadmap](BHIM_PRODUCTION_ENGINE_ROADMAP.md), which stays as the record of PE0 and PE1. It does not change [the master implementation roadmap](BHIM_IMPLEMENTATION_ROADMAP.md), which is on hold.
+
+Evidence used: source code read today, three simulated-provider probes, the milestone reports, and read-only counts of local projects. Nothing was run against a paid service.
+
+## 1. Goal
+
+Give BHIM a story idea and receive a finished **15–20 minute Hindi drama**: consistent characters, planned cinematic shots, convincing voice performances, music, sound effects, captions and final editing, within an amount you approved, with you acting as creative director. The measurable test is in [section 10](#10-final-acceptance).
+
+## 2. Where BHIM is today
+
+**Produced so far:** dramas and explainers up to 9.2 minutes. No 15–20 minute video has been made. The long-video path (parts of 5 to 7.5 minutes, then joined) exists.
+
+| # | Capability | Exists | Missing |
+|---|---|---|---|
+| 1 | Story and screenplay | Research, Hindi script, own-script adaptation, review, predicted impact, parts and episodes | A drama structure check across the whole 15–20 minutes (acts, arcs, payoffs) |
+| 2 | Character identity | Turnaround and expression sheets, up to 4 references per picture, inspector | A library across projects, outfits, a consistency measure |
+| 3 | World and props | Per-scene ledger (place, time, props, wardrobe), style reference | Saved locations and props across scenes and videos |
+| 4 | Shot planning | Shots timed from speech, camera moves, per-shot redraw | Shot type, camera angle and location reference as stored fields |
+| 5 | Image and video | Stills with camera moves; test-then-batch; AI clips exist but are switched off | See decision D1 |
+| 6 | Takes and regeneration | Selective redraw; rejected clips kept | **A rejected picture is deleted**; a re-record overwrites; no comparison or lock |
+| 7 | Voice | Casting per character, delivery tags, line cache, per-scene re-record | Takes per line, pronunciation controls in one place, a speech check |
+| 8 | Music and effects | Licensed effect library, ambience, ducking, loudness | **`assets/music` is empty**, so videos have no music; no music cues per scene |
+| 9 | Captions and assembly | Captions from approved text, FFmpeg assembly, intro and ending, preview | Captions are not checked against the audio |
+| 10 | Quality and approval | Step approvals, `quality_check`, picture inspector | Continuity across scenes, one production-level report |
+| 11 | Cost safety | [PE0](BHIM_PE0_REPORT.md), [PE1](BHIM_PE1_REPORT.md) | The faults in section 4; figures unverified against Google billing |
+| 12 | Memory and improvement | Playbook, lessons from redos, guidelines, calibration | Production facts tied to outcomes, with measured effect |
+
+The fuller audit is in [the gap analysis](BHIM_PRODUCTION_WORKFLOW_GAP_ANALYSIS.md) and [architecture proposal](BHIM_UNIFIED_ARCHITECTURE_PROPOSAL.md). Both predate PE0, so their findings P1 to P4 on billing and video mode are out of date.
+
+## 3. Completed
+
+| Milestone | State | Report |
+|---|---|---|
+| M1, learning data and part labels | Committed (`dfcdb83`) | [M1](BHIM_M1_REPORT.md) |
+| PE0, no duplicate video billing | Closed | [PE0](BHIM_PE0_REPORT.md) |
+| PE1, spending gate, estimates, approvals | Accepted, with two faults outstanding | [PE1](BHIM_PE1_REPORT.md), [1.2](BHIM_PE1_2_REPORT.md), [1.3](BHIM_PE1_3_REPORT.md) |
+
+Last full run: 675 passed, 0 failed, 0 skipped. Commits are local; the GitHub CI has never run on them.
+
+**Stage 0 (safety preparation) is met:** default picture mode is Now; no batch is saved, running or held in the ledger; "Stop at the budget" is off; commits and checkpoints are intact. The counts above are from before F1.
+
+## 4. Defects known today
+
+| ID | Defect | State |
+|---|---|---|
+| B1 | Resume with library reuse leaving under 3 pictures abandoned the saved batch and redrew | Fixed (F1) |
+| B2 | Resume with one pending picture outside the saved batch sent a second batch that included the first one's pictures | Fixed (F1) |
+| B3 | "Draw now" while no job ran, then Resume: all pictures redrawn at full price, batch neither collected nor cancelled | Fixed (F1) |
+| B4 | A lost answer, or a kill before the batch's number was saved, sent the pictures again | Fixed (F1) |
+| B5 | Found during F1: Stop cancelled the batch without asking | Fixed (F1) |
+| B6 | Found during F1: a cancellation Google did not confirm was ignored and the pictures redrawn | Fixed (F1) |
+| B7 | Found during F1: deleting a video abandoned its batch | Fixed (F1) |
+| B8 | Found during F1: a failed batch was redrawn at full price without asking; Autopilot could redraw behind a pause | Fixed (F1) |
+| B9 | Found at F1 review: results of a failed, expired or cancelled batch were never read, and every picture was drawn again | Fixed (F1) |
+| B10 | Found at F1 review: collected pictures were drawn again if their check was interrupted (records from the old code) | Fixed (F1) |
+| U1 | Video page unusable at about 1280 px with the BHIM panel shown | Open (F2) |
+| U2 | The Storage card says working files are removed on final approval. They are kept (`static/js/tabs.js`) | Open (F2) |
+
+"Fixed" means tested with fake providers only.
+
+## 5. Decisions
+
+All approved on 13 December 2026.
+
+| ID | Decision |
+|---|---|
+| D1 | "Complete" means stills with camera moves. AI video clips are outside the acceptance test |
+| D2 | Each milestone builds only the part of T07, T09, T10, T19 or T22 it needs, as files in the project folder. No second execution log, no database migration |
+| D3 | The DQ milestones are added |
+| D4 | Unused takes are kept until the project is deleted; disk use is shown; nothing is deleted automatically; you remove takes by hand |
+| D5 | Music comes from your licensed files in `assets/music`, selectable per scene, with source and licence recorded. No generated music. Nothing is bought or downloaded without separate authorization |
+| D6 | A local speech model may be evaluated. **Download needs your approval of the exact model** |
+
+### D6: proposed speech model (not downloaded)
+
+| Item | Finding |
+|---|---|
+| Model | Whisper `large-v3-turbo`, 5-bit: `ggml-large-v3-turbo-q5_0.bin` |
+| Source | [ggerganov/whisper.cpp on Hugging Face](https://huggingface.co/ggerganov/whisper.cpp), a conversion of [openai/whisper-large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo) |
+| Listed checksum | `e050f7970618a659205450ad97eb95a18d69c9ee` (the page does not name the hash type; its length matches SHA-1) |
+| Download and disk | 547 MiB (574 MB). `whisper-cli` is already installed. 78 GB free |
+| Memory | **Not published** for this model. The [whisper.cpp](https://github.com/ggml-org/whisper.cpp) table gives about 852 MB (small), 2.1 GB (medium), 3.9 GB (large). To be measured |
+| Licence | MIT for the model and for whisper.cpp; MIT permits commercial use. OpenAI's card advises against transcribing people without consent and against high-risk decisions |
+| Apple Silicon | Supported: whisper.cpp runs on the GPU through Metal. Core ML is optional and not proposed |
+| Speed | **No figure found for an M4 Pro.** To be measured |
+| Hindi accuracy | **No Hindi figure published.** The card warns of uneven accuracy across languages, invented text and repetition |
+
+Recommendation: approve this one download, and measure memory, speed and Hindi accuracy on your own recordings before building PE5.3. The smallest size keeps the trial cheap; if Hindi accuracy is poor, the 8-bit (834 MiB) or full (1.5 GiB) file would be a new request.
+
+## 6. Milestones
+
+Size is relative (S, M, L). Every milestone also meets section 7. "Paid" means a step needs a real provider call, which needs your approval each time.
+
+### F: fix first
+
+**F1. Economy batch double spend** (M, no paid calls)
+- One owner for a saved batch: it is settled (collect, keep waiting, or cancel on your word) **before** reuse, drawing or a new batch.
+- Record every picture's batch, fingerprint and state. A picture covered by an open batch is never drawn or sent again.
+- Only pictures outside every open batch may be drawn or batched.
+- "Draw now" says the batch may still be billed, and asks before redrawing.
+- Before sending, write what is about to be sent, so a restart can see an unnamed batch and stop for you (B4).
+- A result for a picture that changed meanwhile is saved, not discarded.
+- Block the economy option, Autopilot's use of it and the Doctor's suggestion until verification passes.
+- **Accept:** B1 to B4 each have a test that fails today and passes after; across resume, restart, stop, draw-now, added and removed shots, and two videos at once, no picture is sent twice; every hold ends settled or is shown to you.
+- **Limit:** verified with fakes only. Google's billing of cancelled and failed batches stays unverified.
+
+**F2. 1280 px layout and stale storage text** (S). Fix U1 and U2. **Accept:** main column usable at 1280, 1440 and 390 px with the panel open and closed; browser checks that measure column width, not only scrolling.
+
+#### F1 verification
+
+**What changed.** One owner per video for a saved batch (`app/pipeline/economy.py`): it is written with its picture fingerprints before anything is sent, settled before any drawing, and never cancelled without your yes. Result files are read whatever state the batch ended in; each collected picture is recorded on its shot until checked, and picture files are written whole or not at all. Economy is switched off in code (`ECONOMY_BATCHES = False`): no button, no new batch, no Autopilot use, no Doctor suggestion. A batch already outstanding is still collected.
+
+**Results.** 744 passed, 0 failed, 0 skipped from a fresh copy (675 before F1, 31 in `tests/test_economy.py`, 32 in `tests/test_batch_recovery.py`, 6 in `tests/test_listing.py`), outside connections blocked and none attempted; lint and page syntax clean. The tests for B1 to B4 (five) fail on `124fea6`; 27 of the 32 recovery tests fail on the first F1 version (the other 5 cover interruptions that were already safe). Protections were broken on purpose and the tests caught each. Page checks: 16 of 16 at 1440 and 390 px on an isolated copy. Two setup changes to existing tests: `conftest.py` switches Economy on so that they still exercise the batch code, and the fake in `test_cost.py` now reports a cancelled batch as over.
+
+**Also fixed with F1.** Listing projects crashed if a file vanished from the projects folder mid-listing, which made one earlier test fail about once in 40 runs. Only that case is skipped (`studio/storage.py`); other errors still surface. A project whose `project.json` cannot be read is still left out of the list without a message, as before; that is not changed.
+
+**Behaviour changes to accept.**
+- Stop no longer cancels a batch; Resume collects it.
+- A failed, expired or cancelled batch is collected as far as it got; the step pauses only if pictures are missing, and Resume draws just those.
+- "Draw now" waits for Google to say the cancellation is over (up to five minutes, then asks you).
+- Pictures left unchecked by the earlier code are never redrawn on a guess: you choose to keep them or draw new ones.
+- A video with an outstanding batch cannot be deleted, and its pictures cannot be rejected, until it is collected or given up.
+- A result for a picture that changed or was removed is kept in `images/kept`.
+- A video saved as Economy now draws at the normal price.
+
+**Not verified.**
+- Nothing ran against Google. Finding a lost batch relies on Google listing it with its label; if it is not found, the studio stops and asks you, and sends nothing.
+- How Google bills cancelled or failed batches is unknown. Those charges stay counted as uncertain for you to reconcile.
+- Pictures redrawn after a cancellation you confirmed may be paid twice. The question says so.
+- Whether Google returns result files for unsuccessful or cancelled batches, and how long a cancellation takes.
+- If you give up on a batch whose results cannot be read, or whose cancellation never finishes, anything it made is drawn and paid again.
+- The picture inspector can still redraw a collected picture once when it finds a serious fault, as for any picture; that replaces the file.
+
+**To switch Economy on again** after acceptance is a one-line change that needs your authorization.
+
+### PE2: takes, history and locks
+
+| ID | Work | Accept |
+|---|---|---|
+| PE2.1 (M) | Asset record per picture, clip and voice line: stable id (shot ids are reused on replan), file, prompt, model, settings, cost, time, source, state. Old projects are read as they are | Every new asset has a record; old projects open unchanged; nothing rewritten |
+| PE2.2 (M) | A new take gets a new file; rejected pictures and re-records are kept | No code path deletes or overwrites a paid file; a test fails if one is added |
+| PE2.3 (M) | Compare, approve, lock, replace, roll back, with your confirmation | A locked asset survives redraw, replan, resume, Autopilot and BHIM; rollback restores the exact bytes |
+| PE2.4 (S) | Concurrency and recovery: two jobs cannot write one asset; a crash mid-take leaves a consistent record | Forced-concurrency and kill tests pass |
+
+Needs F1 and D2, D4. No paid calls: extra takes are paid only when you ask for them.
+
+### PE3: character and world library
+
+| ID | Work | Accept |
+|---|---|---|
+| PE3.1 (M) | Channel library of characters (sheets, expressions, voice, structured appearance, things to avoid), imported from existing projects and episode kits (`episodes.save_kit`, `series.asset`) | A new project reuses a saved character and voice; editing the library changes no finished video |
+| PE3.2 (M) | Outfits, locations and props as named variants; chosen at planning with no extra AI call | An intentional change is a named variant; anything else is compared with the default |
+| PE3.3 (M) | Continuity check across scenes and episodes: inspector results recorded per character and location | A report lists mismatches by shot; it never changes a picture by itself |
+
+Needs PE2. New sheets are paid.
+
+### PE4: saved queue and Monitor
+
+| ID | Work | Accept |
+|---|---|---|
+| PE4.1 (M) | Save each queued job with target, dependencies, priority and attempts, inside the existing `jobs.py` and `revive.py` | Kill with three queued steps, restart: each runs once; stopped stays stopped |
+| PE4.2 (M) | Pause, cancel, safe retry; no completed paid work repeated | A fake-provider count shows no duplicate across kill points |
+| PE4.3 (M) | One Monitor view: project, part, scene, shot; waiting, running, done, failed, needs approval; estimate, spend, uncertain charges | Numbers match the ledger; browser checks at desktop and phone width |
+
+PE4.1 and 4.2 need F1; PE4.3 reads PE2 records.
+
+### PE5: voice and audio
+
+| ID | Work | Accept |
+|---|---|---|
+| PE5.1 (M) | Takes per dialogue line with emotion, pace and pronunciation; compare and approve | Approved lines survive re-record of the scene; unchanged lines cost nothing |
+| PE5.2 (S) | Audio checks in code: missing lines, gaps, clipping, music and effect timing, extending `quality_check` | Each fault injected into a test video is reported |
+| PE5.3 (M) | Local speech-to-text compared with captions (D6) | First measured on your recordings; shipped only if false alarms are acceptable to you; flags only |
+
+Needs PE2.
+
+### DQ: drama quality (proposed, D3)
+
+| ID | Work | Accept |
+|---|---|---|
+| DQ.1 (M) | Screenplay structure for 15–20 minutes: acts, turns, character arcs, dialogue share; checked inside the existing script and review calls | The plan and its check are visible before you approve the script; no added call |
+| DQ.2 (M) | Store shot type, angle and location in the existing shot plan; rules against repetitive framing | Every shot has the fields; variety measured per scene |
+| DQ.3 (S) | Music per scene from your files, with ducking (D5) | Cues follow scene mood; licence recorded per file |
+| DQ.4 (M) | Production report before final approval: all checks and open problems on one page | A deliberately broken video is reported as not ready |
+
+DQ.1 and DQ.2 share `ai/llm.py`; do them one after the other. Judging quality needs a paid sample, once, with your approval.
+
+### PE6: production learning (M)
+
+Store per video: redraws, takes, inspector passes, production time, actual and uncertain cost, your approval. Join to YouTube results already collected. **Accept:** every claim shows its video count; under 5 reads "not enough data"; a change is called an improvement only if it beats the earlier baseline on later videos. Needs PE2 and D2.
+
+### PE7: local AI trial (M)
+
+One task at a time on this Mac: speech check first (shared with PE5.3), then one still-picture model on 20 real multi-character shots. Record time, memory, pass rate, your blind preference, licence and disk. Analysis: [local AI feasibility](BHIM_LOCAL_AI_FEASIBILITY_REPORT.md). **Accept:** a written go or no-go. Downloads need approval.
+
+### PE8: local motion, lip-sync, LoRA
+
+**Deferred.** Today's evidence says impractical on 24 GB. Reopen only if PE7 shows otherwise or hardware changes. Not part of acceptance.
+
+## 7. Test strategy (every milestone)
+
+- **Automated:** fake provider under the real Google library, so requests are counted; outside connections blocked; fresh clean clone for the final run; no test weakened or skipped.
+- **Break it on purpose:** remove each new protection in a scratch copy and confirm a test fails.
+- **Integration:** a fake-provider production from idea to final file, with kills at each step.
+- **Browser:** isolated copy, desktop and phone width, screenshots looked at.
+- **Data:** checksums of projects, paid media, ledger, settings and backups before and after; a checkpoint before risky changes; old projects still open.
+- **Cost:** number of requests and ledger entries asserted; no new AI call unless the milestone states it.
+- **Report:** what was tested, partly tested and not verified.
+
+## 8. Sequence and dependencies
+
+```
+F1 → PE2.1 → PE2.2 → PE2.3 → PE2.4 ┬→ PE3 ───────┐
+F2 (any time)                      ├→ PE5 ───────┤
+F1 ────────→ PE4.1 → PE4.2 ────────┴→ PE4.3 ─────┤
+DQ.1 → DQ.2 (after PE2.1);  DQ.3 (any time)      ├→ DQ.4 → A1 → A2
+PE6 (after PE2);  PE7 (any time, separate script)┘
+```
+
+**Recommended order:** F1, F2, PE2, PE3, PE5, DQ, PE4, A1, A2, then PE6 and PE7.
+
+PE4 comes later than in your stage list: the queue already resumes the interrupted step, and takes and character continuity matter more to the result. PE6 needs several finished productions to say anything.
+
+**Never in parallel** (same files): F1, PE2.2 and PE4.1 (`images.py`, `jobs.py`); DQ.1, DQ.2 and PE3.2 (`llm.py`).
+
+## 9. Risks and approval gates
+
+**Gates that need your word each time:** paid calls; changes to real projects or paid media; spending limits and the "Stop at the budget" switch; deleting anything; database migrations; downloads and installs; commits and pushes; starting each milestone.
+
+| Risk | Response |
+|---|---|
+| Fakes cannot show picture, voice or story quality | Small paid samples at DQ and A2 only, amount approved first |
+| Google's prices and billing rules are assumed | Compare the ledger with one month's bill before A2 |
+| Estimates ran about 22% low; a limit can be passed by one call that costs more than its hold | Approve with headroom; keep the gate on during A2 |
+| Second system creeping in (second queue, asset store, execution log, memory) | Extend `jobs.py`, project storage, the ledger, `guidelines`, `playbook`, `lessons`; a new store needs a written reason |
+| Old projects break when records are added | Records are additive; test on copies of real projects |
+| Disk fills with takes | D4; show usage; no automatic deletion |
+| One disk holds the repository and all backups | Push, or copy `backups/` elsewhere, on your approval |
+| CI (Linux) has never run | Run it at the first push |
+
+## 10. Final acceptance
+
+**A1, rehearsal (no paid calls):** an isolated project with a fake provider runs idea to exported file at 15–20 minutes, is killed at five chosen points, and finishes with no duplicate request and a correct ledger.
+
+**A2, one real production (paid, approved first).** Estimate today for stills: about **$13 likely at 15 minutes and $17 at 20** (ceilings $85 and $113), before the 22% shortfall seen in past estimates.
+
+Proposed thresholds, for you to set:
+
+| Criterion | Proposed measure |
+|---|---|
+| Length and format | 15:00–20:00, one 1920×1080 file, passes `quality_check` |
+| Story | You judge it coherent from start to end, with no missing or repeated scene |
+| Characters | At least 95% of character shots accepted without a redraw; none unresolved in the final cut |
+| World continuity | No unexplained change of place, costume or prop that you notice |
+| Voice | Every line present; you accept each main character's voice |
+| Captions | Match the approved script; speech-check flags all reviewed |
+| Music and effects | Present, licensed, never covering speech |
+| Manual work | Only approvals, chosen redos and upload; count them and the time you spend |
+| Cost | Within the approved amount; no unexplained uncertain charge |
+| Recovery | One deliberate restart mid-production repeats no paid work |
+| History | Any shot can be traced to its takes, prompt, model and cost |
+
+Advanced AI Drama is complete when A2 passes. Limitations found then are written into its report.
+
+## 11. Testable without paid calls or production changes
+
+Everything in F1, F2, PE2, PE4 and A1; the structure and storage of PE3, PE5, DQ and PE6; PE7's local runs (after download approval). **Needs paid samples:** new character sheets, voice performance quality, screenplay quality, and A2.

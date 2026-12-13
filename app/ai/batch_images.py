@@ -23,7 +23,8 @@ from app.ai import gemini
 from app.core import costs
 from app.core.config import GEMINI_IMAGE_MODEL
 
-DONE = {"JOB_STATE_SUCCEEDED", "JOB_STATE_FAILED", "JOB_STATE_CANCELLED", "JOB_STATE_EXPIRED"}
+DONE = {"JOB_STATE_SUCCEEDED", "JOB_STATE_PARTIALLY_SUCCEEDED", "JOB_STATE_FAILED", "JOB_STATE_CANCELLED",
+        "JOB_STATE_EXPIRED"}
 BATCH_DISCOUNT = 0.5
 
 
@@ -70,7 +71,8 @@ def submit(items: List[dict], label: str) -> str:
         most = _bound(items)
 
         def create():
-            hold = costs.reserve(GEMINI_IMAGE_MODEL, most, note="batch (half price)", extra={"items": len(items)})
+            hold = costs.reserve(GEMINI_IMAGE_MODEL, most, note="batch (half price)",
+                                 extra={"items": len(items), "intent": label})
             gemini._wire.sent = False
             try:
                 job = gemini.client().batches.create(model=GEMINI_IMAGE_MODEL, src=up.name,
@@ -98,10 +100,14 @@ def status(name: str) -> dict:
 
 
 def results(name: str) -> Dict[str, object]:
-    """{key: PNG bytes, or an error string}. Records each picture's cost at the batch price."""
+    """{key: PNG bytes, or an error string}, from whatever result file a finished batch has, successful or not.
+    A successful batch is charged at the batch price; any other keeps its whole hold, uncertain."""
     st = status(name)
-    if not st["ok"] or not st["file"]:
-        raise RuntimeError(f"The batch didn't finish ({st['state']}): {st['error']}")
+    if not st.get("file"):
+        if st["ok"]:
+            raise RuntimeError(f"The finished batch has no result file ({st['state']})")
+        costs.close_batch(name)
+        return {}
     raw = gemini._retry(lambda: gemini.client().files.download(file=st["file"]), stoppable=False)
     out: Dict[str, object] = {}
     hold = costs.batch_hold(name)        # None for a batch sent before batches were held
@@ -109,7 +115,10 @@ def results(name: str) -> Dict[str, object]:
     for line in raw.decode("utf-8").splitlines():
         if not line.strip():
             continue
-        row = json.loads(line)
+        try:
+            row = json.loads(line)
+        except ValueError:           # a cut-off line: that picture counts as not returned
+            continue
         key = row.get("key")
         resp = row.get("response") or {}
         if row.get("error") or not resp:
@@ -128,12 +137,17 @@ def results(name: str) -> Dict[str, object]:
             for part in (cand.get("content") or {}).get("parts") or []:
                 inline = part.get("inlineData") or part.get("inline_data")
                 if inline and inline.get("data"):
-                    data = base64.b64decode(inline["data"])
+                    try:
+                        data = base64.b64decode(inline["data"])
+                    except ValueError:
+                        data = None
                     break
             if data:
                 break
         out[key] = data if data else f"error: no picture returned ({(resp.get('candidates') or [{}])[0].get('finishReason', 'blocked')})"
-    if hold:
+    if hold and not st["ok"]:
+        costs.close_batch(name)      # Google's billing of an unsuccessful batch is unknown: nothing is released
+    elif hold:
         items = hold["items"] or len(out) or 1
         unpriced = max(0, items - priced)       # no usage figures for these: their share of the hold stays
         costs.close_batch(name, spent + hold["usd"] * unpriced / items, tokens_in, tokens_out)
@@ -145,13 +159,19 @@ def save_png(data: bytes, out: Path, aspect: str = "16:9") -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     if aspect == "16:9":
         img = gemini._fit_16x9(img)
-    img.convert("RGB").save(out, "PNG")
+    part = out.with_name(out.name + ".part")
+    img.convert("RGB").save(part, "PNG")
+    part.replace(out)            # the file is either whole or not there
+
+
+def find(label: str) -> Optional[str]:
+    """The name of the batch sent under this label, from Google's list of batches (a read, not a paid call)."""
+    jobs = gemini._retry(lambda: list(gemini.client().batches.list(config={"page_size": 100})))
+    return next((j.name for j in jobs if j.display_name == label), None)
 
 
 def cancel(name: Optional[str]) -> None:
+    """Raises when Google doesn't confirm, and then leaves the hold open. Only ever called on your word."""
     if name:
+        gemini.client().batches.cancel(name=name)
         costs.close_batch(name)          # Google may still bill what it had made: the whole hold stays counted
-        try:
-            gemini.client().batches.cancel(name=name)
-        except Exception:  # noqa: BLE001
-            pass

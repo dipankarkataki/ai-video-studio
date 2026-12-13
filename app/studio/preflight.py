@@ -295,7 +295,8 @@ def _video(d: dict, prices: Prices, rate: float, everything: bool = False, minut
         item("pictures", "Character and expression sheets", k,
              (one[LOW] * k, one[TYPICAL] * k, one[HIGH] * k * (2 + SPARE_TAKES)), prices.hold("picture") * sharp)
     n_pictures = sum(s["pictures"] for s in scenes)
-    economy = (settings.get("image_mode") or prefs.value("IMAGE_MODE_DEFAULT")) == "economy" and n_pictures >= 3
+    economy = (config.ECONOMY_BATCHES and (settings.get("image_mode") or prefs.value("IMAGE_MODE_DEFAULT")) == "economy"
+               and n_pictures >= 3)
     half = 0.5 if economy else 1.0
     max_draws, max_checks = 4 + SPARE_TAKES, (2 + SPARE_TAKES) if inspect_on else 0
     checks = prices.calls("inspect", (1, 1, max_checks) if inspect_on else (0, 0, 0))

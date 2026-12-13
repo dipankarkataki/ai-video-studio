@@ -22,6 +22,13 @@ from app.api.schemas import Feedback, Rejection, ScriptEdit, ShotEdit
 router = APIRouter()
 
 
+def _require_no_batch(d: dict) -> None:
+    """Nothing is thrown away while its replacement would have to wait for, or double, an outstanding batch."""
+    if d.get("image_batch"):
+        raise HTTPException(409, "An economy batch is still outstanding for this video. Collect it first (Resume), or "
+                                 "choose Draw now.")
+
+
 def _picture_hold() -> float:
     return costs.bound(config.GEMINI_IMAGE_MODEL)[0]
 
@@ -211,6 +218,7 @@ def reject_test_image(slug: str, body: Rejection):
     d = _load(slug)
     _require_idle(d)
     _require_stage(d, "test_image")
+    _require_no_batch(d)
     costs.require_room(_picture_hold())   # nothing is thrown away when it couldn't be made again
     lessons.from_redo("pictures", slug, body.feedback)
     pipeline.delete_rejected(slug, ((d.get("test") or {}).get("image") or {}).get("file"), "test image")
@@ -223,19 +231,51 @@ class DrawMode(BaseModel):
     economy: bool = False     # Gemini Batch mode: same pictures at half price, ready within minutes to hours
 
 
+class Confirm(BaseModel):
+    confirm: bool = False
+
+
 @router.post("/api/projects/{slug}/images/draw-now")
-def images_draw_now(slug: str):
-    """Don't wait for the economy batch: draw the remaining pictures now at the normal price. Works while a batch is
-    waiting (it is cancelled) and afterwards for any pictures still missing."""
-    from app.pipeline import images
+def images_draw_now(slug: str, body: Optional[Confirm] = None):
+    """Don't wait for the economy batch: draw the remaining pictures now at the normal price. With a batch outstanding
+    this cancels it, so it needs your yes. Also draws any pictures still missing afterwards."""
+    from app.pipeline import economy, images, jobs
     d = _load(slug)
-    if images.request_draw_now(slug):
+    if economy.outstanding(slug):
+        if not (body and body.confirm):
+            raise HTTPException(409, "An economy batch is outstanding. Google may still bill it after it is cancelled, so "
+                                     "these pictures could be paid twice. Confirm to cancel it and draw them now.")
+        images.request_draw_now(slug)
+        if not jobs.busy(slug):
+            pending = pipeline.pending_images(slug)
+            pipeline.submit(slug, "images", lambda: pipeline.generate_images(slug, pending))
         return {"switching": True}
     pending = pipeline.pending_images(slug)
     if not pending:
         raise HTTPException(409, "There are no pictures waiting to be drawn")
     _require_idle(d)
     storage.update(slug, lambda x: x["settings"].__setitem__("image_mode", "now"))
+    pipeline.submit(slug, "images", lambda: pipeline.generate_images(slug, pending))
+    return {"count": len(pending)}
+
+
+class Unchecked(BaseModel):
+    keep: bool
+    confirm: bool = False
+
+
+@router.post("/api/projects/{slug}/images/unchecked")
+def images_unchecked(slug: str, body: Unchecked):
+    """Your decision about batch pictures the studio can't be sure of."""
+    from app.pipeline import economy
+    d = _load(slug)
+    _require_idle(d)
+    if not d.get("unchecked_pictures"):
+        raise HTTPException(409, "There are no unchecked pictures")
+    if not body.confirm:
+        raise HTTPException(409, "Confirm your choice")
+    economy.decide(slug, body.keep)
+    pending = pipeline.pending_images(slug)
     pipeline.submit(slug, "images", lambda: pipeline.generate_images(slug, pending))
     return {"count": len(pending)}
 
@@ -247,6 +287,8 @@ def approve_test_image(slug: str, body: Optional[DrawMode] = None):
     _require_stage(d, "test_image")
     if ((d.get("test") or {}).get("image") or {}).get("status") != "ready":
         raise HTTPException(409, "No test image to approve yet")
+    if body and body.economy and not config.ECONOMY_BATCHES:
+        raise HTTPException(409, "Economy batches are switched off until a billing fault fix is accepted. Choose draw now.")
     mode = "economy" if body and body.economy else "now"
     storage.update(slug, lambda x: x["settings"].__setitem__("image_mode", mode))
     rest = pipeline.approve_test_image(slug)
@@ -272,6 +314,7 @@ def reject_image(slug: str, shot_id: str, body: Rejection):
     sh = _shot(d, shot_id)
     if sh.get("image_status") == "running" or sh.get("clip_status") == "running":
         raise HTTPException(409, "This shot is being generated right now")
+    _require_no_batch(d)
     costs.require_room(_picture_hold())   # nothing is thrown away when it couldn't be made again
     lessons.from_redo("pictures", slug, body.feedback)
     pipeline.reject_image_now(slug, shot_id)  # deleted immediately

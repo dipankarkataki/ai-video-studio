@@ -36,10 +36,7 @@ function bindTab() {
   };
   const im = $("#detailImgMode");
   if (im) im.onchange = async () => {
-    if (im.value === "now" && data.image_batch) {      // a batch is waiting: switch it right away
-      try { await api("POST", `/api/projects/${current}/images/draw-now`); toast("Switching to drawing now…"); } catch (e) { toast("⚠️ " + e.message); }
-      return refresh(true);
-    }
+    if (im.value === "now" && data.image_batch) return drawNow();   // a batch is waiting: ask before cancelling it
     saveSet({ image_mode: im.value }, im.value === "now" ? "Pictures will be drawn right away (normal price)" : "Pictures will use economy (half price, later)");
   };
   if (dm) dm.onchange = () => saveSet({ story_mode: dm.value }, "Story type saved - used by the next script draft and the disclaimer");
@@ -150,7 +147,7 @@ function detailsCard() {
     <dt>Story type</dt><dd><select id="detailMode" class="small" ${busy() || d.stage === "done" ? "disabled" : ""} style="padding:5px 8px">
       ${STORY_MODES.map(([k, l]) => `<option value="${k}" ${k === (s.story_mode || defaultStoryMode(s.genre)) ? "selected" : ""}>${esc(l.split(" - ")[0])}</option>`).join("")}</select></dd>
     <dt>Pictures</dt><dd><select id="detailImgMode" class="small" ${d.stage === "done" ? "disabled" : ""} style="padding:5px 8px">
-      ${[["economy", "💰 Economy - half price, later"], ["now", "⚡ Now - normal price, right away"]].map(([k, l]) =>
+      ${[["economy", "💰 Economy - half price, later"], ["now", "⚡ Now - normal price, right away"]].filter(([k]) => k !== "economy" || SYS.economy_batches).map(([k, l]) =>
         `<option value="${k}" ${k === (s.image_mode || SYS.prefs?.IMAGE_MODE_DEFAULT || "economy") ? "selected" : ""}>${l}</option>`).join("")}</select></dd>
     <dt>Disclaimer</dt><dd><label class="check" style="margin:0"><input type="checkbox" id="detailDisc" ${s.disclaimer ? "checked" : ""} ${busy() || d.stage === "done" ? "disabled" : ""}> after the intro</label></dd>
     <dt>Genre</dt><dd>${esc(g.label || "")}</dd>

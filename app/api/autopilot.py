@@ -121,6 +121,8 @@ def _redraw_missing(slug: str, d: dict) -> bool:
     """Once per video: draw the pictures that failed. True = a step was started."""
     if d.get("stage") != "images" or d.get("autopilot_pictures"):
         return False
+    if (d.get("job") or {}).get("state") == "paused":      # it stopped to wait for you (a limit, or a batch)
+        return False
     missing = pipeline.pending_images(slug)
     if not missing:
         return False
@@ -176,7 +178,8 @@ def _approve(slug: str, d: dict, step) -> None:
 
 
 def _test_image(slug: str) -> None:
-    approvals.approve_test_image(slug, approvals.DrawMode(economy=prefs.value("IMAGE_MODE_DEFAULT") == "economy"))
+    approvals.approve_test_image(slug, approvals.DrawMode(
+        economy=config.ECONOMY_BATCHES and prefs.value("IMAGE_MODE_DEFAULT") == "economy"))
 
 
 def _series(slug: str) -> None:

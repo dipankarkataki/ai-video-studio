@@ -155,7 +155,10 @@ def check_repeat_pictures(led: List[dict], projects: List[dict]) -> List[dict]:
 
 
 def check_full_price_pictures(led: List[dict]) -> List[dict]:
+    from app.core import config
     from app.studio import prefs
+    if not config.ECONOMY_BATCHES:
+        return []          # never suggest, or apply by itself, an option that is switched off
     imgs = [e for e in led if e.get("kind") == "image" and not str(e.get("step", "")).startswith("test")]
     full = [e for e in imgs if "batch" not in (e.get("note") or "")]
     usd_full = sum(e["usd"] for e in full)

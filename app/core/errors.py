@@ -19,6 +19,11 @@ class VideoOutcomeUnknown(RuntimeError):
     creator checks and unlocks it first."""
 
 
+class NeedsYou(BaseException):
+    """Going on could pay for something twice, so the step stops until you decide. A BaseException on purpose, like
+    BudgetStop."""
+
+
 class BudgetStop(BaseException):
     """A spending limit would be passed, so nothing was sent. A BaseException on purpose, like cancel.Stopped: the
     many best-effort `except Exception` blocks must not swallow it and carry on spending.

@@ -288,6 +288,7 @@ def _isolated_settings_and_db(tmp_path, monkeypatch):
     monkeypatch.setattr(prefs, "FILE", tmp_path / "_settings.json")
     monkeypatch.setattr(voices, "CACHE", _own_voice_cache(tmp_path / "_voices"))
     monkeypatch.setattr(voices, "_data", None)                  # nothing remembered from an earlier test
+    monkeypatch.setattr(config, "ECONOMY_BATCHES", True)        # shipped off; tests exercise the batch code itself
     from app.pipeline import voice as _voice
     from app.studio import quality as _quality
     monkeypatch.setattr(_voice, "SHARED_LINES", tmp_path / "_voice_memory")      # test audio must never reach the real voice memory

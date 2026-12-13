@@ -22,7 +22,7 @@ from app.studio import branding
 from app.studio import genres
 from app.ai import llm
 from app.media import ffmpeg as media
-from app.studio import assets, characters, episodes, storage
+from app.studio import assets, characters, episodes, storage, world
 from app.core.config import MAX_VIDEO_MIN, STILLS_MODE, VIDEO_TARGET_MIN
 
 PART_TARGET_MIN = VIDEO_TARGET_MIN       # every part ≤ 15 min (split at natural breaks), never over MAX_VIDEO_MIN
@@ -105,6 +105,7 @@ def create(base: dict, minutes: float, own_text: Optional[str], do_research: boo
                                   "series": series, "approvals": {}, "job": {"state": "idle"},
                                   **({"episode": base["episode"]} if base.get("episode") else {})})
     characters.place(slug, cast or [])
+    world.place(slug, base["settings"].get("channel_id"))
     if approve_usd is not None:                  # before the first paid call, the outline
         from app.studio import spend_approval
         spend_approval.approve(slug, approve_usd, confirm=True)
@@ -195,6 +196,7 @@ def start_part(series_slug: str, k: int) -> Optional[str]:
                      **({"own_script": True} if own else {})},
         "part_of": {"id": series_slug, "k": k, "n": s["n"]}, "approvals": {}, "job": {"state": "idle"}})
     characters.hand_down(series_slug, slug)
+    world.hand_down(series_slug, slug)
     if own:
         (storage.project_dir(slug) / "script" / "source-script.md").write_text(own[k - 1], encoding="utf-8")
 

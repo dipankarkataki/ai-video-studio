@@ -4,7 +4,7 @@ from typing import List, Optional
 
 from app.ai import gemini, inspect
 from app.ai import llm
-from app.studio import lessons
+from app.studio import lessons, world
 from app.studio import characters, series
 from app.studio import storage
 from app.studio import assets, takes
@@ -33,7 +33,8 @@ def plan_and_test_image(slug: str) -> None:
     _progress(slug, 0, 3, "Gemini is planning the scenes and shots…")
     planned = llm.plan_shots(d["script"], [{k: v for k, v in s.items() if not k.startswith("_")} for s in specs],
                              genre=d["settings"].get("genre", ""),
-                             channel_brief="\n\n".join(x for x in (_channel_brief(d), lessons.for_prompt("pictures")) if x))
+                             channel_brief="\n\n".join(x for x in (_channel_brief(d), lessons.for_prompt("pictures")) if x),
+                             **_saved(d))
 
     def fn_shots(data):
         for spec in specs:
@@ -42,7 +43,7 @@ def plan_and_test_image(slug: str) -> None:
                 "id": f"{sc['id']}{chr(97 + j)}", "scene": sc["id"], "part": j + 1,
                 "image_prompt_en": sh["image_prompt_en"], "motion_prompt_en": sh["motion_prompt_en"],
                 "narration_part": sh.get("narration_part", ""), "continuity": sh.get("continuity", ""),
-                "ledger": sh.get("ledger"), **framing_fields(sh, data["script"]),
+                "ledger": world.resolve(data, sh.get("ledger")), **framing_fields(sh, data["script"]),
                 "duration": spec["_clip_len"],
                 "image": None, "image_status": "pending", "clip": None, "clip_status": "pending", "error": None,
             } for j, sh in enumerate(planned[spec["scene_id"]])]
@@ -69,6 +70,12 @@ def plan_and_test_image(slug: str) -> None:
     test = next((s for s in shots if storage.find_scene_of_shot(d, s["id"]).get("characters")), shots[0])
     storage.update(slug, lambda x: x.__setitem__("test", {"image": {"shot_id": test["id"], "n": 0}}))
     make_test_image(slug)
+
+
+def _saved(d: dict) -> dict:
+    """The planner's extra input, only when the video has saved outfits, places or props."""
+    block = world.planner_block(d)
+    return {"saved": block} if block else {}
 
 
 def framing_fields(sh: dict, script: dict) -> dict:
@@ -99,7 +106,8 @@ def write_scene_plan(slug: str, d: dict) -> None:
             out += [f"### {storage.shot_stem(sh)} (shot {sh['id']}, {sh['duration']}s clip) - still image + generated video",
                     f"- Narration covered: {sh.get('narration_part', '')}",
                     f"- First frame: {sh['image_prompt_en']}", f"- Motion / camera: {sh['motion_prompt_en']}",
-                    f"- Continuity: {sh.get('continuity', '')}", ""]
+                    f"- Continuity: {sh.get('continuity', '')}",
+                    *(f"- {line}" for line in world.notes(sh.get("ledger"), {c["id"]: c["name"] for c in chars.values()})), ""]
     (_p(slug) / "production" / "scene-plan.md").write_text("\n".join(out), encoding="utf-8")
 
 
@@ -152,6 +160,14 @@ def ledger_line(ledger: Optional[dict], names: dict) -> str:
     return ("Continuity with the other pictures of this scene - keep exactly: " + "; ".join(bits) + ".") if bits else ""
 
 
+def _wearing(c: dict, outfit: Optional[str]) -> str:
+    """A character's description, with a deliberately changed outfit in place of the usual one."""
+    if not outfit:
+        return c["description_en"]
+    return characters.describe({"description_en": c.get("base_description") or c["description_en"],
+                                "appearance": {**(c.get("appearance") or {}), "outfit": outfit}})
+
+
 def _shot_prompt(d: dict, shot: dict, body: str, avoid: str = "") -> str:
     """Style + the shot: the main characters exact (each once, as on their sheet), background people only as
     ambience (any number - never worth a redraw), and the real setting spelled out."""
@@ -163,10 +179,15 @@ def _shot_prompt(d: dict, shot: dict, body: str, avoid: str = "") -> str:
         if not people and not extra:
             lines.append("\nNo people in this picture.")
         if people:
-            who = "; ".join(f"{c['name']}: {c['description_en']}" for c in people)
+            worn = world.changed_outfits(shot.get("ledger"), [c["id"] for c in people])
+            who = "; ".join(f"{c['name']}: {_wearing(c, worn.get(c['id']))}" for c in people)
             n = len(people)
             lines.append(f"\nMain {'character' if n == 1 else 'characters'} in the picture: {who}. Each appears exactly once "
                          "and looks exactly like their character sheet (face, hair, build, wardrobe, colours).")
+            for c in people:
+                if c["id"] in worn:
+                    lines.append(f"Deliberate change in this scene: {c['name']} wears {worn[c['id']]}, NOT the clothes on "
+                                 "their sheet. Face, hair and build stay exactly as on the sheet.")
         never = "; ".join(f"{c['name']}: {c['avoid']}" for c in people if c.get("avoid"))
         if never:
             lines.append(f"Never show these - {never}.")
@@ -298,6 +319,10 @@ def inspect_and_fix(slug: str, shot_id: str, out: Path) -> dict:
     chars = {c["id"]: c["name"] for c in d["script"].get("characters", [])}
     args = (shot["image_prompt_en"], shot.get("setting", ""), [chars.get(c, c) for c in _visible(d, shot)],
             int(shot.get("extra_people") or 0))
+    worn = world.changed_outfits(shot.get("ledger"), _visible(d, shot))
+    if worn:                  # or the inspector would call the new clothes a mismatch and pay for a redraw
+        args = (args[0] + " Deliberate, not a mismatch with the sheet: " + "; ".join(
+            f"{chars.get(c, c)} wears {o}" for c, o in worn.items()) + ".", *args[1:])
     sheets = [(n, p) for n, p in ((lab.split(":", 1)[1], p) for lab, p in _image_refs(d, slug, shot, out)
                                   if lab.startswith("character:"))]
     same = _same_as_other_shots(slug, d, shot_id, out)       # free local check, before the paid inspector

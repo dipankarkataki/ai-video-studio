@@ -12,7 +12,7 @@ from app.core import config, costs
 from app.studio import genres
 from app import pipeline
 from app.studio import series
-from app.studio import assets, characters, storage
+from app.studio import assets, characters, storage, world
 from app.ai import voices
 from fastapi import APIRouter
 from app.studio import advisor, episodes, policy, preflight, prefs, spend_approval, trash
@@ -144,6 +144,7 @@ def create(body: NewProject):
         **({"episode": episode["record"]} if episode else {}),
     })
     characters.place(slug, cast)                  # this video's own copy, before any step is queued
+    world.place(slug, ch["id"] if ch else None)
     if body.approve_usd is not None:              # before any step is queued: research can't start ahead of it
         spend_approval.approve(slug, body.approve_usd, confirm=True)
     _record_fixes(slug, fixes)

@@ -2,7 +2,7 @@
 
 13 December 2026, at commit `124fea6`. **The authoritative completion plan. It authorizes nothing by itself.** Each milestone needs its own authorization under [the engineering protocol](BHIM_AEP.md).
 
-**Status:** decisions D1 to D6 approved. **F1 is accepted and closed**, verified with fakes only ([report](#f1-verification)). **F2 is accepted and closed** (commit `1bcf72e`, [report](#f2-verification)). **PE2.1 is accepted and closed** (commit `a7ec890`, [report](#pe21-verification)). **PE2.2 is accepted and closed** (commit `e5c77df`, verified with fakes only, [report](#pe22-verification)). **PE2.3 is accepted and closed** (commit `ecea5a2`), verified with fakes only ([report](#pe23-verification)). **PE2.4 is accepted and closed**, verified with fakes only ([report](#pe24-verification)). **PE3.1 is accepted and closed**, verified with fakes only ([report](#pe31-verification)). **PE3.2 and PE3.3 are not started.** Economy stays switched off until separately authorized.
+**Status:** decisions D1 to D6 approved. **F1 is accepted and closed**, verified with fakes only ([report](#f1-verification)). **F2 is accepted and closed** (commit `1bcf72e`, [report](#f2-verification)). **PE2.1 is accepted and closed** (commit `a7ec890`, [report](#pe21-verification)). **PE2.2 is accepted and closed** (commit `e5c77df`, verified with fakes only, [report](#pe22-verification)). **PE2.3 is accepted and closed** (commit `ecea5a2`), verified with fakes only ([report](#pe23-verification)). **PE2.4 is accepted and closed**, verified with fakes only ([report](#pe24-verification)). **PE3.1 is accepted and closed**, verified with fakes only ([report](#pe31-verification)). **PE3.2 is complete**, verified with fakes only ([report](#pe32-verification)), self-accepted under the owner's directive of 14 December. **PE3.3 is not started.** Economy stays switched off until separately authorized.
 
 This is the one place for what remains. It replaces the PE2–PE8 outline in [the production engine roadmap](BHIM_PRODUCTION_ENGINE_ROADMAP.md), which stays as the record of PE0 and PE1. It does not change [the master implementation roadmap](BHIM_IMPLEMENTATION_ROADMAP.md), which is on hold.
 
@@ -335,6 +335,26 @@ Long videos hand the copies to each part.
 - Only videos made for a channel can use a library. Characters are picked on the New video page, not through the BHIM chat.
 - The cost estimate before a video starts does not yet subtract the sheets you will not pay for.
 - "Re-cast all with AI" in a video still changes a library character's voice in that video.
+
+#### PE3.2 verification
+
+**What exists now.** `app/studio/world.py`. Library characters keep named outfits; each channel keeps places and props with named variants, as files under the channel. A new video takes a copy. The shot planner is offered the names inside its existing call (the call is unchanged when a video has none). The saved wording is then put into the continuity ledger:
+
+| Planner answers | Ledger and picture |
+|---|---|
+| A saved variant's name | That variant; recorded as deliberate; the picture inspector is told |
+| Anything else for a saved outfit | The usual outfit; what the planner wrote is kept for the continuity report |
+| A saved place or prop | Its saved wording |
+
+**Fixed on the way.** The channel page's main column shrank to 42 px at 1280 px with the BHIM panel open (the fault F2 fixed on the video page). It now stacks, and is 320 px or more at every width checked.
+
+**Results.** Full suite from a fresh copy: 899 passed (890 before and 9 new in `tests/test_pe32.py`), no failures or skips, no outside network calls; `ruff` and JavaScript syntax clean. Browser, isolated copy: 13 of 13, including 1280 and 1440 px with the BHIM panel open and closed and 390 px, no page errors. 16 protections were broken on purpose and the tests caught all. Real projects, database, earlier backups, memory, channels and 178 paid media files are unchanged.
+
+**Limits.**
+- Verified with fakes only. Whether the picture model follows "not the clothes on the sheet" while the sheet is attached needs a paid sample.
+- No sheet is drawn for an outfit variant.
+- Only channel videos. The planner sees up to 30 places, 30 props and 8 variants each, which lengthens that one call.
+- A change of outfit the story makes without a saved variant is replaced by the usual outfit.
 
 ### PE4: saved queue and Monitor
 

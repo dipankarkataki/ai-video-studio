@@ -30,7 +30,7 @@ async function renderChannelsPage() {
   const add = $("#addChannel");
   if (add) add.onclick = () => { editing = {}; renderChannelsPage(); };
   renderChannelForm(editing);
-  if (editing.id) renderCharacters(editing);
+  if (editing.id) { renderCharacters(editing); renderWorld(editing); }
 }
 
 function renderChannelForm(c) {
@@ -60,6 +60,7 @@ function renderChannelForm(c) {
         <div class="row" style="align-items:flex-start"><div class="grow">${field(CH_FIELDS[3])}</div><div class="grow">${field(CH_FIELDS[4])}</div></div>
         ${field(CH_FIELDS[5])}</div>
       ${isNew ? "" : `<div class="card" id="chCast"><h3>🎭 Characters</h3><div class="meta">Loading…</div></div>`}
+      ${isNew ? "" : `<div class="card" id="chWorld"><h3>📍 Places and props</h3><div class="meta">Loading…</div></div>`}
       <div class="card"><h3>Every video</h3>${CH_FIELDS.slice(6).map(field).join("")}</div>
       <div class="row"><span class="grow"></span>${isNew ? "" : `<button class="danger ghost" id="chDel">Delete channel</button>`}
         <button class="primary" id="chSave">${isNew ? "Create channel" : "Save"}</button></div></div>
@@ -123,7 +124,7 @@ function renderChannelForm(c) {
   };
   const del = $("#chDel");
   if (del) del.onclick = async () => {
-    if (!confirm(`Delete the channel "${c.name}" with its logo, intro, ending and character library? Videos already made are not affected.`)) return;
+    if (!confirm(`Delete the channel "${c.name}" with its logo, intro, ending, characters, places and props? Videos already made are not affected.`)) return;
     await api("DELETE", `/api/channels/${c.id}`); editing = null; renderChannelsPage();
   };
   $$("[data-chmedia]").forEach((inp) => (inp.onchange = async () => {
@@ -153,6 +154,7 @@ async function renderCharacters(channel) {
       <label>Name</label><input data-c="name" value="${esc(c.name)}">
       <label>Description (English, used to draw)</label><textarea data-c="description_en" rows="3">${esc(c.description_en || "")}</textarea>
       ${Object.entries(lib.fields).map(([k, label]) => `<label>${esc(label)}</label><input data-look="${esc(k)}" value="${esc(c.appearance?.[k] || "")}">`).join("")}
+      <label>Other outfits, one per line as “name: what they wear”</label><textarea data-outfits rows="3" placeholder="wedding: a red silk sari with gold jewellery">${esc(variantText(c.outfits))}</textarea>
       <label>Never draw with</label><input data-c="avoid" value="${esc(c.avoid || "")}" placeholder="e.g. glasses, a beard, modern clothes">
       <label>Personality (how they sound)</label><input data-c="personality" value="${esc(c.personality || "")}">
       <div class="row"><div class="grow"><label>Gender</label><select data-c="gender">${options(["", "male", "female"], c.gender, "-")}</select></div>
@@ -199,8 +201,64 @@ async function renderCharacters(channel) {
     if (save) save.onclick = async () => {
       const body = Object.fromEntries($$("[data-c]", el).map((x) => [x.dataset.c, x.value]));
       body.appearance = Object.fromEntries($$("[data-look]", el).map((x) => [x.dataset.look, x.value]));
+      body.outfits = variantRows($("[data-outfits]", el).value);
       try { await api("PUT", `${base}/characters/${c.id}`, body); chEditingChar = null; toast("Character saved"); again(); }
       catch (e) { toast("⚠️ " + e.message); }
+    };
+  });
+}
+/* ---------- saved places and props, with named variants ---------- */
+const variantText = (rows) => (rows || []).map((v) => `${v.name}: ${v.description}`).join("\n");
+const variantRows = (text) => text.split("\n").filter((l) => l.trim()).map((l) => {
+  const at = l.indexOf(":");
+  return at < 0 ? { name: l.trim(), description: "" } : { name: l.slice(0, at).trim(), description: l.slice(at + 1).trim() };
+});
+let chEditingPlace = null;     // an entry's id, "new", or nothing
+
+async function renderWorld(channel) {
+  const base = `/api/channels/${channel.id}/world`;
+  let entries;
+  try { entries = (await api("GET", base)).entries; } catch (e) { toast("⚠️ " + e.message); return; }
+  const box = $("#chWorld");
+  if (!box || editing?.id !== channel.id) return;
+  const form = (e) => `<div class="cast-form">
+      <label>Kind</label><select data-w="kind" ${e.id ? "disabled" : ""}><option value="location">Place</option><option value="prop" ${e.kind === "prop" ? "selected" : ""}>Prop</option></select>
+      <label>Name</label><input data-w="name" value="${esc(e.name || "")}" placeholder="the village well">
+      <label>Usual look (English)</label><textarea data-w="description" rows="2" placeholder="an old stone well under a neem tree">${esc(e.description || "")}</textarea>
+      <label>Variants, one per line as “name: how it looks then”</label><textarea data-variants rows="3" placeholder="after rain: wet stones and puddles around the well">${esc(variantText(e.variants))}</textarea>
+      <div class="row" style="margin-top:8px"><button class="small primary cw-save">Save</button><button class="small ghost cw-cancel">Cancel</button></div></div>`;
+  const row = (e) => `<div class="cast-card" data-eid="${esc(e.id)}"><div class="cast-body"><b>${e.kind === "prop" ? "🔸" : "📍"} ${esc(e.name)}</b>
+      <div class="meta">${esc(e.description)}</div>
+      ${e.variants.length ? `<div class="meta">Variants: ${esc(e.variants.map((v) => v.name).join(", "))}</div>` : ""}
+      <div class="row" style="margin-top:6px"><button class="small cw-edit">Edit</button><button class="small danger ghost cw-del">Remove</button></div></div>
+      ${chEditingPlace === e.id ? form(e) : ""}</div>`;
+  box.innerHTML = `<h3>📍 Places and props</h3>
+    <div class="meta">Every new video of this channel may use these. The shot planner picks them by name, with no extra AI call.</div>
+    <div class="cast-grid">${entries.map(row).join("") || `<div class="meta">Nothing saved yet.</div>`}</div>
+    ${chEditingPlace === "new" ? `<div class="cast-card" data-eid="">${form({})}</div>` : `<button class="small cw-new">Add a place or prop</button>`}`;
+  const again = () => renderWorld(channel);
+  const add = $(".cw-new", box);
+  if (add) add.onclick = () => { chEditingPlace = "new"; again(); };
+  $$("#chWorld .cast-card").forEach((el) => {
+    const e = entries.find((x) => x.id === el.dataset.eid);
+    if (e) {
+      $(".cw-edit", el).onclick = () => { chEditingPlace = chEditingPlace === e.id ? null : e.id; again(); };
+      $(".cw-del", el).onclick = async () => {
+        if (!confirm(`Remove ${e.name} from the library? Videos already made keep their own copy.`)) return;
+        try { await api("DELETE", `${base}/${e.id}`); } catch (err) { toast("⚠️ " + err.message); }
+        again();
+      };
+    }
+    const save = $(".cw-save", el), cancel = $(".cw-cancel", el);
+    if (cancel) cancel.onclick = () => { chEditingPlace = null; again(); };
+    if (save) save.onclick = async () => {
+      const body = Object.fromEntries($$("[data-w]", el).map((x) => [x.dataset.w, x.value]));
+      save.disabled = true;
+      try {
+        body.variants = variantRows($("[data-variants]", el).value);
+        await api(e ? "PUT" : "POST", e ? `${base}/${e.id}` : base, body);
+        chEditingPlace = null; toast("Saved"); again();
+      } catch (err) { save.disabled = false; toast("⚠️ " + err.message); }
     };
   });
 }

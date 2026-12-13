@@ -4,6 +4,7 @@ prompt revisions, YouTube metadata.
 Every structured answer uses Gemini's JSON-schema output, so it always comes back as valid JSON.
 Uses the same GEMINI_API_KEY as voice, images and video.
 """
+import copy
 import json
 import urllib.request
 from typing import Dict, List, Optional
@@ -774,8 +775,25 @@ EDITING FOR ATTENTION (still pictures must never feel static):
 - Never include text, letters, captions, subtitles, signs or logos."""
 
 
-def plan_shots(script: dict, scene_specs: List[dict], genre: str = "", channel_brief: str = "") -> Dict[int, List[dict]]:
-    """scene_specs: [{scene_id, narration_hi, visual_en, characters, duration_seconds, n_shots}]"""
+def _schema_with_saved() -> dict:
+    """The shot schema with the fields for saved outfits, places and props (only for videos that have some)."""
+    schema = copy.deepcopy(SHOTS_SCHEMA)
+    ledger = schema["properties"]["scenes"]["items"]["properties"]["ledger"]
+    named = {"type": "object", "properties": {"name": {"type": "string"}, "variant": {"type": "string"}},
+             "required": ["name", "variant"]}
+    wear = ledger["properties"]["wardrobe"]["items"]
+    wear["properties"]["variant"] = {"type": "string", "description": "A saved outfit's name, or empty"}
+    wear["required"] = [*wear["required"], "variant"]
+    ledger["properties"]["saved_place"] = named
+    ledger["properties"]["saved_props"] = {"type": "array", "items": named}
+    ledger["required"] = [*ledger["required"], "saved_place", "saved_props"]
+    return schema
+
+
+def plan_shots(script: dict, scene_specs: List[dict], genre: str = "", channel_brief: str = "",
+               saved: str = "") -> Dict[int, List[dict]]:
+    """scene_specs: [{scene_id, narration_hi, visual_en, characters, duration_seconds, n_shots}]
+    saved: the saved outfits, places and props to choose from by name (studio/world.py)."""
     g = genres.get(genre)
     chars = "\n".join(f"- {c['id']}: {c['description_en']}" for c in script.get("characters", []))
     user = (
@@ -783,12 +801,12 @@ def plan_shots(script: dict, scene_specs: List[dict], genre: str = "", channel_b
         + f"Genre: {g['label']} - camera language: {g['camera']} Mood of the images: {g['visual']}\n"
         f"Video: {script.get('title_en')}\n"
         f"Visual style (added automatically): {script.get('style_bible')}\n"
-        f"Characters:\n{chars or '- none'}\n\nScenes:\n"
+        f"Characters:\n{chars or '- none'}\n\n" + (saved + "\n\n" if saved else "") + "Scenes:\n"
         + json.dumps(scene_specs, ensure_ascii=False, indent=1)
     )
     # the camera language (Part A of the assembly guideline) follows the storyboard rules: one stable, cacheable prompt start
     system = guidelines.get("shots.planner") + "\n\n" + assembly_guide.planner_part(guidelines.get("assembly.director"))
-    result = _json(system, user, SHOTS_SCHEMA, effort="medium")
+    result = _json(system, user, _schema_with_saved() if saved else SHOTS_SCHEMA, effort="medium")
     by_id = {int(s["scene_id"]): s["shots"] for s in result.get("scenes", [])}
     ledgers = {int(s["scene_id"]): s.get("ledger") for s in result.get("scenes", [])}
     out: Dict[int, List[dict]] = {}

@@ -1,10 +1,10 @@
 """Channel profiles."""
-from typing import Dict
+from typing import Dict, List, Optional
 
 from fastapi import File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
-from app.studio import channels, characters
+from app.studio import channels, characters, world
 from app.studio import genres
 from app.ai import voices
 from fastapi import APIRouter
@@ -98,6 +98,11 @@ def draft_channel(body: ChannelDraft):
 
 # ------------------------------------------------------------------ the channel's character library (PE3.1)
 
+class Variant(BaseModel):
+    name: str = Field("", max_length=60)
+    description: str = Field("", max_length=300)
+
+
 class CharacterBody(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     description_en: str = Field("", max_length=2000)
@@ -107,6 +112,14 @@ class CharacterBody(BaseModel):
     age: str = ""
     voice: str = ""
     appearance: Dict[str, str] = Field(default_factory=dict)
+    outfits: Optional[List[Variant]] = None
+
+
+class WorldBody(BaseModel):
+    kind: str = ""
+    name: str = Field(min_length=1, max_length=80)
+    description: str = Field(min_length=1, max_length=600)
+    variants: Optional[List[Variant]] = None
 
 
 class ImportCharacter(BaseModel):
@@ -145,11 +158,36 @@ def import_character(cid: str, body: ImportCharacter):
 @router.put("/api/channels/{cid}/characters/{eid}")
 def edit_character(cid: str, eid: str, body: CharacterBody):
     _ch(cid)
-    return _character(lambda: characters.edit(cid, eid, body.model_dump()))
+    return _character(lambda: characters.edit(cid, eid, body.model_dump(exclude_none=True)))
 
 
 @router.delete("/api/channels/{cid}/characters/{eid}")
 def remove_character(cid: str, eid: str):
     _ch(cid)
     _character(lambda: characters.remove(cid, eid))
+    return {"ok": True}
+
+
+@router.get("/api/channels/{cid}/world")
+def list_world(cid: str):
+    _ch(cid)
+    return {"entries": world.list_all(cid)}
+
+
+@router.post("/api/channels/{cid}/world")
+def add_world(cid: str, body: WorldBody):
+    _ch(cid)
+    return _character(lambda: world.save(cid, body.model_dump()))
+
+
+@router.put("/api/channels/{cid}/world/{eid}")
+def edit_world(cid: str, eid: str, body: WorldBody):
+    _ch(cid)
+    return _character(lambda: world.save(cid, body.model_dump(), eid))
+
+
+@router.delete("/api/channels/{cid}/world/{eid}")
+def remove_world(cid: str, eid: str):
+    _ch(cid)
+    _character(lambda: world.remove(cid, eid))
     return {"ok": True}

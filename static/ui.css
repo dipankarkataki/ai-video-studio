@@ -393,7 +393,13 @@ table.grid tr.click:hover td { background: var(--hover); }
 .ch-item b { display: block; font-weight: 600; }
 .av2 { display: grid; place-items: center; background: var(--violet-soft); color: var(--violet); font-weight: 700; font-size: 13px; border-radius: 10px; }
 #chForm { padding: 28px 36px 80px; }
-.ch-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }
+/* like a video's page: side by side only while the profile column gets real room (the BHIM panel takes 380px) */
+.ch-grid { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+.ch-grid > * { flex: 999 1 460px; }
+.ch-grid > .side-col { flex: 1 1 300px; }
+body.dock-open #chForm { padding-left: 16px; padding-right: 16px; }
+#chForm .banner { flex-wrap: wrap; }
+#chForm .banner .grow { flex: 1 1 200px; }
 .btnlike { display: inline-block; }
 .attach-btn { margin: 0; }
 

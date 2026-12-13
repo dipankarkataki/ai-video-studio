@@ -490,6 +490,8 @@ studio/trash:restore shutil.move 1
 studio/trash:restore unlink 1
 studio/trash:restore_file rmtree 1
 studio/trash:restore_file shutil.move 1
+studio/world:remove rename 1
+studio/world:save rename 1
 studio/youtube:_write rename 1
 studio/youtube:_write unlink 1
 studio/youtube:disconnect unlink 2

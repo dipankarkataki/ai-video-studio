@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from app.ai import voices
-from app.studio import assets, channels, episodes, storage
+from app.studio import assets, channels, episodes, storage, world
 
 APPEARANCE = {"build": "Height and build", "face": "Face", "hair": "Hair", "eyes": "Eyes", "skin": "Skin",
               "distinctive": "Distinctive features", "outfit": "Signature outfit"}
@@ -81,6 +81,7 @@ def _clean(data: dict) -> dict:
     out["voice"] = voice
     looks = data.get("appearance") or {}
     out["appearance"] = {k: str(looks.get(k) or "").strip()[:300] for k in APPEARANCE}
+    out["outfits"] = world.variants(data.get("outfits"))
     return out
 
 
@@ -167,7 +168,8 @@ def import_from(cid: str, slug: str, char_id: str, replace: bool = False) -> dic
     voice = c.get("voice") if c.get("voice") and voices.is_valid(c["voice"]) else keep.get("voice", "")
     data = {**_clean({"name": name, "description_en": c.get("base_description") or c.get("description_en"),
                       "gender": c.get("gender"), "age": c.get("age"), "personality": c.get("personality"), "voice": voice,
-                      "avoid": c.get("avoid") or keep.get("avoid"), "appearance": c.get("appearance") or keep.get("appearance")})}
+                      "avoid": c.get("avoid") or keep.get("avoid"), "appearance": c.get("appearance") or keep.get("appearance"),
+                      "outfits": keep.get("outfits")})}
     entry = {**keep, **data, "id": eid, "created": keep.get("created", time.time()), "updated": time.time(),
              "source": {"project": slug, "character": char_id, "style": (d.get("script") or {}).get("style_bible", "")}}
     folder = _folder(cid, eid)
@@ -223,7 +225,7 @@ def place(slug: str, cast: List[dict]) -> None:
     copies = []
     for e in cast:
         copy = {k: e.get(k) for k in ("id", "name", "description_en", "personality", "avoid", "gender", "age", "voice",
-                                       "appearance", "channel")}
+                                       "appearance", "outfits", "channel")}
         for kind in SHEETS:
             src = _folder(e["channel"], e["id"]) / e[kind] if e.get(kind) else None
             if src and src.is_file():

@@ -8,7 +8,8 @@ from app.ai import llm
 from app.media import sounds
 from app.studio import assets, storage, takes
 from app.core.config import STILLS_MODE
-from app.pipeline.images import framing_fields, generate_images, write_scene_plan
+from app.pipeline.images import _saved, framing_fields, generate_images, write_scene_plan
+from app.studio import world
 from app.pipeline.jobs import _channel_brief, _log, _p, _set_job, delete_rejected, shots_for
 from app.pipeline.script import script_markdown
 from app.pipeline.voice import record_voice
@@ -81,7 +82,7 @@ def _replan_scene(slug: str, scene_id: int) -> None:
             "characters": sc.get("characters", []), "duration_seconds": round(sc["audio_duration"], 1), "n_shots": n}
     _set_job(slug, message=f"Planning the shots for scene {scene_id}…")
     planned = llm.plan_shots(d["script"], [spec], genre=d["settings"].get("genre", ""),
-                             channel_brief=_channel_brief(d))[sc["id"]]
+                             channel_brief=_channel_brief(d), **_saved(d))[sc["id"]]
     try:
         snd = llm.design_sound({**d["script"], "scenes": [sc]}, d["settings"].get("genre", ""),
                                sounds.catalog()).get(sc["id"])
@@ -94,7 +95,7 @@ def _replan_scene(slug: str, scene_id: int) -> None:
             "id": f"{scene_id}{chr(97 + j)}", "scene": scene_id, "part": j + 1,
             "image_prompt_en": sh["image_prompt_en"], "motion_prompt_en": sh["motion_prompt_en"],
             "narration_part": sh.get("narration_part", ""), "continuity": sh.get("continuity", ""),
-            "ledger": sh.get("ledger"), **framing_fields(sh, x["script"]), "duration": clip_len, "image": None, "image_status": "pending", "clip": None, "clip_status": "pending",
+            "ledger": world.resolve(x, sh.get("ledger")), **framing_fields(sh, x["script"]), "duration": clip_len, "image": None, "image_status": "pending", "clip": None, "clip_status": "pending",
             "error": None} for j, sh in enumerate(planned)]
         s["sound"] = snd or s.get("sound") or {"layers": [], "mood": ""}
     storage.update(slug, fn)

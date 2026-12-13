@@ -128,6 +128,11 @@ Each channel keeps a library of characters.
 - **Changing the library** never changes a video you have already made or started. **Remove** takes a character out of the library; videos keep their copy.
 - A sheet keeps the style it was drawn in, so it looks most at home in videos of the same style. Backups keep the details, not the sheet pictures.
 
+### 👘 Outfits, places and props
+- **Outfits:** in a saved character's **Edit** form, give the usual one under *Signature outfit* and others as `name: what they wear`, one per line.
+- **Places and props:** on the Channels page, under **Places and props**, add each with its usual look and any variants (for example `after rain: wet stones`). Every new video of that channel gets its own copy.
+- **How they are used:** the shot planner picks them by name while planning the shots, with no extra AI call. A named variant is a change made on purpose; anything else uses the usual look. The scene plan file lists both.
+
 ## Voices
 
 The voice dropdown has **114 native Hindi voices** from Google's voice library (57 female, 53 male, 4 neutral, with regional accents: Awadhi, Bhojpuri, Haryanvi, Bundeli, Urdu) plus the 30 classic Gemini voices.

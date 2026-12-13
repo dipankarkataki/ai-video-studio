@@ -2,6 +2,8 @@
 
 ## Unreleased — Tracking, failure reasons and agent memory
 
+- **Saved outfits, places and props.** Name them once per channel; the shot planner picks them by name in its usual call. A named variant is a deliberate change (the picture checker is told, so it doesn't pay for a redraw); anything else uses the usual look. The channel page now fits beside the BHIM panel.
+- **A character library per channel.** Save a video's characters and use them again with the same sheets and voice, at no extra cost.
 - **An economy picture batch can no longer make you pay twice for a picture, and economy batches are switched off for now.** A waiting batch is collected before anything else is drawn, pictures it returned are never asked for again (even if the batch failed or the studio stopped half-way), and cancelling one always asks first. Verified with a fake Google only.
 - **You approve a spending amount per video.** With **Stop at the budget** on, no paid step runs for a video until you approve a total on its page (or when you create it), and nothing is sent that could pass it. Autopilot and agents can't approve. With the switch off nothing changes.
 - **Uncertain charges can be settled.** Settings → Usage & spend lists them; after checking Google's billing you record what it shows. Earlier lines are kept.

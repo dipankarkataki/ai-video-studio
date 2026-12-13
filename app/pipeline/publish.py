@@ -10,6 +10,7 @@ from typing import Optional
 from app.ai import gemini
 from app.ai import llm
 from app.media import ffmpeg as media
+from app.studio import assets
 from app.studio import series
 from app.media import sfx
 from app.studio import episodes, part_labels, storage
@@ -208,7 +209,8 @@ def add_title(slug: str, text: str, tries: int = 3, base: Optional[Path] = None,
     ok = False
     for attempt in range(1, tries + 1):
         try:
-            gemini.image(
+            with assets.about(purpose=f"title on {where}"):
+                gemini.image(
                 f"Add this exact title text to this {where}: \"" + text + "\". Copy every letter and "
                 "matra exactly as given (it is Hindi in Devanagari script - do not translate, transliterate or "
                 "change it). Make it large, bold and readable on a phone: bright yellow or white letters with a "
@@ -231,6 +233,7 @@ def add_title(slug: str, text: str, tries: int = 3, base: Optional[Path] = None,
     if not out_png.exists():
         raise RuntimeError("couldn't draw the title (AI failed and no local Hindi text rendering available)")
     _fit_jpg(out_png, out, size)
+    assets.became(out_png, out)
     out_png.unlink(missing_ok=True)
     return ok
 
@@ -255,7 +258,8 @@ def _social_plain(src: Path, dst: Path, spec: dict, slug: str) -> None:
     if the AI fails, fall back to the picture over a blurred copy of itself."""
     tmp = dst.parent / f".{dst.stem}.png"
     try:
-        gemini.image(
+        with assets.about(purpose=f"{spec['label']} picture"):
+            gemini.image(
             f"Recompose this YouTube thumbnail as a {spec['use']} image. Keep the same subject, characters, art "
             "style, colours and lighting. Extend the scene naturally above and below - do not stretch, squash, "
             "add borders or blur. Keep the main subject large and centred, with nothing important in the top 15% "
@@ -266,6 +270,7 @@ def _social_plain(src: Path, dst: Path, spec: dict, slug: str) -> None:
         if w >= h:  # the model ignored the shape - a centre crop would lose most of the picture
             raise ValueError("image came back landscape")
         _fit_jpg(tmp, dst, spec["size"])
+        assets.became(tmp, dst)
     except Exception as e:  # noqa: BLE001
         _log(slug, f"{spec['label']}: AI recompose failed ({str(e)[:80]}) - used the thumbnail over a blurred background")
         from PIL import Image, ImageFilter
@@ -314,9 +319,11 @@ def launch_check(slug: str, d: dict, meta: dict) -> dict:
     if r.get("score") is not None and r["score"] < 5 and r.get("fix_prompt"):
         _log(slug, f"Launch check: thumbnail {r['score']}/10 ({'; '.join(r.get('issues', []))[:160]}) - redrawing once")
         raw = pub / ".thumbnail.png"
-        gemini.image(f"{d['script']['style_bible']}\n\nYouTube thumbnail, bold, high contrast, one clear subject, "
-                     f"strong emotion readable on a phone. {meta['thumbnail_prompt_en']}\nImprove: {r['fix_prompt']}", raw)
+        with assets.about(purpose="thumbnail, redrawn after the launch check"):
+            gemini.image(f"{d['script']['style_bible']}\n\nYouTube thumbnail, bold, high contrast, one clear subject, "
+                         f"strong emotion readable on a phone. {meta['thumbnail_prompt_en']}\nImprove: {r['fix_prompt']}", raw)
         _save_jpg(raw, pub / "thumbnail.jpg")
+        assets.became(raw, pub / "thumbnail.jpg")
         raw.unlink(missing_ok=True)
         title = part_labels.title(d, d["settings"].get("thumbnail_title") or d["script"]["title_hi"])
         add_title(slug, title)
@@ -331,9 +338,11 @@ def make_thumbnails(slug: str, d: dict, meta: dict) -> dict:
     """Two copies: publish/thumbnail.jpg (no text) and publish/thumbnail-title.jpg (with the video title)."""
     pub = _p(slug) / "publish"
     raw = pub / ".thumbnail.png"
-    image_or_reword(slug, "Thumbnail", f"{d['script']['style_bible']}\n\nYouTube thumbnail, bold, high contrast, "
-                    f"dramatic lighting. {meta['thumbnail_prompt_en']}", raw)
+    with assets.about(purpose="thumbnail"):
+        image_or_reword(slug, "Thumbnail", f"{d['script']['style_bible']}\n\nYouTube thumbnail, bold, high contrast, "
+                        f"dramatic lighting. {meta['thumbnail_prompt_en']}", raw)
     _save_jpg(raw, pub / "thumbnail.jpg")
+    assets.became(raw, pub / "thumbnail.jpg")
     raw.unlink(missing_ok=True)
     title = part_labels.title(d, d["settings"].get("thumbnail_title") or d["script"]["title_hi"])
     ok = add_title(slug, title)

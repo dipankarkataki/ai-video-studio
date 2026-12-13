@@ -175,6 +175,12 @@ def _track(source: str, e: BaseException, model: str, prompt: str) -> None:
 # ---------------------------------------------------------------- TTS
 
 def tts(text_hi: str, voice: str, out_path: Path) -> None:
+    from app.studio import assets
+    with assets.making("voice", out_path, text_hi, GEMINI_TTS_MODEL, {"voice": voice}):
+        _speak(text_hi, voice, out_path)
+
+
+def _speak(text_hi: str, voice: str, out_path: Path) -> None:
     def call():
         return client().models.generate_content(
             model=GEMINI_TTS_MODEL,
@@ -259,12 +265,17 @@ def image(prompt: str, out_path: Path, refs: Optional[List[Path]] = None, aspect
     """Draw an image. With `edit`, the given image is changed as the prompt says (text allowed).
     The same request as before is reused from the picture memory for free; fresh=True asks for a new take."""
     from app.ai import picture_memory
+    from app.studio import assets
     mem = None if edit else picture_memory.key(GEMINI_IMAGE_MODEL, prompt, aspect, refs, size)
     if mem and not fresh and picture_memory.recall(mem, out_path):
         picture_memory.count_saving(picture_memory.one_picture_price())
+        assets.reused("picture", out_path, "picture memory", prompt, GEMINI_IMAGE_MODEL)
         return
     try:
-        _draw_image(prompt, out_path, refs, aspect, edit, size)
+        with assets.making("picture", out_path, prompt, GEMINI_IMAGE_MODEL,
+                           {"aspect": aspect, "size": size, "new_take": fresh, "edit": bool(edit)},
+                           inputs=list(refs or []) + ([("edited picture", edit)] if edit else [])):
+            _draw_image(prompt, out_path, refs, aspect, edit, size)
     except QuotaExhausted:
         raise
     except Exception as e:
@@ -453,6 +464,15 @@ def video(prompt: str, start_image: Path, duration: int, out_path: Path,
                            "was sent.")
     fingerprint = hashlib.sha256(Path(start_image).read_bytes()).hexdigest()[:24]
     client(), video_client()               # a missing key fails here, before anything is written down
+    from app.studio import assets
+    with assets.about(shot=shot_id, purpose="clip"), assets.making(
+            "clip", out_path, prompt, VEO_MODEL, {"seconds": duration, "resolution": VEO_RESOLUTION, "aspect": "16:9"},
+            inputs=[("start image", start_image)] + ([("last frame", last_frame)] if last_frame else [])):
+        _video(prompt, start_image, duration, out_path, last_frame, timeout_s, shot_id, fingerprint)
+
+
+def _video(prompt: str, start_image: Path, duration: int, out_path: Path, last_frame: Optional[Path], timeout_s: int,
+           shot_id: Optional[str], fingerprint: str) -> None:
     if VEO_MODEL.startswith("gemini-omni"):
         return _omni_video(prompt, start_image, duration, out_path, last_frame, timeout_s, shot_id, fingerprint)
     cfg = dict(

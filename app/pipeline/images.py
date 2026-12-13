@@ -8,6 +8,7 @@ from app.ai import llm
 from app.studio import lessons
 from app.studio import series
 from app.studio import storage
+from app.studio import assets
 from app.core import config
 from app.core.config import IMAGE_CONCURRENCY
 from app.core.errors import GenerationBlocked, NeedsYou
@@ -200,11 +201,15 @@ def _draw(slug: str, shot_id: str, out: Path, avoid: str = "", fresh: bool = Fal
     d = storage.load(slug)
     shot = storage.find_shot(d, shot_id)
     refs = _image_refs(d, slug, shot, out)
+    what = assets.about(shot=shot_id, scene=shot.get("scene"),
+                        purpose="inspector redraw" if avoid else "test picture" if out.name.startswith("image-test") else "shot picture")
     try:
-        gemini.image(_shot_prompt(d, shot, shot["image_prompt_en"], avoid), out, refs=refs, fresh=fresh, size=detail_for(d, shot))
+        with what:
+            gemini.image(_shot_prompt(d, shot, shot["image_prompt_en"], avoid), out, refs=refs, fresh=fresh, size=detail_for(d, shot))
     except GenerationBlocked as e:
         safer = llm.rewrite_prompt_safe(shot["image_prompt_en"], str(e))
-        gemini.image(_shot_prompt(d, shot, safer, avoid), out, refs=refs, fresh=fresh, size=detail_for(d, shot))
+        with assets.about(shot=shot_id, scene=shot.get("scene"), purpose="shot picture, reworded after a safety block"):
+            gemini.image(_shot_prompt(d, shot, safer, avoid), out, refs=refs, fresh=fresh, size=detail_for(d, shot))
         _update_shot(slug, shot_id, image_prompt_en=safer)
         _log(slug, f"Shot {shot_id}: image prompt rewritten after a safety block")
 
@@ -261,6 +266,7 @@ def approve_test_image(slug: str) -> List[str]:
     shot = storage.find_shot(d, t["shot_id"])
     dst = storage.image_file(slug, shot)
     (_p(slug) / t["file"].split("?")[0]).replace(dst)
+    assets.became(_p(slug) / t["file"].split("?")[0], dst)
     _update_shot(slug, shot["id"], image=storage.rel(dst, slug), image_status="done", error=None)
 
     def fn(x):
@@ -428,6 +434,8 @@ def _generate_batch(slug: str, shot_ids: List[str]) -> None:
     reused = [sid for sid in shot_ids if picture_memory.recall(prints[sid], storage.image_file(slug, storage.find_shot(d, sid)))]
     for sid in reused:                       # asked for before - free, no batch needed
         picture_memory.count_saving(picture_memory.one_picture_price() * batch_images.BATCH_DISCOUNT)
+        with assets.about(shot=sid, purpose="shot picture"):
+            assets.reused("picture", storage.image_file(slug, storage.find_shot(d, sid)), "picture memory")
         _finish_shot(slug, sid)
     if reused:
         _log(slug, f"Picture memory: {len(reused)} picture(s) reused for free (same request as before)")
@@ -525,8 +533,11 @@ def _draw_character(slug: str, d: dict, ch: dict) -> None:
     sheet = series.asset(d, f"char-{ch['id']}")
     if sheet:  # drawn in an earlier part - reuse it so the character looks the same
         shutil.copyfile(sheet, out)
+        with assets.about(character=ch["id"], purpose="character sheet"):
+            assets.reused("picture", out, "an earlier part or episode")
     else:
-        image_or_reword(slug, f"Character {ch['name']}", SHEET_PROMPT.format(style=style, who=ch["description_en"]), out)
+        with assets.about(character=ch["id"], purpose="character sheet"):
+            image_or_reword(slug, f"Character {ch['name']}", SHEET_PROMPT.format(style=style, who=ch["description_en"]), out)
         series.save_asset(d, f"char-{ch['id']}", out)
     face = None
     if prefs.for_video(d, "EXPRESSION_SHEETS"):
@@ -534,10 +545,13 @@ def _draw_character(slug: str, d: dict, ch: dict) -> None:
         kept = series.asset(d, f"face-{ch['id']}")
         if kept:
             shutil.copyfile(kept, face)
+            with assets.about(character=ch["id"], purpose="expression sheet"):
+                assets.reused("picture", face, "an earlier part or episode")
         else:
             try:
-                gemini.image(FACE_PROMPT.format(style=style, who=ch["description_en"]), face,
-                             refs=[(f"character:{ch['name']}", out)])
+                with assets.about(character=ch["id"], purpose="expression sheet"):
+                    gemini.image(FACE_PROMPT.format(style=style, who=ch["description_en"]), face,
+                                 refs=[(f"character:{ch['name']}", out)])
                 series.save_asset(d, f"face-{ch['id']}", face)
             except Exception as e:  # noqa: BLE001 - the expression sheet is a bonus; the character is already usable
                 face = None

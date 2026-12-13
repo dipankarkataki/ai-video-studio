@@ -102,6 +102,9 @@ def reuse(slug: str, shot_ids: List[str]) -> List[str]:
         out = storage.image_file(slug, shot)
         out.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(hit["path"], out)
+        from app.studio import assets
+        with assets.about(shot=sid, purpose="shot picture"):
+            assets.reused("picture", out, f"library: {hit['slug']}, shot {hit['shot']}")
         taken.add((hit["slug"], hit["shot"]))
 
         def fn(x, sid=sid, hit=hit, out=out):

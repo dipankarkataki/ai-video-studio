@@ -242,7 +242,7 @@ class DeleteFiles(BaseModel):
     items: List[FileRef] = Field(max_length=500)
 
 
-PROTECTED = {"project.json", "PROGRESS.md"}
+PROTECTED = {"project.json", "PROGRESS.md", "asset-records.jsonl"}
 
 
 def _resolve(ref: FileRef) -> Path:

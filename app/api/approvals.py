@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from fastapi import HTTPException
 
 from app.core import config, costs
+from app.studio import assets
 from app.studio import dialogue
 from app.studio import part_labels
 from app.studio import genres
@@ -350,6 +351,7 @@ def approve_images(slug: str):
     if missing:
         raise HTTPException(409, f"These shots have no image yet: {', '.join(missing)}")
     storage.log(slug, f"{jobs.approver()} APPROVED: all images")
+    assets.approved(slug, "images", by=jobs.approver())
     if config.STILLS_MODE:  # free mode: no AI video - straight to assembly with zoom/pan on each image
         _build_with_stills(slug, d)
         return {"ok": True}

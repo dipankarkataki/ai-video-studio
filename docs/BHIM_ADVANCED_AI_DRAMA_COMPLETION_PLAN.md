@@ -2,7 +2,7 @@
 
 13 December 2026, at commit `124fea6`. **The authoritative completion plan. It authorizes nothing by itself.** Each milestone needs its own authorization under [the engineering protocol](BHIM_AEP.md).
 
-**Status:** decisions D1 to D6 approved. **F1 is accepted and closed**, verified with fakes only ([report](#f1-verification)). **F2 is implemented and verified, awaiting acceptance** ([report](#f2-verification)). Economy stays switched off until separately authorized. No other milestone is authorized.
+**Status:** decisions D1 to D6 approved. **F1 is accepted and closed**, verified with fakes only ([report](#f1-verification)). **F2 is accepted and closed** (commit `1bcf72e`, [report](#f2-verification)). **PE2.1 is implemented and verified with fakes, awaiting acceptance** ([report](#pe21-verification)). **PE2.2, PE2.3 and PE2.4 are not started.** Economy stays switched off until separately authorized.
 
 This is the one place for what remains. It replaces the PE2–PE8 outline in [the production engine roadmap](BHIM_PRODUCTION_ENGINE_ROADMAP.md), which stays as the record of PE0 and PE1. It does not change [the master implementation roadmap](BHIM_IMPLEMENTATION_ROADMAP.md), which is on hold.
 
@@ -59,8 +59,8 @@ Last full run: 675 passed, 0 failed, 0 skipped. Commits are local; the GitHub CI
 | B8 | Found during F1: a failed batch was redrawn at full price without asking; Autopilot could redraw behind a pause | Fixed (F1) |
 | B9 | Found at F1 review: results of a failed, expired or cancelled batch were never read, and every picture was drawn again | Fixed (F1) |
 | B10 | Found at F1 review: collected pictures were drawn again if their check was interrupted (records from the old code) | Fixed (F1) |
-| U1 | Video page unusable at about 1280 px with the BHIM panel shown | Fixed (F2), awaiting acceptance |
-| U2 | The Storage card said working files are removed on final approval. They are kept | Fixed (F2), awaiting acceptance |
+| U1 | Video page unusable at about 1280 px with the BHIM panel shown | Fixed (F2) |
+| U2 | The Storage card said working files are removed on final approval. They are kept | Fixed (F2) |
 | U3 | D4 is not yet true: rejecting a picture still deletes it, and redoing a picture or voice line replaces the old one | Open (PE2.2) |
 
 "Fixed" means tested with fake providers only.
@@ -168,6 +168,27 @@ With the panel open at 1280 and 1440, the side cards sit below the main column.
 | PE2.4 (S) | Concurrency and recovery: two jobs cannot write one asset; a crash mid-take leaves a consistent record | Forced-concurrency and kill tests pass |
 
 Needs F1 and D2, D4. No paid calls: extra takes are paid only when you ask for them.
+
+#### PE2.1 verification
+
+**What exists now.** Every generated picture, clip and voice take in a project gets a record in that project's `asset-records.jsonl` (`app/studio/assets.py`). The file is only appended to; `project.json` is not used for it, and there is no database or migration.
+
+| In a record | |
+|---|---|
+| Identity | Its own id (`a_…`), type, project, file path. Shot, scene or character are references only |
+| How it was made | Prompt, model, provider, settings, the files that went in (with their asset ids), operation id, step, whether the studio started it by itself, time |
+| Money | Ledger references, noted **before** the request is sent. Status and BHIM's estimate are read live: confirmed, uncertain, not charged, none (a reuse), unknown |
+| Life | made, moved, copied, approved, rejected, failed. State is worked out on reading: available, replaced, removed, failed, unconfirmed, not made |
+
+The record is written before the provider is asked; if it cannot be written, nothing is sent. Batch results and reuses are recorded once however often they are collected.
+
+**Not covered.** Files made in BHIM chat folders, voice samples and the shared disclaimer clips are not project assets and get no record. Assembled files (a scene's joined voice track, the video, locally drawn thumbnail titles) are not generated takes. Projects made earlier get no records; only what is generated from now on does.
+
+**Still true until PE2.2.** A redraw or re-record replaces the file and a rejected picture is deleted. The earlier record remains and reads `replaced` or `removed`.
+
+**Results.** 771 passed, 0 failed, 0 skipped from a fresh copy (749 before, 22 in `tests/test_assets.py`), outside connections blocked. The real `gemini.image`, `tts` and `video` ran over a fake network. Protections broken on purpose were caught. Browser, isolated copy: a video run from script to review left its records; an older project opened with every file unchanged.
+
+**Limits.** Verified with fakes only. The record file appears in the video's Files tab, beside `project.json`. There is no screen for the records yet (PE2.3, PE4.3).
 
 ### PE3: character and world library
 

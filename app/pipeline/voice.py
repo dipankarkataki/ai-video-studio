@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from app.core.errors import GenerationBlocked
+from app.studio import assets
 from app.studio import dialogue
 from app.ai import gemini
 from app.studio import genres
@@ -97,13 +98,18 @@ def _tts(slug: str, text: str, voice: str, out: Path, fresh: bool) -> None:
     shared = _shared_line(text, voice)           # the same line in the same voice from any earlier video
     if not fresh and shared.exists() and shared.stat().st_size > 1000:
         shutil.copyfile(shared, out)
+        cached.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(shared, cached)
+        assets.reused("voice", cached, "voice memory", text, GEMINI_TTS_MODEL)
         from app.ai import picture_memory
         picture_memory.count_saving(0.005, "voice line")
     else:
         try:
-            gemini.tts(text, voice, out)
+            with assets.about(file=cached):          # the take that stays is the cached line
+                gemini.tts(text, voice, out)
         except GenerationBlocked:    # no audio came back: once more, the same words without the delivery tag
-            gemini.tts(re.sub(r"^\[[^\]]*\]\s*", "", text), voice, out)
+            with assets.about(file=cached):
+                gemini.tts(re.sub(r"^\[[^\]]*\]\s*", "", text), voice, out)
             _log(slug, "A voice line was recorded on the second try, without its delivery tag")
         shared.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(out, shared)
@@ -126,7 +132,8 @@ def _record_beats(slug: str, d: dict, sc: dict, wav: Path, g: dict, fixes: dict,
             spoken = media.apply_pronunciations(b["text_hi"], fixes)
             seg = work / f"l{i:02}.wav"
             line_text, line_voice = dialogue.tts_text(b, spoken), dialogue.voice_for(d, b["speaker"])
-            _tts(slug, line_text, line_voice, seg, fresh)
+            with assets.about(scene=sc["id"], purpose=f"voice line {i + 1} ({b['speaker']})"):
+                _tts(slug, line_text, line_voice, seg, fresh)
             keys.append(_line_cache(slug, line_text, line_voice))
             media.change_tempo(seg, g["tempo"])
             if b["speaker"] != dialogue.NARRATOR and dialogue.reverb(sc):  # characters sound inside the scene
@@ -159,7 +166,9 @@ def _record_beats(slug: str, d: dict, sc: dict, wav: Path, g: dict, fixes: dict,
                                    sc["beats"][e["i"]]["emotion"]) for k, e in tagged])
         if bad:
             for j in bad:  # never reuse a take where the tag was read out
-                keys[[x for x, y in enumerate(timeline) if y["kind"] == "line"].index(tagged[j][0])].unlink(missing_ok=True)
+                take = keys[[x for x, y in enumerate(timeline) if y["kind"] == "line"].index(tagged[j][0])]
+                assets.rejected(take, by="studio: the delivery tag was read aloud")
+                take.unlink(missing_ok=True)
             return _record_beats(slug, d, _without_tags(sc, [tagged[j][1]["i"] for j in bad]), wav, g, fixes, fresh)
     # effects: level-matched (your files and downloads differ a lot), then the beat's volume
     for j, (p, start, vol) in enumerate(effects):

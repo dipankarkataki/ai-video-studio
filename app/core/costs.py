@@ -460,6 +460,46 @@ def bound(model: str, contents=None, config_=None) -> tuple:
 
 # ---------------------------------------------------------------- hold, then settle
 
+_watcher: contextvars.ContextVar = contextvars.ContextVar("ledger_watcher", default=None)
+
+
+@contextmanager
+def watch(on_reference):
+    """Call on_reference(kind, ref) for every hold or video request written while this block runs, before the call it
+    stands for is sent - so an asset record knows its charge even if the studio dies a moment later."""
+    token = _watcher.set(on_reference)
+    try:
+        yield
+    finally:
+        _watcher.reset(token)
+
+
+def _note(model: str, ref: str) -> None:
+    on = _watcher.get()
+    if on:
+        try:
+            on(kind_of(model), ref)
+        except Exception as e:  # noqa: BLE001 - bookkeeping never stops a call
+            logs.record("costs", e)
+
+
+def billing(refs: set) -> dict:
+    """{reference: {usd counted now, outcome}} for holds and video requests."""
+    out: dict = {}
+    if not refs:
+        return out
+    for e in lines():
+        hid = e.get("hold_id")
+        if hid in refs:
+            got = out.setdefault(hid, {"usd": 0.0, "outcome": ""})
+            got["usd"] = round(got["usd"] + e.get("usd", 0.0), 6)
+            got["outcome"] = e.get("outcome") or got["outcome"]
+    for rid, r in video_requests().items():
+        if rid in refs:
+            out[rid] = {"usd": r.get("counted_usd", 0.0), "outcome": r.get("outcome", "")}
+    return out
+
+
 def reserve(model: str, usd: float, *, agent_usd: Optional[float] = None, note: str = "",
             extra: Optional[dict] = None) -> dict:
     """Write down a call that is about to be sent, at the most it can cost. Raises BudgetStop (writing nothing) when
@@ -473,6 +513,7 @@ def reserve(model: str, usd: float, *, agent_usd: Optional[float] = None, note: 
         e = record(model, usd=usd, note=note, meters=meters,
                    extra={"hold_id": hid, "outcome": "reserved", "est_usd": round(usd, 6), **(extra or {})})
         _live.add(hid)
+    _note(model, hid)
     return {"hold_id": hid, "model": model, "usd": e["usd"], "counted": e["usd"], "at": e["at"],
             "project": e["project"], "step": e["step"], "job": e.get("job", ""), "video": e.get("video", ""),
             "meters": meters}
@@ -592,6 +633,7 @@ def open_request(model: str, est_usd: float, *, request_type: str, attempt: int,
         e = record(model, usd=est_usd, seconds=seconds, note="AI video clip", meters=meters,
                    extra={**req, "outcome": "submitted", "may_have_charged": True})
         _sending.add(req["request_id"])
+        _note(model, req["request_id"])
         return {**req, "model": model, "project": e["project"], "at": e["at"], "video": e.get("video", ""),
                 "meters": meters}
 

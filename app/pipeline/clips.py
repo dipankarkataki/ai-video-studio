@@ -5,6 +5,7 @@ from typing import List, Optional
 from app.ai import gemini
 from app.ai import llm
 from app.media import ffmpeg as media
+from app.studio import assets
 from app.studio import storage
 from app.core.config import (STILLS_MODE, VEO_CONCURRENCY, VEO_MAX_SECONDS, VEO_PRICE_PER_SECOND, VEO_USE_LAST_FRAME)
 from app.core.errors import GenerationBlocked
@@ -48,6 +49,7 @@ def approve_test_video(slug: str) -> List[str]:
     dst = storage.clip_file(slug, shot)
     keep_clip(slug, dst)
     (_p(slug) / t["file"].split("?")[0]).replace(dst)
+    assets.became(_p(slug) / t["file"].split("?")[0], dst)
     _update_shot(slug, shot["id"], clip=storage.rel(dst, slug), clip_status="done", error=None,
                  clip_seconds=t.get("seconds"))
 

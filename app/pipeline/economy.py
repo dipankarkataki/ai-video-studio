@@ -24,7 +24,7 @@ from app.core import cancel, costs, logs
 from app.core.config import GEMINI_IMAGE_MODEL
 from app.core.errors import NeedsYou
 from app.pipeline.jobs import _log, _p, _progress
-from app.studio import storage
+from app.studio import assets, storage
 
 
 class Settled(NamedTuple):
@@ -233,6 +233,15 @@ def _mark(slug: str, shot_id: str, out, fp: Optional[str]) -> None:
     storage.update(slug, fn)
 
 
+def _record(slug: str, rec: dict, name: str, shot: dict, out, prompt: str) -> None:
+    """The asset record of a picture a batch delivered. Collecting it again adds nothing."""
+    hold = costs.batch_hold(name)
+    with assets.about(shot=shot["id"], scene=shot.get("scene"), purpose="shot picture"):
+        assets.recorded("picture", out, {"id": f"batch:{rec.get('intent') or name}:{shot['id']}", "kind": "batch", "batch": name,
+                                         "ledger": [hold["hold_id"]] if hold else [], "shared_by": len(rec.get("ids", [])) or 1},
+                        prompt, GEMINI_IMAGE_MODEL, {"aspect": "16:9"})
+
+
 def _collect(slug: str, rec: dict, name: str, status: dict) -> Settled:
     """Save every picture there is, record it on its shot, only then let go of the batch, then check the pictures."""
     from app.pipeline import images
@@ -265,6 +274,7 @@ def _collect(slug: str, rec: dict, name: str, status: dict) -> Settled:
             if shot and shot.get("image_status") != "done" and (not sent or now == sent):
                 out = storage.image_file(slug, shot)
                 batch_images.save_png(data, out)
+                _record(slug, rec, name, shot, out, images._shot_prompt(d, shot, shot["image_prompt_en"]))
                 _mark(slug, sid, out, sent or now)
                 state = "saved"
                 saved.append(sid)
@@ -272,6 +282,7 @@ def _collect(slug: str, rec: dict, name: str, status: dict) -> Settled:
                 stem = storage.shot_stem(shot) if shot else f"shot-{sid}"
                 out = _p(slug) / "images" / "kept" / f"{stem}-batch-{(rec.get('intent') or 'old')[:8]}.png"
                 batch_images.save_png(data, out)
+                _record(slug, rec, name, shot or {"id": sid}, out, "")     # the words sent for it are no longer known
                 state = "kept"
                 kept.append(out.name)
             if sent:
@@ -308,6 +319,7 @@ def keep_copy(slug: str, path, stem: str) -> None:
         n += 1
         out = folder / f"{stem}-collected-{n}.png"
     shutil.copy2(path, out)
+    assets.copied(path, out)
 
 
 def leftovers(slug: str, shot_ids: List[str]) -> List[str]:

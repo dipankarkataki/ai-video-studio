@@ -10,7 +10,7 @@ from app.core.executors import KeyedSerialExecutor
 from typing import Callable, Dict, List, Optional
 
 from app.studio import channels
-from app.studio import storage
+from app.studio import assets, storage
 from app.core import cancel, costs, logs
 from app.core.errors import BudgetStop, QuotaExhausted, NeedsYou
 
@@ -292,6 +292,7 @@ def approve(slug: str, key: str, note: str = "") -> None:
                                               **({"by": "autopilot"} if auto else {})}
         d.setdefault("log", []).append({"at": time.time(), "event": f"{approver()} APPROVED: {key.replace('_', ' ')} {note}".strip()})
     storage.update(slug, fn)
+    assets.approved(slug, key, by=approver())
 
 
 def approver() -> str:
@@ -311,9 +312,11 @@ def delete_rejected(slug: str, rel_path: Optional[str], what: str) -> Optional[s
     f = _p(slug) / rel_path.split("?")[0]
     if not f.exists():
         return None
+    assets.rejected(f, by=f"{approver()}: {what}")
     if _is_clip(slug, f):
         kept = _kept_name(f)
         f.replace(kept)
+        assets.became(f, kept)
         _log(slug, f"Rejected {what} kept: {kept.relative_to(_p(slug))}")
         return str(kept.relative_to(_p(slug)))
     f.unlink()
@@ -326,6 +329,7 @@ def keep_clip(slug: str, path: Path) -> None:
     if path.exists() and _is_clip(slug, path):
         kept = _kept_name(path)
         shutil.copy2(path, kept)
+        assets.copied(path, kept)          # so its record still finds it after it is made over
         _log(slug, f"Earlier clip kept: {kept.relative_to(_p(slug))}")
 
 

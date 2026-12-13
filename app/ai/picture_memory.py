@@ -16,7 +16,6 @@ Each reuse is counted with the price it saved.
 import hashlib
 import json
 import os
-import shutil
 import threading
 import time
 from pathlib import Path
@@ -73,12 +72,8 @@ def remember(k: str, picture: Path) -> None:
     dst = _png(k)
     try:
         dst.parent.mkdir(parents=True, exist_ok=True)
-        if dst.exists() and _file_sha(dst) != _file_sha(picture):
-            from app.studio import assets
-            assets.keep_beside(dst)        # a paid picture is never written over
-        tmp = dst.with_suffix(".tmp")
-        shutil.copyfile(picture, tmp)
-        tmp.replace(dst)
+        from app.studio import assets
+        assets.put(picture, dst, aside=True)       # whole, and a picture already there is never written over
     except OSError:
         return                             # memory is a bonus - never fail a picture over it
     _maybe_prune()

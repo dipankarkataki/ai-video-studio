@@ -31,6 +31,12 @@ from app.api import takes as takes_api
 def recover_interrupted_jobs() -> None:
     """If the server stopped mid-job, mark unfinished work and reconcile the record with the files."""
     for p in storage.list_projects():
+        try:                        # finish takes, rollbacks and recordings a kill cut off, before files are compared
+            for done in takes.recover(p["slug"]):
+                storage.log(p["slug"], f"Recovered on startup: {done}")
+        except Exception as e:  # noqa: BLE001 - one damaged project never stops the studio starting
+            logs.record("assets", e)
+
         def fn(d):
             if (d.get("job") or {}).get("state") == "running" and d["job"].get("message", "").startswith("Stopping"):
                 d["job"].update(state="stopped", message="Stopped by you. Resume continues from here.")
@@ -141,6 +147,8 @@ class BudgetGuard:
             await JSONResponse({"detail": str(e)}, status_code=409)(scope, receive, send)
         except assets.Locked as e:     # likewise: a locked take is refused before anything is changed
             await JSONResponse({"detail": str(e), "locked": True}, status_code=409)(scope, receive, send)
+        except assets.Busy as e:       # and a file another step is writing
+            await JSONResponse({"detail": str(e), "busy": True}, status_code=409)(scope, receive, send)
         finally:
             if billed:
                 costs.project.reset(billed)

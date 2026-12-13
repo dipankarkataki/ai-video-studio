@@ -18,15 +18,22 @@ removes a generated file goes through keep / put / move / discard below (tests/t
 Locks (PE2.3). A locked working file cannot be written over, removed or generated again by anything - you, resume,
 Autopilot or an agent - until you unlock it: keep() and making() raise Locked, and nothing is sent to the provider.
 Lock, approval, rollback and voice-recording events are appended to the same file, under the id "slot:<path>".
+
+Concurrency and recovery (PE2.4). A working file is written by one thread at a time: writing() claims it, making()
+claims it before anything is sent, and anyone else is refused (Busy) - they do not wait, because waiting would pay for
+the same file twice. Replacements are atomic. A generation arrives in takes/…/incoming-<id>/ and leaves it only when it
+is kept, recorded and copied into place, so a folder still there at startup is a kill, and recover_files() finishes it.
 """
 import contextvars
 import hashlib
 import json
 import os
+import re
 import shutil
 import threading
 import time
 import uuid
+import wave
 from contextlib import contextmanager
 from pathlib import Path
 from typing import List, Optional
@@ -51,6 +58,45 @@ _about: contextvars.ContextVar[Optional[dict]] = contextvars.ContextVar("asset_a
 
 class Locked(NeedsYou):
     """A locked asset would have been changed. Nothing was done."""
+
+
+class Busy(NeedsYou):
+    """Something else is writing this file right now. Nothing was done."""
+
+
+_claims: dict = {}                      # (project, working file) → [thread, depth]
+_claim_lock = threading.Lock()
+
+
+def _claimed_elsewhere(slug: str, files: list) -> list:
+    me = threading.get_ident()
+    return [f for f in files if _claims.get((slug, f), [me])[0] != me]
+
+
+def _busy(files: list, what: str = "") -> "Busy":
+    return Busy(f"{what + ': ' if what else ''}{', '.join(files)} {'is' if len(files) == 1 else 'are'} being written by "
+                "another step. Nothing was changed or sent. Try again when it has finished.")
+
+
+@contextmanager
+def writing(slug: str, paths):
+    """Claim these working files while they are made or changed: all of them, or none and Busy."""
+    files = sorted({slot_of(p) for p in paths if p})
+    with _claim_lock:
+        taken = _claimed_elsewhere(slug, files)
+        if taken:
+            raise _busy(taken)
+        for f in files:
+            _claims.setdefault((slug, f), [threading.get_ident(), 0])[1] += 1
+    try:
+        yield
+    finally:
+        with _claim_lock:
+            for f in files:
+                claim = _claims[(slug, f)]
+                claim[1] -= 1
+                if not claim[1]:
+                    del _claims[(slug, f)]
 
 
 @contextmanager
@@ -108,9 +154,15 @@ def locks(slug: str) -> set:
 
 
 def require_unlocked(slug: str, paths, what: str = "") -> None:
-    """Raise Locked if any of these files is locked. Call before changing anything, so nothing is left half done."""
+    """Raise Locked if any of these files is locked, Busy if another step is writing one. Call before changing
+    anything, so nothing is left half done."""
+    files = {slot_of(p) for p in paths if p}
+    with _claim_lock:
+        taken = _claimed_elsewhere(slug, sorted(files))
+    if taken:
+        raise _busy(taken, what)
     held = locks(slug)
-    hit = sorted({slot_of(p) for p in paths if p} & held)
+    hit = sorted(files & held)
     if hit:
         raise Locked(f"{what + ': ' if what else ''}{', '.join(hit)} {'is' if len(hit) == 1 else 'are'} locked. "
                      "Nothing was changed or sent. Unlock in the Takes tab first.")
@@ -186,25 +238,38 @@ def _holds(path: Path, sha: str) -> bool:
     return path.is_file() and _sha(path) == sha
 
 
-def put(src: Path, dst: Path) -> None:
-    """Copy src over the working file dst, whole, preserving what was there."""
+def put(src: Path, dst: Path, aside: bool = False) -> None:
+    """Copy src over the working file dst, whole, preserving what was there (aside=True: a shared cache entry)."""
     src, dst = Path(src), Path(dst)
     dst.parent.mkdir(parents=True, exist_ok=True)
     with _lock:
         if dst.is_file() and dst.stat().st_size == src.stat().st_size and _sha(dst) == _sha(src):
             return
         keep(dst)
+        if aside:
+            keep_beside(dst)
         part = dst.with_name(f".{uuid.uuid4().hex}.tmp")
         shutil.copyfile(src, part)
         os.replace(part, dst)
 
 
-def move(src: Path, dst: Path) -> None:
-    """Rename a file to its new working name (a test picture becomes the shot's picture), preserving both."""
+def write(dst: Path, save) -> None:
+    """Have save(path) produce the new content of dst beside it, then swap it in whole, preserving what was there."""
+    dst = Path(dst)
+    part = dst.with_name(f".{uuid.uuid4().hex}.tmp{dst.suffix}")
+    save(part)
     with _lock:
         keep(dst)
-        keep(src)
-        Path(src).replace(dst)
+        os.replace(part, dst)
+
+
+def stash(slug: str, src: Path, rel: str) -> str:
+    """Keep a finished file under takes/ for the working file it is about to become. Returns its place."""
+    sha = _sha(src)
+    take = _take_path(slug, rel, sha)
+    take.parent.mkdir(parents=True, exist_ok=True)
+    _add(Path(src), take)
+    return take.relative_to(storage.project_dir(slug)).as_posix()
 
 
 def discard(path: Path) -> None:
@@ -370,36 +435,42 @@ def making(kind: str, out: Path, prompt: str, model: str, settings: Optional[dic
         yield out
         return
     slug, rel = where
-    settings = dict(settings or {})
-    if inputs:
-        settings["inputs"] = _refs(slug, inputs)
-    aid = _create(slug, kind, rel, {"id": f"live:{uuid.uuid4().hex}", "kind": "live"}, prompt, model, settings)
-    arriving = storage.project_dir(slug) / TAKES / Path(rel).parent / f"incoming-{aid[2:]}"
-    arriving.mkdir(parents=True, exist_ok=True)
-    incoming = arriving / out.name              # whatever arrives stays here if anything goes wrong
+    out_at = locate(out)
+    working = [rel] + ([out_at[1]] if out_at and Path(out_at[1]).parts[0] != "work" else [])
+    with writing(slug, working):              # nothing else writes this file until the take is in place
+        _refuse_locked(final)
+        settings = dict(settings or {})
+        if inputs:
+            settings["inputs"] = _refs(slug, inputs)
+        aid = _create(slug, kind, rel, {"id": f"live:{uuid.uuid4().hex}", "kind": "live"}, prompt, model, settings)
+        arriving = storage.project_dir(slug) / TAKES / Path(rel).parent / f"incoming-{aid[2:]}"
+        arriving.mkdir(parents=True, exist_ok=True)
+        incoming = arriving / out.name              # whatever arrives stays here if anything goes wrong
 
-    def charge(of: str, ref: str) -> None:
-        if of == KINDS[kind]:
-            _event(slug, aid, "charge", ledger=ref)
+        def charge(of: str, ref: str) -> None:
+            if of == KINDS[kind]:
+                _event(slug, aid, "charge", ledger=ref)
 
-    with costs.watch(charge):
+        with costs.watch(charge):
+            try:
+                yield incoming
+            except BaseException as e:
+                _quietly(slug, aid, "failed", error=f"{type(e).__name__}: {e}"[:300])
+                _drop_if_empty(arriving)
+                raise
+        sha = _sha(incoming)
+        take = _take_path(slug, rel, sha)
+        _add(incoming, take)
         try:
-            yield incoming
-        except BaseException as e:
-            _quietly(slug, aid, "failed", error=f"{type(e).__name__}: {e}"[:300])
+            _event(slug, aid, "made", path=rel, sha256=sha, bytes=take.stat().st_size,
+                   take=take.relative_to(storage.project_dir(slug)).as_posix())
+        except Exception as e:  # noqa: BLE001 - the picture is paid for and on disk; the record still names it
+            logs.record("assets", e)
+        try:
+            put(take, out)
+        finally:                    # only a kill leaves the arrived copy behind, for recover_files() to finish
+            incoming.unlink(missing_ok=True)        # the same bytes are in `take`
             _drop_if_empty(arriving)
-            raise
-    sha = _sha(incoming)
-    take = _take_path(slug, rel, sha)
-    _add(incoming, take)
-    incoming.unlink()                                   # the same bytes are in `take`
-    _drop_if_empty(arriving)
-    try:
-        _event(slug, aid, "made", path=rel, sha256=sha, bytes=take.stat().st_size,
-               take=take.relative_to(storage.project_dir(slug)).as_posix())
-    except Exception as e:  # noqa: BLE001 - the picture is paid for and on disk; the record still names it
-        logs.record("assets", e)
-    put(take, out)
 
 
 def _drop_if_empty(folder: Path) -> None:
@@ -504,6 +575,68 @@ def approved(slug: str, step: str, by: str = "creator") -> None:
                     _event(slug, a["id"], "approved", by=by)
     except Exception as e:  # noqa: BLE001 - an approval never fails over its bookkeeping
         logs.record("assets", e)
+
+
+# ------------------------------------------------------------------ after a kill
+
+PARTIAL = re.compile(r"\.[0-9a-f]{32}\.tmp(\.\w+)?")          # our own half-written copies; their source still exists
+
+
+def _whole(path: Path) -> bool:
+    """Did all of it arrive?"""
+    try:
+        if path.suffix.lower() in (".png", ".jpg", ".jpeg"):
+            from PIL import Image
+            with Image.open(path) as img:
+                img.load()
+        elif path.suffix.lower() == ".wav":
+            with wave.open(str(path), "rb") as w:
+                n = w.getnframes()
+                return n > 0 and len(w.readframes(n)) == n * w.getnchannels() * w.getsampwidth()
+        else:
+            from app.media import ffmpeg          # decoded to the end: a cut-off clip can still state its full length
+            ffmpeg.run(["-xerror", "-i", str(path), "-f", "null", "-"])
+        return True
+    except Exception:  # noqa: BLE001 - unreadable = incomplete
+        return False
+
+
+def recover_files(slug: str) -> List[dict]:
+    """Finish what a kill cut off, at startup only (nothing is running). A whole arrived file is kept and recorded, and
+    put in place only if nothing stands there; a partial one is left as it is and marked failed. Returns the records
+    finished, each with "sha256". Running it again does nothing."""
+    root = storage.project_dir(slug)
+    if not (root / FILE).is_file() and not (root / TAKES).is_dir():
+        return []                                   # a project from before records: not looked into
+    for f in root.rglob(".*.tmp*"):
+        if PARTIAL.fullmatch(f.name) and f.is_file():
+            f.unlink()
+    found = []
+    known = {a["id"]: a for a in records(slug)}
+    for folder in sorted((root / TAKES).rglob("incoming-*")):
+        a = known.get("a_" + folder.name.split("-", 1)[1])
+        files = sorted(folder.iterdir()) if folder.is_dir() else []
+        if not files:
+            _drop_if_empty(folder)
+        if not files or not a or a.get("failed") is not None:
+            continue
+        arrived = files[0]
+        if not _whole(arrived):
+            _event(slug, a["id"], "failed", error="Interrupted before the whole file had arrived")
+            continue
+        sha = _sha(arrived)
+        take = _take_path(slug, a["path"], sha)
+        _add(arrived, take)
+        if not a.get("made"):
+            _event(slug, a["id"], "made", path=a["path"], sha256=sha, bytes=take.stat().st_size,
+                   take=take.relative_to(root).as_posix(), recovered=True)
+        slot = root / a["path"]
+        if not slot.is_file() and slot_of(a["path"]) not in locks(slug):
+            put(take, slot)
+        arrived.unlink()                            # the same bytes are in `take`
+        _drop_if_empty(folder)
+        found.append({**a, "sha256": sha})
+    return found
 
 
 # ------------------------------------------------------------------ reading

@@ -47,16 +47,19 @@ def approve_test_video(slug: str) -> List[str]:
     t = d["test"]["video"]
     shot = storage.find_shot(d, t["shot_id"])
     dst = storage.clip_file(slug, shot)
-    keep_clip(slug, dst)
-    assets.move(_p(slug) / t["file"].split("?")[0], dst)
-    assets.became(_p(slug) / t["file"].split("?")[0], dst)
-    _update_shot(slug, shot["id"], clip=storage.rel(dst, slug), clip_status="done", error=None,
-                 clip_seconds=t.get("seconds"))
+    test = _p(slug) / t["file"].split("?")[0]
+    with assets.writing(slug, takes.shot_slots(shot)[1:]):
+        keep_clip(slug, dst)
+        assets.put(test, dst)                # copied first and removed last: a kill in between can be approved again
+        assets.became(test, dst)
+        _update_shot(slug, shot["id"], clip=storage.rel(dst, slug), clip_status="done", error=None,
+                     clip_seconds=t.get("seconds"))
 
     def fn(x):
         x["test"]["video"].update(status="approved", file=None)
         x["stage"] = "clips"
     storage.update(slug, fn)
+    assets.discard(test)
     approve(slug, "test_video", f"(shot {shot['id']}, attempt #{t['n']})")
     return [s["id"] for s in storage.all_shots(storage.load(slug)) if s.get("clip_status") != "done"]
 
@@ -88,10 +91,11 @@ def _animate(slug: str, shot_id: str, out: Path) -> None:
 def _render_clip(slug: str, shot_id: str) -> None:
     shot = storage.find_shot(storage.load(slug), shot_id)
     out = storage.clip_file(slug, shot)
-    keep_clip(slug, out)
-    _animate(slug, shot_id, out)
-    _update_shot(slug, shot_id, clip=storage.rel(out, slug), clip_status="done", error=None,
-                 clip_seconds=round(media.duration(out), 2))
+    with assets.writing(slug, takes.shot_slots(shot)[1:]):
+        keep_clip(slug, out)
+        _animate(slug, shot_id, out)
+        _update_shot(slug, shot_id, clip=storage.rel(out, slug), clip_status="done", error=None,
+                     clip_seconds=round(media.duration(out), 2))
 
 
 def generate_clips(slug: str, shot_ids: List[str], then_assemble: bool = True) -> None:
@@ -111,8 +115,9 @@ def generate_clips(slug: str, shot_ids: List[str], then_assemble: bool = True) -
 def reject_clip_now(slug: str, shot_id: str) -> None:
     shot = storage.find_shot(storage.load(slug), shot_id)
     assets.require_unlocked(slug, takes.shot_slots(shot)[1:], f"Shot {shot_id}")
-    kept = delete_rejected(slug, shot.get("clip"), f"clip of shot {shot_id}")
-    _update_shot(slug, shot_id, **({"kept_clips": [*shot.get("kept_clips", []), kept]} if kept else {}), clip=None, clip_status="running", clip_seconds=None, error=None)
+    with assets.writing(slug, takes.shot_slots(shot)[1:]):
+        kept = delete_rejected(slug, shot.get("clip"), f"clip of shot {shot_id}")
+        _update_shot(slug, shot_id, **({"kept_clips": [*shot.get("kept_clips", []), kept]} if kept else {}), clip=None, clip_status="running", clip_seconds=None, error=None)
 
 
 def regenerate_clip(slug: str, shot_id: str, feedback: str = "", prompt: Optional[str] = None) -> None:

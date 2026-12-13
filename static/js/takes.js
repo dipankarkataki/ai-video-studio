@@ -66,7 +66,7 @@ function takesBody() {
     </div>
     ${d ? `<div class="take-grid" id="tkGrid">${d.takes.map((t, i) => takeCard(d, t, d.takes.length - i)).join("")}</div>
       <details class="card"><summary class="meta">History of this ${esc(d.slot.type)} (${d.history.length})</summary>
-        ${d.history.slice().reverse().map((e) => `<div class="meta">${new Date(e.at * 1000).toLocaleString()} · ${esc({ voiceover: "recorded", used: "earlier take put back in use" }[e.event] || e.event)}${e.by ? ` by ${esc(e.by)}` : ""}</div>`).join("") || `<div class="meta">Nothing yet.</div>`}</details>` : ""}`;
+        ${d.history.slice().reverse().map((e) => `<div class="meta">${new Date(e.at * 1000).toLocaleString()} · ${esc({ voiceover: "recorded", used: "earlier take put back in use", abandoned: "going back was interrupted before the file changed" }[e.event] || e.event)}${e.by ? ` by ${esc(e.by)}` : ""}</div>`).join("") || `<div class="meta">Nothing yet.</div>`}</details>` : ""}`;
 }
 
 function tabTakes() {

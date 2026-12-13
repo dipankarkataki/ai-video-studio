@@ -17,7 +17,7 @@ from app.studio import series
 from app.media import sfx
 from app.studio import storage
 from app.core.config import GEMINI_FAST_MODEL, GEMINI_TTS_MODEL, ROOT
-from app.pipeline.jobs import _log, _p, _progress, delete_rejected
+from app.pipeline.jobs import _log, _p, _progress
 
 
 def cast_characters(slug: str, only_missing: bool = True) -> None:
@@ -111,8 +111,7 @@ def _tts(slug: str, text: str, voice: str, out: Path, fresh: bool) -> None:
                 gemini.tts(re.sub(r"^\[[^\]]*\]\s*", "", text), voice, out)
             _log(slug, "A voice line was recorded on the second try, without its delivery tag")
         shared.parent.mkdir(parents=True, exist_ok=True)
-        assets.keep_beside(shared)          # an earlier recording of these words is set aside, not written over
-        shutil.copyfile(out, shared)
+        assets.put(out, shared, aside=True)  # whole; an earlier recording of these words is set aside
     assets.put(out, cached)
 
 
@@ -216,6 +215,43 @@ def _without_tags(sc: dict, beat_idx: List[int]) -> dict:
     return sc
 
 
+def _record_scene(slug: str, d: dict, sc: dict, voice: str, g: dict, fixes: dict, fresh: bool) -> None:
+    """One scene. It is mixed aside and only then put in place, so a kill leaves the earlier recording whole; its
+    timing is written down first, so a kill between the two is repaired at startup."""
+    wav = _p(slug) / "audio" / f"scene-{sc['id']:03}.wav"
+    wav.parent.mkdir(exist_ok=True)
+    effects = wav.with_name(wav.stem + "-sfx.wav")
+    if sc.get("audio"):
+        takes.note_voice(slug, sc, sc.get("voice") or voice)   # its timing and words, so it can be used again
+    mixing = _p(slug) / "work" / f"mix-{sc['id']:03}"
+    shutil.rmtree(mixing, ignore_errors=True)
+    mixing.mkdir(parents=True)
+    mixed = mixing / wav.name
+    if sc.get("beats"):
+        fields = _record_beats(slug, d, sc, mixed, g, fixes, fresh)
+    else:
+        spoken = media.apply_pronunciations(sc["narration_hi"], fixes)
+        _tts(slug, spoken, voice, mixed, fresh)
+        media.change_tempo(mixed, g["tempo"])  # genre pacing (e.g. slower horror, faster comedy)
+        fields = {"audio_duration": round(media.duration(mixed), 3), "spoken_text": spoken, "timeline": None,
+                  "sfx_audio": None, "_lines": [_line_cache(slug, spoken, voice)]}
+    lines = [assets._sha(p) for p in fields.pop("_lines", []) if p.is_file()]
+    mixed_effects = mixing / effects.name
+    takes.note_mix(slug, sc["id"], mixed, mixed_effects if fields.get("sfx_audio") else None, fields, voice, lines)
+    assets.put(mixed, wav)
+    if fields.get("sfx_audio"):
+        assets.put(mixed_effects, effects)
+    else:
+        assets.discard(effects)
+
+    def fn(data):
+        s = next(x for x in data["script"]["scenes"] if x["id"] == sc["id"])
+        s.update(audio=f"audio/{wav.name}", audio_v=int(time.time()), voice=voice, **fields,
+                 scene_duration=round(fields["audio_duration"] + g["pause"], 3))
+    storage.update(slug, fn)
+    shutil.rmtree(mixing, ignore_errors=True)
+
+
 def record_voice(slug: str, scene_ids: Optional[List[int]] = None, fresh: bool = False) -> None:
     """Record the voice of all scenes (or `scene_ids`). Unchanged lines reuse their recording unless `fresh`."""
     d = storage.load(slug)
@@ -236,31 +272,8 @@ def record_voice(slug: str, scene_ids: Optional[List[int]] = None, fresh: bool =
     scenes = [sc for sc in d["script"]["scenes"] if sc["id"] in ids]
     for i, sc in enumerate(scenes):
         _progress(slug, i, len(scenes), f"Recording Hindi voice-over: scene {sc['id']} ({i + 1}/{len(scenes)})")
-        wav = _p(slug) / "audio" / f"scene-{sc['id']:03}.wav"
-        wav.parent.mkdir(exist_ok=True)
-        if sc.get("audio"):
-            takes.note_voice(slug, sc, sc.get("voice") or voice)  # its timing and words, so it can be used again
-        assets.keep(wav)                                        # the recording there is now is about to be made over
-        assets.keep(wav.with_name(wav.stem + "-sfx.wav"))
-        if sc.get("audio") and scene_ids is not None:
-            delete_rejected(slug, sc["audio"], f"voice-over of scene {sc['id']}")
-        delete_rejected(slug, sc.get("sfx_audio"), f"sound effects of scene {sc['id']}")
-        if sc.get("beats"):
-            fields = _record_beats(slug, d, sc, wav, g, fixes, fresh)
-        else:
-            spoken = media.apply_pronunciations(sc["narration_hi"], fixes)
-            _tts(slug, spoken, voice, wav, fresh)
-            media.change_tempo(wav, g["tempo"])  # genre pacing (e.g. slower horror, faster comedy)
-            fields = {"audio_duration": round(media.duration(wav), 3), "spoken_text": spoken, "timeline": None,
-                      "sfx_audio": None, "_lines": [_line_cache(slug, spoken, voice)]}
-        lines = [assets._sha(p) for p in fields.pop("_lines", []) if p.is_file()]
-
-        def fn(data, sid=sc["id"], wav=wav, fields=fields):
-            s = next(x for x in data["script"]["scenes"] if x["id"] == sid)
-            s.update(audio=f"audio/{wav.name}", audio_v=int(time.time()), voice=voice, **fields,
-                     scene_duration=round(fields["audio_duration"] + g["pause"], 3))
-        storage.update(slug, fn)
-        takes.note_voice(slug, next(x for x in storage.load(slug)["script"]["scenes"] if x["id"] == sc["id"]), voice, lines)
+        with assets.writing(slug, [takes.scene_voice(sc["id"])]):       # one recording of a scene at a time
+            _record_scene(slug, d, sc, voice, g, fixes, fresh)
     if scene_ids is not None:
         storage.update(slug, lambda x: x["final"].__setitem__("stale", True) if x.get("final") else None)
     _log(slug, f"Voice-over recorded ({voice}): " + (f"scenes {scene_ids}" if scene_ids else "all scenes"))

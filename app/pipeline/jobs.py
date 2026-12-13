@@ -375,7 +375,7 @@ def _parallel(slug: str, ids: List[str], fn, workers: int, label: str, status_ke
             sid = futures[fut]
             try:
                 fut.result()
-            except (cancel.Stopped, BudgetStop) as e:   # not a failure: the shot goes back to 'not done'
+            except (cancel.Stopped, BudgetStop, assets.Locked, assets.Busy) as e:   # not a failure: back to 'not done'
                 stopped = e
                 _update_shot(slug, sid, **{status_key: "pending"})
                 continue

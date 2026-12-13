@@ -42,6 +42,11 @@ def _keep_style_ref(slug: str, sc: dict) -> None:
 
 
 def _delete_scene_media(slug: str, sc: dict, why: str, audio: bool = True) -> None:
+    with assets.writing(slug, takes.scene_slots(sc)[0 if audio else 1:]):
+        _remove_scene_media(slug, sc, why, audio)
+
+
+def _remove_scene_media(slug: str, sc: dict, why: str, audio: bool) -> None:
     _keep_style_ref(slug, sc)
     if audio:
         delete_rejected(slug, sc.get("audio"), f"voice-over of scene {sc['id']} ({why})")

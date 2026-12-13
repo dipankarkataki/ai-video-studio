@@ -5,6 +5,8 @@ The narration is made once per wording + voice and reused by every video (worksp
 doesn't pay for the same disclaimer twice. If the voice can't be made, the clip is shown silently.
 """
 import hashlib
+import os
+import uuid
 from pathlib import Path
 from typing import Optional
 
@@ -76,10 +78,12 @@ def narration(text: str, voice: str) -> Optional[Path]:
     if out.exists():
         return out
     CACHE.mkdir(parents=True, exist_ok=True)
+    part = CACHE / f".{uuid.uuid4().hex}.tmp.wav"       # another video may be reading: it appears whole or not at all
     try:
-        gemini.tts(text, voice, out)
+        gemini.tts(text, voice, part)
+        os.replace(part, out)
     except Exception:  # noqa: BLE001 - a silent card is still a disclaimer
-        out.unlink(missing_ok=True)
+        part.unlink(missing_ok=True)
         return None
     return out
 

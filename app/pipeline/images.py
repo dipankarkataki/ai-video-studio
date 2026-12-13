@@ -265,9 +265,11 @@ def approve_test_image(slug: str) -> List[str]:
     t = d["test"]["image"]
     shot = storage.find_shot(d, t["shot_id"])
     dst = storage.image_file(slug, shot)
-    assets.move(_p(slug) / t["file"].split("?")[0], dst)
-    assets.became(_p(slug) / t["file"].split("?")[0], dst)
-    _update_shot(slug, shot["id"], image=storage.rel(dst, slug), image_status="done", error=None)
+    test = _p(slug) / t["file"].split("?")[0]
+    with assets.writing(slug, takes.shot_slots(shot)[:1]):
+        assets.put(test, dst)                # copied first and removed last: a kill in between can be approved again
+        assets.became(test, dst)
+        _update_shot(slug, shot["id"], image=storage.rel(dst, slug), image_status="done", error=None)
 
     def fn(x):
         if not (x.get("style_ref") and "style-ref" in x["style_ref"]):  # later parts keep part 1's look
@@ -275,6 +277,7 @@ def approve_test_image(slug: str) -> List[str]:
         x["test"]["image"].update(status="approved", file=None)
         x["stage"] = "images"
     storage.update(slug, fn)
+    assets.discard(test)
     if not series.asset(d, "style"):
         series.save_asset(d, "style", dst)
     approve(slug, "test_image", f"(shot {shot['id']}, attempt #{t['n']})")
@@ -340,10 +343,11 @@ def _inspect(out: Path, args: tuple, sheets: List[tuple]) -> dict:
 def _render_image(slug: str, shot_id: str, fresh: bool = False) -> None:
     shot = storage.find_shot(storage.load(slug), shot_id)
     out = storage.image_file(slug, shot)
-    _draw(slug, shot_id, out, fresh=fresh)
-    qa = inspect_and_fix(slug, shot_id, out)
-    _update_shot(slug, shot_id, image=storage.rel(out, slug), image_status="done", error=None,
-                 focus=qa.get("focus", []), qa={k: qa[k] for k in ("ok", "fix", "auto_fixed") if qa.get(k) is not None})
+    with assets.writing(slug, takes.shot_slots(shot)[:1]):       # drawn, checked and recorded by one writer
+        _draw(slug, shot_id, out, fresh=fresh)
+        qa = inspect_and_fix(slug, shot_id, out)
+        _update_shot(slug, shot_id, image=storage.rel(out, slug), image_status="done", error=None,
+                     focus=qa.get("focus", []), qa={k: qa[k] for k in ("ok", "fix", "auto_fixed") if qa.get(k) is not None})
 
 
 def _unlocked(slug: str, shot_ids: List[str]) -> List[str]:
@@ -358,6 +362,7 @@ def _unlocked(slug: str, shot_ids: List[str]) -> List[str]:
 
 
 def generate_images(slug: str, shot_ids: List[str]) -> None:
+    shot_ids = list(dict.fromkeys(shot_ids))      # never two workers on one picture
     settled = economy.settle(slug)          # an outstanding batch is dealt with before anything is reused or drawn
     shot_ids = _unlocked(slug, shot_ids)
     if not shot_ids:
@@ -487,6 +492,11 @@ def reject_image_now(slug: str, shot_id: str) -> None:
     d = storage.load(slug)
     shot = storage.find_shot(d, shot_id)
     assets.require_unlocked(slug, takes.shot_slots(shot), f"Shot {shot_id}")     # both, before either is touched
+    with assets.writing(slug, takes.shot_slots(shot)):
+        _reject_image(slug, shot, shot_id)
+
+
+def _reject_image(slug: str, shot: dict, shot_id: str) -> None:
     delete_rejected(slug, shot.get("image"), f"image of shot {shot_id}")
     kept = delete_rejected(slug, shot.get("clip"), f"clip of shot {shot_id} (its image was rejected)")
     if kept:

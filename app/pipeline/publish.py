@@ -177,8 +177,8 @@ def _norm_text(t: str) -> str:
 
 def _save_jpg(src: Path, dst: Path) -> None:
     from PIL import Image
-    assets.keep(dst)
-    Image.open(src).convert("RGB").resize((1280, 720)).save(dst, "JPEG", quality=90)  # YouTube: 1280x720, <2MB
+    img = Image.open(src).convert("RGB").resize((1280, 720))             # YouTube: 1280x720, <2MB
+    assets.write(dst, lambda part: img.save(part, "JPEG", quality=90))
 
 
 def _fit_jpg(src: Path, dst: Path, size) -> None:
@@ -193,8 +193,8 @@ def _fit_jpg(src: Path, dst: Path, size) -> None:
     else:
         nh = int(w * H / W)
         img = img.crop((0, (h - nh) // 2, w, (h - nh) // 2 + nh))
-    assets.keep(dst)
-    img.resize(size, Image.LANCZOS).save(dst, "JPEG", quality=92, optimize=True)
+    img = img.resize(size, Image.LANCZOS)
+    assets.write(dst, lambda part: img.save(part, "JPEG", quality=92, optimize=True))
 
 
 def add_title(slug: str, text: str, tries: int = 3, base: Optional[Path] = None, out: Optional[Path] = None,
@@ -283,8 +283,7 @@ def _social_plain(src: Path, dst: Path, spec: dict, slug: str) -> None:
         bg = img.resize((bgw, H)).crop(((bgw - W) // 2, 0, (bgw - W) // 2 + W, H)).filter(ImageFilter.GaussianBlur(40))
         fg = img.resize((W, int(img.height * W / img.width)), Image.LANCZOS)
         bg.paste(fg, (0, int(H * 0.42) - fg.height // 2))
-        assets.keep(dst)
-        bg.save(dst, "JPEG", quality=92, optimize=True)
+        assets.write(dst, lambda part: bg.save(part, "JPEG", quality=92, optimize=True))
     finally:
         tmp.unlink(missing_ok=True)
 

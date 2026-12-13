@@ -416,8 +416,8 @@ def t_edit_shot_prompt(slug: str, a: dict) -> str:
 
 def _to_png(src: Path, dst: Path, fit: bool) -> None:
     img = Image.open(src).convert("RGB")
-    assets.keep(dst)                       # e.g. a drawn character sheet that your picture replaces
-    (_fit_16x9(img) if fit else img).save(dst, "PNG")
+    img = _fit_16x9(img) if fit else img   # what it replaces (e.g. a drawn character sheet) is preserved
+    assets.write(dst, lambda part: img.save(part, "PNG"))
 
 
 def t_use_upload(slug: str, a: dict) -> str:
@@ -489,16 +489,17 @@ def t_use_upload(slug: str, a: dict) -> str:
         refused = _kept_safe(slug, takes.shot_slots(sh), f"Replacing the picture of shot {target}")
         if refused:
             return refused
-        pipeline.delete_rejected(slug, sh.get("image"), f"image of shot {target} (replaced by upload)")
-        if sh.get("clip"):
-            pipeline.delete_rejected(slug, sh["clip"], f"clip of shot {target} (its image was replaced)")
-        dst = storage.image_file(slug, sh)
-        _to_png(src, dst, fit=True)
+        with assets.writing(slug, takes.shot_slots(sh)):
+            pipeline.delete_rejected(slug, sh.get("image"), f"image of shot {target} (replaced by upload)")
+            if sh.get("clip"):
+                pipeline.delete_rejected(slug, sh["clip"], f"clip of shot {target} (its image was replaced)")
+            dst = storage.image_file(slug, sh)
+            _to_png(src, dst, fit=True)
 
-        def fn(x):
-            storage.find_shot(x, target).update(image=storage.rel(dst, slug), image_status="done",
-                                                clip=None, clip_status="pending", error=None)
-        storage.update(slug, fn)
+            def fn(x):
+                storage.find_shot(x, target).update(image=storage.rel(dst, slug), image_status="done",
+                                                    clip=None, clip_status="pending", error=None)
+            storage.update(slug, fn)
         return f"Shot {target} now uses your image (cropped to 16:9). Re-assemble to see it in the video."
 
     if purpose == "reference_material":

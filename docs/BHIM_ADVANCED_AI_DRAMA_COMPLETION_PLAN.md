@@ -2,7 +2,7 @@
 
 13 December 2026, at commit `124fea6`. **The authoritative completion plan. It authorizes nothing by itself.** Each milestone needs its own authorization under [the engineering protocol](BHIM_AEP.md).
 
-**Status:** decisions D1 to D6 approved. **F1 is accepted and closed**, verified with fakes only ([report](#f1-verification)). **F2 is accepted and closed** (commit `1bcf72e`, [report](#f2-verification)). **PE2.1 is accepted and closed** (commit `a7ec890`, [report](#pe21-verification)). **PE2.2 is accepted and closed** (commit `e5c77df`, verified with fakes only, [report](#pe22-verification)). **PE2.3 is accepted and closed**, verified with fakes only ([report](#pe23-verification)). **PE2.4 and PE3 are not started.** Economy stays switched off until separately authorized.
+**Status:** decisions D1 to D6 approved. **F1 is accepted and closed**, verified with fakes only ([report](#f1-verification)). **F2 is accepted and closed** (commit `1bcf72e`, [report](#f2-verification)). **PE2.1 is accepted and closed** (commit `a7ec890`, [report](#pe21-verification)). **PE2.2 is accepted and closed** (commit `e5c77df`, verified with fakes only, [report](#pe22-verification)). **PE2.3 is accepted and closed** (commit `ecea5a2`), verified with fakes only ([report](#pe23-verification)). **PE2.4 is accepted and closed**, verified with fakes only ([report](#pe24-verification)). **PE3 is not started.** Economy stays switched off until separately authorized.
 
 This is the one place for what remains. It replaces the PE2–PE8 outline in [the production engine roadmap](BHIM_PRODUCTION_ENGINE_ROADMAP.md), which stays as the record of PE0 and PE1. It does not change [the master implementation roadmap](BHIM_IMPLEMENTATION_ROADMAP.md), which is on hold.
 
@@ -69,7 +69,7 @@ Last full run: 675 passed, 0 failed, 0 skipped. Commits are local; the GitHub CI
 **Outstanding limitations and unverified areas (after PE2.3):**
 - **Unverified against live providers & CI:** all verification from PE0 through PE2.3 used fake providers locally on macOS; live Google billing (including cancelled batches, 429s, and estimate shortfalls) and Linux GitHub Actions CI remain unverified.
 - **Take deletion & disk growth (D4):** individual takes cannot yet be deleted through the Library, and `takes/` disk usage is not reported separately from working files.
-- **Concurrency & crash recovery (PE2.4):** two concurrent jobs writing the same asset and mid-take crash recovery are not started; PE2.3 currently refuses take actions while a step is running.
+- **Concurrency & crash recovery (PE2.4):** implemented, awaiting acceptance; its limits are in [the PE2.4 report](#pe24-verification).
 - **PE2.3 scope limits:** voice locks cover the scene recording and `-sfx.wav` track (not background-sound settings, subtitles, or assembly); voice takes are per scene rather than per dialogue line (`PE5.1`); pre-PE2.3 voice recordings restored from `takes/` lose saved line timings; replanned shots reusing shot numbers share a slot's take list; locks stop studio actions only, not external tools or whole-project deletion; previously lost assets cannot be recovered.
 - **Separate open issues:** `U4` (studio-wide default intro/ending/logo overwrite) and `youtube._write` concurrent temp-file collision ([M1 report](BHIM_M1_REPORT.md)).
 
@@ -251,7 +251,43 @@ The record is written before the provider is asked; if it cannot be written, not
 - Shot numbers are reused when a scene is planned again, so a shot's takes can include pictures of an earlier plan; the prompt shows which.
 - A lock stops the studio, not a tool that writes to the folder directly. It is not a lock against deleting the whole video.
 - Takes cannot be deleted through the Library; disk use keeps growing. Previously lost assets cannot be recovered.
-- Whether two jobs can write one file at the same moment is PE2.4. PE2.3 refuses take actions while a step is running.
+- Two writers of one file are handled by PE2.4. Take actions are still refused while a step is running.
+
+#### PE2.4 verification
+
+**What changed.** No new store or queue: `app/studio/assets.py`, `app/studio/takes.py` and the existing job runner.
+
+| Problem | Now |
+|---|---|
+| A job, a button or the assistant could write one file at the same time | A working file is claimed by one writer at a time. A second writer is refused before anything is sent (it does not wait, which would pay twice). The page says the file is being written |
+| Two clicks on "Reject & redraw" could start two paid redraws | One starts; the other is refused |
+| The voice mix was written straight onto the recording in use | Mixed aside, then swapped in whole |
+| Test picture or clip approval moved the file before recording it | Copied, recorded, then removed |
+| Publish pictures, the picture memory, shared voice and disclaimer caches were written in place | Appear whole or not at all |
+
+**After a kill, at the next start** (only where there is evidence of an interrupted operation; running it twice changes nothing):
+
+| Killed | Recovery |
+|---|---|
+| Before the whole file had arrived | Partial file stays under `takes/…/incoming-…`, the take reads failed; asked for again. The first charge stays counted |
+| After it arrived, before it was kept, recorded or placed | Kept and recorded; placed only if nothing stands there and it is not locked; not paid for again |
+| Placed, before `project.json` was saved | The picture is inspected rather than redrawn; a clip or test take is attached |
+| During a voice re-recording | The earlier recording stays whole, or the record is brought up to the new one |
+| During "Use this take" | Finished if the file had changed; otherwise dropped |
+
+**Results.** 873 passed, 0 failed, 0 skipped from a fresh copy (839 before, 34 in `tests/test_pe24.py`), outside connections blocked and none attempted; `ruff check` and page syntax clean. Overlaps were forced between threads; kills were real (a child process exiting with no cleanup) at each step of a picture, clip, voice recording, approval and rollback, over fake providers. 20 protections were broken on purpose and the tests caught every one (the first run missed two; tests were strengthened). Startup recovery, run over the 17 real projects with writing blocked, found nothing to do. No browser run: the only page change is one history label.
+
+**Behaviour changes to accept.**
+- An action on a file that another step is writing is refused with that message, instead of running over it.
+- Starting the studio after a crash can now change a project: it finishes the interrupted take and notes it in the project's log.
+
+**Limits.**
+- Verified with fakes on macOS only. How Google bills a request cut off by a crash remains unverified.
+- Claims are held by the running studio. A second studio on the same projects folder is already refused; other programs are not stopped.
+- Two identical requests queued one after the other (for example "re-record" clicked twice) both run. Removing duplicate queued work is PE4.2.
+- A kill in the middle of removing or re-planning a scene leaves its shots unfinished, so Resume draws them again; the earlier pictures are in Takes.
+- Recovery runs only when the studio starts. It covers takes, rollbacks and voice records, not assembled videos or files in BHIM chats.
+- One PE2.2 test that expected 12 simultaneous takes of one file now draws 12 different files, because that overlap is refused.
 
 ### PE3: character and world library
 

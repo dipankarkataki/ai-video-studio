@@ -321,13 +321,13 @@ def test_if_a_file_cannot_be_preserved_it_is_not_touched(studio, net):
 # ------------------------------------------------------------------ concurrency
 
 def test_takes_made_at_once_are_all_kept(studio, net):
+    """Different files at once (one file at once is refused since PE2.4, see test_pe24)."""
     slug = project()
-    out = storage.project_dir(slug) / "images" / "a.png"
     errors = []
 
     def one(i):
         try:
-            draw(slug, prompt=f"take {i}", fresh=True)
+            draw(slug, f"{i}.png", f"take {i}", fresh=True)
         except Exception as e:  # noqa: BLE001
             errors.append(e)
     threads = [threading.Thread(target=one, args=(i,)) for i in range(12)]
@@ -336,7 +336,7 @@ def test_takes_made_at_once_are_all_kept(studio, net):
     for t in threads:
         t.join()
     got = assets.load(slug)
-    assert not errors and len(got) == 12 and len({a["file"] for a in got}) == 12 and out.exists()
+    assert not errors and len(got) == 12 and len({a["file"] for a in got}) == 12
     assert not list(storage.project_dir(slug).rglob("*.tmp")) and not list(storage.project_dir(slug).rglob("incoming-*"))
     assert_consistent(slug)
 
@@ -375,7 +375,6 @@ def test_the_library_shows_takes_and_will_not_delete_them(studio, web, net):
 # put, move, discard), or works on temporary, rendered, user-managed or bookkeeping files - never on a generated take.
 # A new entry fails the test below: route it through app/studio/assets.py, or add it here having checked the same.
 REVIEWED = """
-studio/assets:_drop_if_empty rmdir 1
 ai/batch_images:save_png image-save 1
 ai/batch_images:save_png rename 1
 ai/batch_images:submit unlink 1
@@ -385,8 +384,6 @@ ai/gemini:_speak write_bytes 1
 ai/gemini:_video write_bytes 2
 ai/gemini:ref_jpeg image-save 1
 ai/picture_memory:prune unlink 1
-ai/picture_memory:remember copyfile 1
-ai/picture_memory:remember rename 1
 api/bhim:bhim_delete_session rmtree 1
 api/bhim:bhim_remove_tool rmtree 1
 api/bhim:bhim_upload unlink 1
@@ -411,6 +408,7 @@ core/remote:_write rename 1
 core/remote_setup:_write_private write_bytes 1
 core/remote_setup:make_certificates write_bytes 2
 core/tasks:_persist rename 1
+media/disclaimer:narration os.replace 1
 media/disclaimer:narration unlink 1
 media/disclaimer:render image-save 1
 media/ffmpeg:apply_filter rename 1
@@ -436,15 +434,17 @@ pipeline/publish:launch_check unlink 1
 pipeline/publish:make_thumbnails unlink 1
 pipeline/shorts:make_shorts rename 1
 pipeline/voice:_record_beats rmtree 2
-pipeline/voice:_tts copyfile 1
+pipeline/voice:_record_scene rmtree 2
 studio/assets:_add copy2 1
 studio/assets:_add os.replace 1
 studio/assets:_add unlink 1
+studio/assets:_drop_if_empty rmdir 1
 studio/assets:discard unlink 1
 studio/assets:making unlink 1
-studio/assets:move rename 1
 studio/assets:put copyfile 1
 studio/assets:put os.replace 1
+studio/assets:recover_files unlink 2
+studio/assets:write os.replace 1
 studio/assistant:_to_png image-save 1
 studio/assistant:add_upload_file copyfile 1
 studio/assistant:save_upload write_bytes 1
@@ -531,7 +531,7 @@ def test_no_unreviewed_code_deletes_or_writes_over_files():
 
 # The functions that handle generated files must preserve before they act (the list above can't tell that).
 PRESERVES = {"pipeline/publish": ["_save_jpg", "_fit_jpg", "_social_plain", "add_title"], "studio/assistant": ["_to_png"],
-             "pipeline/economy": ["_collect", "decide"], "pipeline/jobs": ["delete_rejected"], "pipeline/voice": ["record_voice"]}
+             "pipeline/economy": ["_collect", "decide"], "pipeline/jobs": ["delete_rejected"], "pipeline/voice": ["_record_scene"]}
 
 
 @pytest.mark.parametrize("module", sorted(PRESERVES))
@@ -540,4 +540,4 @@ def test_functions_that_replace_generated_files_preserve_them_first(module):
     for name in PRESERVES[module]:
         fn = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == name)
         assert any(isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute) and isinstance(c.func.value, ast.Name)
-                   and c.func.value.id == "assets" and c.func.attr in ("keep", "put", "move", "discard") for c in ast.walk(fn)), name
+                   and c.func.value.id == "assets" and c.func.attr in ("keep", "put", "write", "discard") for c in ast.walk(fn)), name

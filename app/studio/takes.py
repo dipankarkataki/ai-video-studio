@@ -295,7 +295,7 @@ def takes(slug: str, path: str) -> dict:
         out.append(item)
     out.sort(key=lambda x: x["at"], reverse=True)
     return {"slot": s, "current": now, "locked": _locked_from(events), "takes": out,
-            "history": [{k: v for k, v in e.items() if k not in ("id", "fields", "lines")} for e in events]}
+            "history": [{k: v for k, v in e.items() if k not in ("id", "fields", "lines")} for e in events if e["event"] != "using"]}
 
 
 def overview(slug: str) -> List[dict]:
@@ -366,19 +366,35 @@ def unlock(slug: str, path: str) -> None:
             assets.slot_event(slug, path, "unlocked", by="creator")
 
 
-def note_voice(slug: str, scene: dict, voice: str, lines: Optional[list] = None) -> None:
+def _noted(slug: str, path: str, sha: str) -> bool:
+    return any(e["event"] == "voiceover" and e["sha256"] == sha for e in assets.slot_events(slug, path))
+
+
+def note_mix(slug: str, scene_id: int, mixed: Path, effects: Optional[Path], fields: dict, voice: str, lines: list) -> None:
+    """A new scene recording, before it is put in place: keep it and write down what belongs to it."""
+    path = scene_voice(scene_id)
+    sha = assets._sha(mixed)
+    assets.stash(slug, mixed, path)
+    kept = {k: fields.get(k) for k in ("audio_duration", "spoken_text", "timeline")}
+    if effects:
+        kept.update(sfx=assets.stash(slug, effects, path.replace(".wav", "-sfx.wav")), sfx_sha=assets._sha(effects))
+    if not _noted(slug, path, sha):
+        assets.slot_event(slug, path, "voiceover", sha256=sha, voice=voice, fields=kept, lines=lines, new=True)
+
+
+def note_voice(slug: str, scene: dict, voice: str) -> None:
     """Write down what belongs to the scene recording that stands there now (timing, words, effects), so that using it
     again later restores all of it."""
     path = scene_voice(scene["id"])
     sha = current(slug, path)
-    if not sha or any(e["event"] == "voiceover" and e["sha256"] == sha for e in assets.slot_events(slug, path)):
+    if not sha or _noted(slug, path, sha):
         return
     fields = {k: scene.get(k) for k in ("audio_duration", "spoken_text", "timeline")}
     effects = storage.project_dir(slug) / _rel(scene.get("sfx_audio")) if scene.get("sfx_audio") else None
     if effects and effects.is_file():
         fields.update(sfx=assets.preserve(effects), sfx_sha=assets._sha(effects))
     assets.preserve(storage.project_dir(slug) / path)
-    assets.slot_event(slug, path, "voiceover", sha256=sha, voice=voice, fields=fields, lines=lines or [])
+    assets.slot_event(slug, path, "voiceover", sha256=sha, voice=voice, fields=fields, lines=[])
 
 
 # Changing what is in use: only at the steps where the matching redo button exists (a finished video is re-opened first)
@@ -386,10 +402,20 @@ STAGES = {"picture": ("test_image", "images", "clips", "review"), "clip": ("clip
           "voice": ("voice", "test_image", "images", "test_video", "clips", "review")}
 
 
+def _finish_use(slug: str, d: dict, s: dict, path: str, sha: str, replaced: Optional[str], clip: str) -> None:
+    """The rest of a rollback once the file is back: the clip made from the other picture, the project's record."""
+    from app.pipeline import jobs
+    kept = jobs.delete_rejected(slug, clip, f"clip of shot {s['shot']} (an earlier picture was brought back)") if clip else None
+    _point(slug, d, s, path, kept)
+    assets.slot_event(slug, path, "used", sha256=sha, replaced=replaced, by="creator")
+
+
 def use(slug: str, path: str, sha: str, expected: Optional[str]) -> dict:
     """Put a take back in use, byte for byte. `expected` is what you saw in the slot: if it has changed, nothing is done."""
-    from app.pipeline import jobs
-    with _ops:
+    d = storage.load(slug)
+    s = slot(d, path)
+    shot = storage.find_shot(d, s["shot"]) if s.get("shot") else None
+    with _ops, assets.writing(slug, [path, _rel(shot.get("clip")) if shot and s["type"] == "picture" else ""]):
         d = storage.load(slug)
         s = slot(d, path)
         if d.get("stage") not in STAGES[s["type"]]:
@@ -411,15 +437,11 @@ def use(slug: str, path: str, sha: str, expected: Optional[str]) -> dict:
         if s["type"] == "voice":
             scene = next(x for x in d["script"]["scenes"] if x["id"] == s["scene"])
             note_voice(slug, scene, scene.get("voice") or "")
+        assets.slot_event(slug, path, "using", sha256=sha, replaced=now)     # so a kill can be finished at startup
         assets.put(source, root / path)
         if current(slug, path) != sha:
             raise Refused("The file could not be restored exactly; nothing was recorded.")
-        if clip:        # that clip was made from the other picture
-            kept = jobs.delete_rejected(slug, clip, f"clip of shot {s['shot']} (an earlier picture was brought back)")
-        else:
-            kept = None
-        _point(slug, d, s, path, kept)
-        assets.slot_event(slug, path, "used", sha256=sha, replaced=now, by="creator")
+        _finish_use(slug, d, s, path, sha, now, clip)
         storage.log(slug, f"USER put an earlier take back in use: {path}")
         return {"sha256": sha, "changed": True}
 
@@ -471,3 +493,95 @@ def _point(slug: str, d: dict, s: dict, path: str, kept_clip: Optional[str]) -> 
             if v and v.get("voice"):
                 sc["voice"] = v["voice"]
     storage.update(slug, fn)
+
+
+# ------------------------------------------------------------------ after a kill (PE2.4)
+
+def recover(slug: str) -> List[str]:
+    """At startup, before anything runs: make the project's record agree with the files after a kill. Writes only where
+    there is evidence of an interrupted operation; running it again does nothing."""
+    done = []
+    for a in assets.recover_files(slug):
+        done.append(f"the {a['type']} that had arrived for {a['path']} was kept")
+    if not (storage.project_dir(slug) / assets.FILE).is_file():
+        return done                                 # a project from before records
+    done += _adopt(slug)
+    d = storage.load(slug)
+    if not d.get("script"):
+        return done
+    open_: dict = {}
+    for e in assets.slot_events(slug):
+        if e["event"] == "using":
+            open_[e["path"]] = e
+        elif e["event"] in ("used", "abandoned"):
+            open_.pop(e["path"], None)
+    for path, e in open_.items():
+        try:
+            s = slot(d, path)
+        except Refused:
+            s = None
+        if s and current(slug, path) == e["sha256"]:
+            shot = storage.find_shot(d, s["shot"]) if s.get("shot") else None
+            clip = _rel(shot.get("clip")) if shot and s["type"] == "picture" else ""
+            _finish_use(slug, d, s, path, e["sha256"], e.get("replaced"), clip)
+            done.append(f"going back to an earlier take of {path} was finished")
+        else:
+            assets.slot_event(slug, path, "abandoned", sha256=e["sha256"])
+        d = storage.load(slug)
+    for sc in d["script"]["scenes"]:          # a recording put in place just before the record was saved
+        path = scene_voice(sc["id"])
+        sha = current(slug, path)
+        if not sc.get("audio") or not sha:
+            continue
+        v = next((e for e in reversed(assets.slot_events(slug, path)) if e["event"] == "voiceover" and e["sha256"] == sha), None)
+        if not v:
+            continue
+        effects = storage.project_dir(slug) / path.replace(".wav", "-sfx.wav")
+        stale = bool(v.get("new")) and int(v["at"]) > int(sc.get("audio_v") or 0)    # mixed after the record was saved
+        stale = stale or any(sc.get(k) != v["fields"].get(k) for k in ("audio_duration", "spoken_text", "timeline")
+                             if v["fields"].get(k) is not None)
+        stale = stale or bool(v["fields"].get("sfx_sha") and (not effects.is_file() or assets._sha(effects) != v["fields"]["sfx_sha"]))
+        if stale:
+            _point(slug, d, slot(d, path), path, None)
+            done.append(f"the record of scene {sc['id']}'s voice-over was brought up to date")
+            d = storage.load(slug)
+    return done
+
+
+def _arrived(slug: str, path: str, prompt: str) -> bool:
+    """The newest generation for this file is complete, is what stands there, and was asked for with this description."""
+    newest = next((a for a in reversed(assets.records(slug)) if a["path"] == path), None)
+    return bool(newest and newest.get("made") and prompt and prompt in (newest.get("prompt") or "")
+                and current(slug, path) == newest["sha256"])
+
+
+def _adopt(slug: str) -> List[str]:
+    """A shot left unfinished although its generation had reached its file: tell the project, so it is not paid again.
+    A picture is still checked by the inspector before it counts as done."""
+    d = storage.load(slug)
+    if not d.get("script"):
+        return []
+    done = []
+    test = d.get("test") or {}
+    for shot in storage.all_shots(d):
+        picture, clip = shot_slots(shot)
+        for kind, stem, ext, prompt in (("image", "images/image-test-", "png", shot.get("image_prompt_en")),
+                                        ("video", "video/video-test-", "mp4", shot.get("motion_prompt_en"))):
+            t = test.get(kind) or {}
+            path = f"{stem}{t.get('n', 0):02}.{ext}"
+            if t.get("shot_id") == shot["id"] and t.get("status") in ("running", "failed") and _arrived(slug, path, prompt):
+                value = storage.rel(storage.project_dir(slug) / path, slug)
+                storage.update(slug, lambda x, k=kind, v=value: x["test"][k].update(file=v, status="ready"))
+                done.append(f"the test {kind} of shot {shot['id']} is ready")
+        if (shot.get("image_status") in ("running", "failed") and not shot.get("batch_picture")
+                and _arrived(slug, picture, shot.get("image_prompt_en"))):
+            storage.update(slug, lambda x, i=shot["id"], p=picture: storage.find_shot(x, i).__setitem__(
+                "batch_picture", {"file": p, "fp": None}))
+            done.append(f"the picture of shot {shot['id']} will be checked, not drawn again")
+        if shot.get("clip_status") in ("running", "failed") and _arrived(slug, clip, shot.get("motion_prompt_en")):
+            value = storage.rel(storage.project_dir(slug) / clip, slug)
+            seconds = round(media.duration(storage.project_dir(slug) / clip), 2)
+            storage.update(slug, lambda x, i=shot["id"], v=value, n=seconds: storage.find_shot(x, i).update(
+                clip=v, clip_status="done", clip_seconds=n, error=None))
+            done.append(f"the clip of shot {shot['id']} is in place")
+    return done

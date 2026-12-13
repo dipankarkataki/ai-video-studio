@@ -325,8 +325,11 @@ def reject_image(slug: str, shot_id: str, body: Rejection):
     _require_no_batch(d)
     costs.require_room(_picture_hold())   # nothing is thrown away when it couldn't be made again
     takes.require(slug, takes.shot_slots(sh), f"Redraw shot {shot_id}")
+    with assets.writing(slug, takes.shot_slots(sh)):      # two clicks at once: one redraw, never two paid ones
+        if _shot(_load(slug), shot_id).get("image_status") == "running":
+            raise HTTPException(409, "This shot is being generated right now")
+        pipeline.reject_image_now(slug, shot_id)  # out of use immediately; kept in takes/
     lessons.from_redo("pictures", slug, body.feedback)
-    pipeline.reject_image_now(slug, shot_id)  # out of use immediately; kept in takes/
     pipeline.submit(slug, f"image {shot_id}", lambda: pipeline.regenerate_image(slug, shot_id, body.feedback, body.prompt))
     return {"ok": True}
 
@@ -443,7 +446,10 @@ def reject_clip(slug: str, shot_id: str, body: Rejection):
         raise HTTPException(409, "This clip is being generated right now")
     costs.require_room(_clip_hold())   # nothing is thrown away when it couldn't be made again
     takes.require(slug, takes.shot_slots(sh)[1:], f"Redo the clip of shot {shot_id}")
-    pipeline.reject_clip_now(slug, shot_id)  # deleted immediately
+    with assets.writing(slug, takes.shot_slots(sh)[1:]):
+        if _shot(_load(slug), shot_id).get("clip_status") == "running":
+            raise HTTPException(409, "This clip is being generated right now")
+        pipeline.reject_clip_now(slug, shot_id)  # out of use immediately; kept
     pipeline.submit(slug, f"clip {shot_id}", lambda: pipeline.regenerate_clip(slug, shot_id, body.feedback, body.prompt))
     return {"ok": True}
 

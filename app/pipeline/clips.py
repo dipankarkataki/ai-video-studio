@@ -10,7 +10,7 @@ from app.core.config import (STILLS_MODE, VEO_CONCURRENCY, VEO_MAX_SECONDS, VEO_
 from app.core.errors import GenerationBlocked
 from app.pipeline.assemble import assemble
 from app.pipeline.images import _maybe_revise
-from app.pipeline.jobs import _log, _p, _parallel, _progress, _update_shot, approve, delete_rejected
+from app.pipeline.jobs import _log, _p, _parallel, _progress, _update_shot, approve, delete_rejected, keep_clip
 
 
 def start_test_video(slug: str) -> None:
@@ -29,6 +29,7 @@ def make_test_video(slug: str, feedback: str = "", prompt: Optional[str] = None)
     n = t["n"] + 1
     out = _p(slug) / "video" / f"video-test-{n:02}.mp4"
     storage.update(slug, lambda x: x["test"]["video"].update(n=n, file=None, status="running"))
+    keep_clip(slug, out)          # the numbering restarts after going back to the pictures
     _progress(slug, 0, 1, f"Veo is animating test video #{n} (shot {t['shot_id']}) - takes a few minutes…")
     try:
         _animate(slug, t["shot_id"], out)
@@ -45,6 +46,7 @@ def approve_test_video(slug: str) -> List[str]:
     t = d["test"]["video"]
     shot = storage.find_shot(d, t["shot_id"])
     dst = storage.clip_file(slug, shot)
+    keep_clip(slug, dst)
     (_p(slug) / t["file"].split("?")[0]).replace(dst)
     _update_shot(slug, shot["id"], clip=storage.rel(dst, slug), clip_status="done", error=None,
                  clip_seconds=t.get("seconds"))
@@ -73,17 +75,18 @@ def _animate(slug: str, shot_id: str, out: Path) -> None:
             last = nxt if nxt.exists() else None
     motion = shot["motion_prompt_en"]
     try:
-        gemini.video(motion, start, shot["duration"], out, last_frame=last)
+        gemini.video(motion, start, shot["duration"], out, last_frame=last, shot_id=shot_id)
     except GenerationBlocked as e:
         motion = llm.rewrite_prompt_safe(motion, str(e))
         _update_shot(slug, shot_id, motion_prompt_en=motion)
         _log(slug, f"Shot {shot_id}: motion prompt rewritten after a safety block")
-        gemini.video(motion, start, shot["duration"], out, last_frame=last)
+        gemini.video(motion, start, shot["duration"], out, last_frame=last, shot_id=shot_id)
 
 
 def _render_clip(slug: str, shot_id: str) -> None:
     shot = storage.find_shot(storage.load(slug), shot_id)
     out = storage.clip_file(slug, shot)
+    keep_clip(slug, out)
     _animate(slug, shot_id, out)
     _update_shot(slug, shot_id, clip=storage.rel(out, slug), clip_status="done", error=None,
                  clip_seconds=round(media.duration(out), 2))
@@ -100,8 +103,8 @@ def generate_clips(slug: str, shot_ids: List[str], then_assemble: bool = True) -
 
 def reject_clip_now(slug: str, shot_id: str) -> None:
     shot = storage.find_shot(storage.load(slug), shot_id)
-    delete_rejected(slug, shot.get("clip"), f"clip of shot {shot_id}")
-    _update_shot(slug, shot_id, clip=None, clip_status="running", clip_seconds=None, error=None)
+    kept = delete_rejected(slug, shot.get("clip"), f"clip of shot {shot_id}")
+    _update_shot(slug, shot_id, **({"kept_clips": [*shot.get("kept_clips", []), kept]} if kept else {}), clip=None, clip_status="running", clip_seconds=None, error=None)
 
 
 def regenerate_clip(slug: str, shot_id: str, feedback: str = "", prompt: Optional[str] = None) -> None:

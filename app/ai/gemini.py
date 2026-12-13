@@ -1,5 +1,6 @@
 """Gemini: Hindi TTS, scene images, Veo image-to-video clips."""
 import base64
+import hashlib
 import io
 import random
 import re
@@ -15,9 +16,9 @@ from google import genai
 from google.genai import types
 from PIL import Image
 
-from app.core.errors import GenerationBlocked, QuotaExhausted  # noqa: F401 (GenerationBlocked re-exported)
+from app.core.errors import GenerationBlocked, QuotaExhausted, VideoOutcomeUnknown  # noqa: F401 (re-exported)
 
-from app.core import cancel, costs
+from app.core import cancel, config, costs
 from app.core.config import (GEMINI_API_KEY, GEMINI_IMAGE_MODEL, GEMINI_MAX_PARALLEL, GEMINI_TTS_MODEL, HEIGHT, VEO_MODEL,
                              VEO_PRICE_PER_SECOND, VEO_RESOLUTION, WIDTH)
 
@@ -76,6 +77,32 @@ def client() -> genai.Client:
     return _client
 
 
+_video_client: Optional[genai.Client] = None
+_wire = threading.local()        # sent = this thread's video request reached the network layer
+
+
+def _mark_sent(request) -> None:
+    _wire.sent = True
+
+
+def video_client() -> genai.Client:
+    """A client that sends each request exactly once, used only to CREATE paid videos. The library otherwise repeats
+    an interactions call up to four more times on dropped connections, timeouts, 429 and 5xx - each possibly billed."""
+    global _video_client
+    if not GEMINI_API_KEY:
+        raise RuntimeError("GEMINI_API_KEY is missing in .env")
+    if _video_client is None:
+        from app.core.config import GEMINI_ENDPOINT
+        http = _http_client()
+        hooks = http.event_hooks
+        hooks["request"] = [*hooks.get("request", []), _mark_sent]     # after the key guard: blocked = not sent
+        http.event_hooks = hooks
+        _video_client = genai.Client(api_key=GEMINI_API_KEY, vertexai=False, http_options=types.HttpOptions(
+            api_version="v1beta", base_url=GEMINI_ENDPOINT, httpx_client=http,
+            retry_options=types.HttpRetryOptions(attempts=1)))
+    return _video_client
+
+
 _slots = threading.BoundedSemaphore(GEMINI_MAX_PARALLEL)  # across ALL projects and BHIM
 
 
@@ -90,6 +117,8 @@ def _transient(e: BaseException, idempotent: bool = True) -> bool:
     surely never arrived (couldn't connect) or Google answered - a drop mid-request might have created it already."""
     import httpx2 as httpx
     from google.genai import errors
+    if isinstance(e, VideoOutcomeUnknown):     # never repeated, and never resumed by itself
+        return False
     if isinstance(e, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)):
         return True
     if isinstance(e, (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError,
@@ -300,14 +329,110 @@ def _img(path: Path) -> types.Image:
     return types.Image(image_bytes=Path(path).read_bytes(), mime_type="image/png")
 
 
+# ---------------------------------------------------------------- paid video: one request, one possible charge
+# The rule: never send a second video request while the outcome of the first is unknown. Only two answers prove the
+# first was not accepted: it never left this computer, or the provider refused it (a 4xx other than 408/409).
+# Google documents no billing rule for 503, 500 or a lost answer, so all of those are "unknown".
+
+REFUSED_STATUS = {400, 401, 402, 403, 404, 413, 422}
+VIDEO_429_ATTEMPTS = 3
+SAFETY_WORDS = ("safety", "blocked", "policy", "prohibited", "responsible", "filtered")
+
+
+def _status(e: BaseException) -> Optional[int]:
+    code = getattr(e, "status_code", None) or getattr(e, "code", None)
+    return code if isinstance(code, int) else None
+
+
+def _rejection(e: BaseException) -> str:
+    """'retry' = certainly not accepted and safe to send again, 'final' = refused, 'unknown' = could have been made."""
+    import httpx2 as httpx
+    cause, seen = e, 0                                          # the library wraps transport errors in its own types
+    while cause is not None and not isinstance(cause, httpx.TransportError) and seen < 5:
+        cause, seen = cause.__cause__ or cause.__context__, seen + 1
+    if isinstance(cause, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)):
+        return "retry"                                          # it never reached the provider
+    if isinstance(e, KeyLeakBlocked):
+        return "final"                                          # stopped before it was sent
+    if _status(e) == 429:
+        return "retry"                                          # refused for rate or spend limits
+    return "final" if _status(e) in REFUSED_STATUS else "unknown"
+
+
+def _unknown(req: dict, why: str, operation_id: str = "") -> VideoOutcomeUnknown:
+    costs.settle(req, "unknown", True, operation_id=operation_id, detail=why)
+    return VideoOutcomeUnknown(_warning(req["request_id"]))
+
+
+def _warning(request_id: str) -> str:
+    return ("This AI video request MAY HAVE BEEN CHARGED and was not sent again. Check your Google billing, then unlock "
+            f"it in the project's suggestions before trying again (request {request_id}).")
+
+
+def _submit(send, *, request_type: str, seconds: int, shot_id: Optional[str], fingerprint: str) -> tuple:
+    """Send one creation request. Returns (ledger request, provider answer). Every attempt is in the ledger first."""
+    for attempt in range(1, VIDEO_429_ATTEMPTS + 1):
+        cancel.check()
+        with _slots:
+            cancel.check()
+            req = costs.open_request(VEO_MODEL, seconds * VEO_PRICE_PER_SECOND, request_type=request_type,
+                                     attempt=attempt, shot=shot_id, fingerprint=fingerprint, seconds=seconds)
+            if req is None:
+                held = costs.blocking(costs.project.get() or "other", shot_id, fingerprint) or {}
+                raise VideoOutcomeUnknown(_warning(held.get("request_id", "?")))
+            _wire.sent = False
+            try:
+                return req, send()
+            except Exception as e:  # noqa: BLE001
+                # "nothing was sent" needs both: no request reached the network, and the error is the kind raised
+                # while a request is being built. Anything else keeps the careful classification.
+                local = not _wire.sent and isinstance(e, (ValueError, TypeError))
+                kind = "final" if local else _rejection(e)
+                if kind == "unknown":
+                    raise _unknown(req, f"{type(e).__name__}: {e}") from e
+                costs.settle(req, "confirmed_failure", False, detail=f"{type(e).__name__}: {e}")
+                error = e
+        if local:
+            raise RuntimeError("The AI video request could not be made, so nothing was sent or charged: "
+                               f"{str(error)[:300]}") from error
+        if kind == "retry" and attempt < VIDEO_429_ATTEMPTS:
+            cancel.sleep(8.0 * (2 ** (attempt - 1)) * random.uniform(0.8, 1.2))
+            continue
+        if _status(error) == 429:
+            raise QuotaExhausted("Gemini", str(error)) from error
+        if _status(error) is not None and any(k in str(error).lower() for k in SAFETY_WORDS):
+            raise GenerationBlocked(str(error)[:500]) from error       # refused before anything was made
+        raise error
+    raise AssertionError("unreachable")
+
+
+def _deliver(req: dict, operation_id: str, save, out_path: Path) -> None:
+    """The video was made (so it is charged): save it, and remember if it never reached this computer."""
+    try:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        save()
+    except Exception as e:  # noqa: BLE001
+        costs.settle(req, "success", True, operation_id=operation_id, delivered=False, detail=str(e))
+        raise VideoOutcomeUnknown("The AI video was made and charged, but could not be saved here. It was not requested "
+                                  f"again - unlock it in the project's suggestions to retry (request "
+                                  f"{req['request_id']}).") from e
+    costs.settle(req, "success", True, operation_id=operation_id)
+
+
 def video(prompt: str, start_image: Path, duration: int, out_path: Path,
-          last_frame: Optional[Path] = None, timeout_s: int = 900) -> None:
+          last_frame: Optional[Path] = None, timeout_s: int = 900, shot_id: Optional[str] = None) -> None:
     """Animate a still image. VEO_MODEL decides the engine: gemini-omni-* uses the Interactions API,
-    anything else (veo-*) uses generate_videos."""
+    anything else (veo-*) uses generate_videos. A creation request is never repeated unless it surely was not
+    accepted (see _rejection)."""
+    if config.STILLS_MODE:
+        raise RuntimeError("Paid AI video is switched off (still-picture mode). Nothing was sent.")
+    if costs.automatic.get():
+        raise RuntimeError("Paid AI video waits for you: work the studio resumed by itself never starts it. Nothing "
+                           "was sent.")
+    fingerprint = hashlib.sha256(Path(start_image).read_bytes()).hexdigest()[:24]
+    client(), video_client()               # a missing key fails here, before anything is written down
     if VEO_MODEL.startswith("gemini-omni"):
-        out = _omni_video(prompt, start_image, duration, out_path, last_frame, timeout_s)
-        costs.record(VEO_MODEL, seconds=duration, usd=duration * VEO_PRICE_PER_SECOND, note="AI video clip")
-        return out
+        return _omni_video(prompt, start_image, duration, out_path, last_frame, timeout_s, shot_id, fingerprint)
     cfg = dict(
         aspect_ratio="16:9",
         duration_seconds=duration,
@@ -318,48 +443,49 @@ def video(prompt: str, start_image: Path, duration: int, out_path: Path,
     if last_frame:
         cfg["last_frame"] = _img(last_frame)
     full_prompt = f"{prompt}. Smooth animation, consistent characters, no talking, {NO_TEXT}"
+    start = _img(start_image)
 
-    def start():
-        return client().models.generate_videos(
-            model=VEO_MODEL,
-            prompt=full_prompt,
-            image=_img(start_image),
-            config=types.GenerateVideosConfig(**cfg),
-        )
-
-    op = _retry(start)
+    req, op = _submit(lambda: video_client().models.generate_videos(
+        model=VEO_MODEL, prompt=full_prompt, image=start, config=types.GenerateVideosConfig(**cfg)),
+        request_type="video.generate_videos", seconds=duration, shot_id=shot_id, fingerprint=fingerprint)
+    name = getattr(op, "name", "") or ""
+    costs.settle(req, "submitted", True, operation_id=name)
     deadline = time.time() + timeout_s
-    while not op.done:
-        if time.time() > deadline:
-            raise TimeoutError("Veo did not finish within 15 minutes")
-        time.sleep(10)
-        op = _retry(lambda: client().operations.get(op), stoppable=False)
+    try:                                   # only status checks from here: asking again never makes a second video
+        while not op.done:
+            if time.time() > deadline:
+                raise TimeoutError("Veo did not finish within 15 minutes")
+            time.sleep(10)
+            op = _retry(lambda: client().operations.get(op), stoppable=False)
+    except Exception as e:  # noqa: BLE001
+        raise _unknown(req, str(e), name) from e
 
+    # Google bills Veo only for a video it actually generated, so a failure or a filtered result is not charged
     if getattr(op, "error", None):
-        msg = str(op.error)
-        if any(k in msg.lower() for k in ("safety", "blocked", "policy", "filtered", "responsible")):
-            raise GenerationBlocked(msg)
-        raise RuntimeError(f"Veo error: {msg}")
+        costs.settle(req, "confirmed_failure", False, operation_id=name, detail=str(op.error))
+        raise RuntimeError(f"Veo could not make this video: {str(op.error)[:300]}")
     res = op.response or op.result
     vids = getattr(res, "generated_videos", None) or []
     if not vids:
         reasons = getattr(res, "rai_media_filtered_reasons", None)
-        raise GenerationBlocked(f"Veo returned no video (filtered: {reasons})")
+        costs.settle(req, "confirmed_failure", False, operation_id=name, detail=f"filtered: {reasons}")
+        raise RuntimeError(f"Veo returned no video (filtered: {reasons}). Change the motion words and try again.")
     v = vids[0].video
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    if v.video_bytes:
-        out_path.write_bytes(v.video_bytes)
-    else:
+
+    def save():
+        if v.video_bytes:
+            out_path.write_bytes(v.video_bytes)
+            return
         data = _retry(lambda: client().files.download(file=v), stoppable=False)
         if data:
             out_path.write_bytes(data)
         else:
             v.save(str(out_path))
-    costs.record(VEO_MODEL, seconds=duration, usd=duration * VEO_PRICE_PER_SECOND, note="AI video clip")
+    _deliver(req, name, save, out_path)
 
 
-def _omni_video(prompt: str, start_image: Path, duration: int, out_path: Path,
-                last_frame: Optional[Path], timeout_s: int) -> None:
+def _omni_video(prompt: str, start_image: Path, duration: int, out_path: Path, last_frame: Optional[Path],
+                timeout_s: int, shot_id: Optional[str], fingerprint: str) -> None:
     """Gemini Omni Flash image-to-video (Interactions API). Its own audio track is dropped at assembly."""
     def img(p: Path) -> dict:
         return {"type": "image", "data": base64.b64encode(Path(p).read_bytes()).decode(), "mime_type": "image/png"}
@@ -369,29 +495,28 @@ def _omni_video(prompt: str, start_image: Path, duration: int, out_path: Path,
             f"{NO_TEXT} Avoid: {VIDEO_NEGATIVE}.")
     inputs = [img(start_image)] + ([img(last_frame)] if last_frame and duration <= 10 else []) + [{"type": "text", "text": text}]
 
-    def call():
-        try:
-            return client().interactions.create(
-                model=VEO_MODEL, input=inputs, background=False, store=False, stream=False, timeout=timeout_s,
-                response_format={"type": "video", "aspect_ratio": "16:9", "resolution": VEO_RESOLUTION,
-                                 "duration": f"{int(duration)}s"})
-        except Exception as e:  # noqa: BLE001
-            if any(k in str(e).lower() for k in ("safety", "blocked", "policy", "prohibited", "responsible")):
-                raise GenerationBlocked(str(e)[:500])
-            raise
-
-    inter = _retry(call)
+    req, inter = _submit(lambda: video_client().interactions.create(
+        model=VEO_MODEL, input=inputs, background=False, store=False, stream=False, timeout=timeout_s,
+        automatic_continuation=False,      # a continuation would be a further request of its own
+        response_format={"type": "video", "aspect_ratio": "16:9", "resolution": VEO_RESOLUTION,
+                         "duration": f"{int(duration)}s"}),
+        request_type="video.interaction", seconds=duration, shot_id=shot_id, fingerprint=fingerprint)
+    op_id = getattr(inter, "id", "") or ""
+    status = str(getattr(inter, "status", "") or "unknown")
     out = getattr(inter, "output_video", None)
-    if out is None:
-        raise GenerationBlocked(f"Omni returned no video (status: {getattr(inter, 'status', 'unknown')})")
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    if getattr(out, "data", None):
-        data = out.data
-        out_path.write_bytes(base64.b64decode(data) if isinstance(data, str) else data)
-    elif getattr(out, "uri", None):
-        client().files.download(file=out.uri, destination=str(out_path))
-    else:
-        raise RuntimeError("Omni returned a video with neither data nor a download link")
+    data, uri = getattr(out, "data", None), getattr(out, "uri", None)
+    if not (data or uri):
+        if status == "failed":             # the provider says so; it documents no billing rule, so it stays counted
+            costs.settle(req, "confirmed_failure", True, operation_id=op_id, detail="status: failed")
+            raise RuntimeError("The AI video failed at Google. It may still have been charged; it was not sent again.")
+        raise _unknown(req, f"no video in the answer (status: {status})", op_id)
+
+    def save():
+        if data:
+            out_path.write_bytes(base64.b64decode(data) if isinstance(data, str) else data)
+        else:
+            client().files.download(file=uri, destination=str(out_path))
+    _deliver(req, op_id, save, out_path)
 
 
 def read_text_in_image(path: Path) -> str:

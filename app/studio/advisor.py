@@ -70,6 +70,18 @@ def review(d: dict) -> List[dict]:
     tips: list = []
     own = bool(s.get("own_script"))       # your own words: only a fix that names its scenes can change them
 
+    # ---- paid video requests that may have been charged: nothing is sent again until the creator has checked
+    for r in costs.unresolved(slug):
+        url, rid = f"/api/video-requests/{r['request_id']}/resolve", r["request_id"]
+        what = f"shot {r['shot']}" if r.get("shot") else "a clip"
+        _tip(tips, "error", f"AI video for {what} may have been charged (about ${r.get('est_usd', 0):.2f})",
+             "Look at your Google billing. It will not be sent again until you say what you found.",
+             _a("It was charged - allow a new try", "POST", url, {"charged": True},
+                "This only unlocks the shot. Making the clip again is a second paid request. Continue?"), f"video-{rid}")
+        _tip(tips, "info", f"…or, if Google did not charge for {what}", "This removes its estimate from your spend.",
+             _a("It was not charged - allow a new try", "POST", url, {"charged": False},
+                "Only choose this if your billing shows no charge. Continue?"), f"video-free-{rid}")
+
     # ---- something failed or paused
     if job.get("state") == "error":
         _tip(tips, "error", "The last step stopped with an error", job.get("message", ""),
@@ -91,7 +103,7 @@ def review(d: dict) -> List[dict]:
                  _a(f"▶ Start part {nxt}", "POST", f"{P}/parts/{nxt}/start"), "series-next")
         if series.can_merge(d) is None:
             _tip(tips, "info", "All parts are approved - merge them into the complete video", "",
-                 _a("🔗 Merge all parts", "POST", f"{P}/parts/merge", confirm="Merge all parts into one video?"),
+                 series.merge_action(d, "🔗 Merge all parts", "Merge all parts into one video?"),
                  "series-merge")
 
     # ---- research
@@ -197,7 +209,8 @@ def review(d: dict) -> List[dict]:
     final = d.get("final") or {}
     if final.get("stale") and stage == "review":
         _tip(tips, "warn", "The video is out of date", "You changed scenes, voices or sounds after it was made.",
-             _a("Re-make the video (free)", "POST", f"{P}/assemble"), "stale")
+             _a("Re-make the video (free)", "POST", f"{P}/assemble?replace=true",
+                None, "This replaces your finished video. A copy of the old one is kept. Continue?"), "stale")
     for c in final.get("checks") or []:
         if not c.get("ok") and stage == "review":
             _tip(tips, "warn", f"Quality check: {c['name']}", c.get("detail", ""), key=f"check-{c['name']}")

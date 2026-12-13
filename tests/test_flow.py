@@ -39,7 +39,7 @@ def test_reopen_an_approved_video(studio):
     projects.reopen(slug)
     d = storage.load(slug)
     assert d["stage"] == "review" and "final" not in d["approvals"]
-    editing.assemble(slug)                           # edit → re-assemble → approve again
+    editing.assemble(slug, replace=True)             # edit → re-assemble → approve again
     studio.wait(slug)
     d = studio.finish(slug)
     assert d["stage"] == "done" and d["final"]["youtube"]["title"]

@@ -11,7 +11,7 @@ from app.studio import storage
 from app.media import titlecard
 from app.ai import voices
 from fastapi import APIRouter
-from app.api.deps import _load, _require_idle, _require_stage
+from app.api.deps import _load, _require_idle, _require_stage, _confirm_replace
 from app.core import costs
 from app.core.errors import QuotaExhausted
 
@@ -139,13 +139,14 @@ def title_card_preview(slug: str, body: TitlePreview):
 
 
 @router.post("/api/projects/{slug}/assemble")
-def assemble(slug: str):
+def assemble(slug: str, replace: bool = False):
     d = _load(slug)
     _require_idle(d)
     _require_stage(d, "clips", "review")
+    _confirm_replace(d, replace)
     if pipeline.pending_images(slug):
         raise HTTPException(409, "Some shots have no image yet - wait for them or redraw the failed ones")
-    pipeline.submit(slug, "assemble", lambda: pipeline.assemble(slug))
+    pipeline.submit(slug, "assemble", lambda: pipeline.assemble(slug, replace=replace))
     return {"ok": True}
 
 

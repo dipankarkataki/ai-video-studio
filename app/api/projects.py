@@ -16,7 +16,7 @@ from app.studio import storage
 from app.ai import voices
 from fastapi import APIRouter
 from app.studio import advisor, episodes, policy, prefs, trash
-from app.api.deps import _load, _require_idle, _require_stage
+from app.api.deps import _load, _require_idle, _require_stage, _confirm_replace
 from app.api.schemas import NewProject, PlanRequest, Settings
 
 router = APIRouter()
@@ -362,11 +362,17 @@ def stop(slug: str):
     return {"stopped": any(r["stopped"] for r in out.values()), "projects": out}
 
 
-@router.post("/api/projects/{slug}/resume")
-def resume(slug: str):
+def resume(slug: str, paid: bool = False):
+    """Resume for chat and BHIM: free work only."""
     d = _load(slug)
     _require_idle(d)
-    return {"resumed": pipeline.resume(slug)}
+    return {"resumed": pipeline.resume(slug, paid=paid)}
+
+
+@router.post("/api/projects/{slug}/resume")
+def resume_button(slug: str):
+    """The Resume button: the creator's own click, so it may continue a paid step."""
+    return resume(slug, paid=True)
 
 
 class PublishAs(BaseModel):
@@ -436,7 +442,7 @@ def start_part(slug: str, k: int):
 
 
 @router.post("/api/projects/{slug}/parts/merge")
-def merge_parts(slug: str):
+def merge_parts(slug: str, replace: bool = False):
     d = _load(slug)
     _require_idle(d)
     if d.get("kind") != "series":
@@ -444,5 +450,6 @@ def merge_parts(slug: str):
     why = series.can_merge(d)
     if why:
         raise HTTPException(409, why)
-    pipeline.submit(slug, "complete video", lambda: series.build_complete(slug))
+    _confirm_replace(d, replace)            # Autopilot and BHIM never pass replace, so they can't replace one
+    pipeline.submit(slug, "complete video", lambda: series.build_complete(slug, replace=replace))
     return {"ok": True}

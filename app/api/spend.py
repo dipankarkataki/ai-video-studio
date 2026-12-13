@@ -3,6 +3,7 @@ import re
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
 
 from app.api.deps import _load
 from app.core import costs
@@ -60,3 +61,19 @@ def project_spend(slug: str):
             by_step[k] = round(by_step.get(k, 0) + v, 4)
     return {"usd": round(sum(p["usd"] for p in parts), 4), "calls": sum(p["calls"] for p in parts),
             "by_step": dict(sorted(by_step.items(), key=lambda x: -x[1]))}
+
+
+class Checked(BaseModel):
+    charged: bool = True      # what the provider's billing shows; True keeps the estimate in the totals
+
+
+@router.post("/api/video-requests/{request_id}/resolve")
+def resolve_video_request(request_id: str, body: Checked):
+    """Unlock a video request whose outcome was unknown, after the creator checked the billing. Sends nothing."""
+    try:
+        r = costs.reconcile(request_id, body.charged)
+    except KeyError as e:
+        raise HTTPException(404, "No such video request") from e
+    except ValueError as e:
+        raise HTTPException(409, str(e)) from e
+    return {"ok": True, "request_id": request_id, "charged": body.charged, "shot": r.get("shot")}

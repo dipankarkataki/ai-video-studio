@@ -16,7 +16,7 @@ from app.pipeline import jobs
 from app.studio import series
 from app.studio import storage
 from fastapi import APIRouter
-from app.api.deps import _busy, _load, _require_idle, _require_stage, _shot
+from app.api.deps import _busy, _load, _require_idle, _require_stage, _shot, _confirm_replace
 from app.api.schemas import Feedback, Rejection, ScriptEdit, ShotEdit
 
 router = APIRouter()
@@ -305,7 +305,7 @@ def approve_images(slug: str):
     return {"ok": True}
 
 
-def _build_with_stills(slug: str, d: dict) -> None:
+def _build_with_stills(slug: str, d: dict, replace: bool = False) -> None:
     """Skip AI video: delete any unused test video, then assemble with zoom/pan on every image."""
     t = (d.get("test") or {}).get("video") or {}
     pipeline.delete_rejected(slug, t.get("file"), "test video (unused - switched to free stills mode)")
@@ -319,11 +319,11 @@ def _build_with_stills(slug: str, d: dict) -> None:
                                         "animated with zoom/pan (no cost)"})
         x["stage"] = "clips"
     storage.update(slug, fn)
-    pipeline.submit(slug, "assemble", lambda: pipeline.assemble(slug))
+    pipeline.submit(slug, "assemble", lambda: pipeline.assemble(slug, replace=replace))
 
 
 @router.post("/api/projects/{slug}/use-stills")
-def use_stills(slug: str):
+def use_stills(slug: str, replace: bool = False):
     """For a project already at the test-video/clips step: finish it free with zoom/pan stills."""
     d = _load(slug)
     _require_idle(d)
@@ -332,7 +332,8 @@ def use_stills(slug: str):
         raise HTTPException(409, "Choose still pictures in Settings → Video engine and restart the studio first.")
     if pipeline.pending_images(slug):
         raise HTTPException(409, "Some shots have no image yet")
-    _build_with_stills(slug, d)
+    _confirm_replace(d, replace)
+    _build_with_stills(slug, d, replace)
     return {"ok": True}
 
 

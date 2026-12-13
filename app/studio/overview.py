@@ -55,8 +55,7 @@ def attention(d: dict) -> Optional[dict]:
         from app.studio import series
         if series.can_merge(d) is None:
             return {"kind": "merge", "text": "All parts are approved - merge them into the complete video",
-                    "action": {"label": "Merge all parts", "method": "POST", "url": f"{P}/parts/merge",
-                               "confirm": "Merge all parts into one complete video?"}}
+                    "action": series.merge_action(d, "Merge all parts", "Merge all parts into one complete video?")}
         nxt = next((p["k"] for p in d["series"]["parts"] if not p.get("slug")), None)
         if nxt and series.can_start(d, nxt) is None:
             return {"kind": "start", "text": f"Part {nxt} can be started (it continues from part {nxt - 1})",

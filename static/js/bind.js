@@ -99,7 +99,7 @@ function bind() {
     act(() => api("POST", `${P}/test-video/approve`), "Veo is animating all clips…");
   });
 
-  on("#useStills", () => act(() => api("POST", `${P}/use-stills`), "Building the video free from your images…"));
+  on("#useStills", () => remake(`${P}/use-stills`, "Building the video free from your images…"));
 
   bindSceneEditor();
   bindCast();
@@ -135,7 +135,7 @@ function bind() {
   on("#approveImages", () => act(() => api("POST", `${P}/images/approve`), "Making the test video…"));
   on("#retryImgs", () => act(() => api("POST", `${P}/images/retry-failed`), "Retrying…"));
   on("#makePending", () => act(() => api("POST", `${P}/clips/make-pending`), "Making missing clips…"));
-  on("#assembleBtn", () => act(async () => { if ($("#voiceSel")) await saveSettings(); return api("POST", `${P}/assemble`); }, "Assembling…"));
+  on("#assembleBtn", () => remake(`${P}/assemble`, "Assembling…", () => saveSettings()));   // Cancel changes nothing
   on("#approveFinal", () => confirm("Approve the final video?\n\nThe YouTube kit is written. Every file is kept - you can re-open and edit this video later. Files are deleted only when you delete the project.")
     && act(() => api("POST", `${P}/final/approve`), "Approved! Writing the YouTube kit…"));
 
@@ -146,10 +146,10 @@ function bind() {
     $(".sh-mot", el).onchange = () => api("PATCH", `${P}/shots/${id}`, prompts()).then(() => toast("Prompt saved"));
     const fb = () => $(".sh-fb", el).value.trim();
     const rd = $(".sh-redraw", el);
-    if (rd) rd.onclick = () => confirm(`Reject and delete the image of shot ${id}${data.stage !== "images" ? " (and its clip)" : ""}, then redraw?`)
+    if (rd) rd.onclick = () => confirm(`Reject and delete the image of shot ${id}, then redraw?${data.stage !== "images" ? " A video clip it has is kept in video/kept." : ""}`)
       && act(() => api("POST", `${P}/shots/${id}/image/reject`, { feedback: fb(), prompt: $(".sh-img", el).value }), `Deleted. Redrawing ${id}…`);
     const rc = $(".sh-reclip", el);
-    if (rc) rc.onclick = () => confirm(`Reject and delete the clip of shot ${id}, then make a new one?`)
+    if (rc) rc.onclick = () => confirm(`Reject the clip of shot ${id} and make a new one? The old clip is kept in video/kept.`)
       && act(() => api("POST", `${P}/shots/${id}/clip/reject`, { feedback: fb(), prompt: $(".sh-mot", el).value }), `Deleted. Animating ${id}…`);
   });
 

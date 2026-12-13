@@ -82,7 +82,8 @@ def test_long_video_in_parts(studio, monkeypatch):
     assert "Not all parts" in refused(lambda: projects.merge_parts(main))
     assert "part by part" in refused(lambda: projects.reopen(main))
     studio.finish(p2)
-    assert projects.merge_parts(main)["ok"]
+    assert "finished video" in refused(lambda: projects.merge_parts(main))      # a complete video exists
+    assert projects.merge_parts(main, replace=True)["ok"]
     m = studio.wait(main)
     assert m["stage"] == "done"
 

@@ -484,8 +484,9 @@ def reject_image_now(slug: str, shot_id: str) -> None:
     d = storage.load(slug)
     shot = storage.find_shot(d, shot_id)
     delete_rejected(slug, shot.get("image"), f"image of shot {shot_id}")
-    if shot.get("clip"):
-        delete_rejected(slug, shot["clip"], f"clip of shot {shot_id} (its image was rejected)")
+    kept = delete_rejected(slug, shot.get("clip"), f"clip of shot {shot_id} (its image was rejected)")
+    if kept:
+        _update_shot(slug, shot_id, kept_clips=[*shot.get("kept_clips", []), kept])
     _update_shot(slug, shot_id, image=None, image_status="running", clip=None, clip_status="pending", error=None)
 
 

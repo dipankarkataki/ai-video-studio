@@ -21,7 +21,7 @@ function renderParts() {
       ${!p.slug && !startable ? `<div class="meta" style="margin-top:6px">Can start once part ${p.k - 1}'s script is approved - it continues from there with the same voices, characters and look.</div>` : ""}</div>`;
   }).join("");
   const allDone = s.parts.every((p) => p.status === "done" || p.status === "joined");
-  const mergeAct = info?.action?.url?.endsWith("/parts/merge") ? info.action : null;
+  const mergeAct = info?.action?.url?.split("?")[0].endsWith("/parts/merge") ? info.action : null;
   const ep = s.publish_as === "episodes";
   const locked = s.parts.some((p) => p.status === "done" || p.status === "joined");
   const other = { label: ep ? "Switch to one long video" : "Switch to separate episodes", method: "POST",

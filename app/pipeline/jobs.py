@@ -1,6 +1,7 @@
 """Background jobs for a project: one queue per project, progress, log, approvals and shared helpers."""
 import contextvars
 import math
+import shutil
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -281,14 +282,43 @@ def set_stage(slug: str, stage: str) -> None:
     storage.update(slug, lambda d: d.__setitem__("stage", stage))
 
 
-def delete_rejected(slug: str, rel_path: Optional[str], what: str) -> None:
-    """Delete a rejected file right away and record it."""
+def delete_rejected(slug: str, rel_path: Optional[str], what: str) -> Optional[str]:
+    """Delete a rejected file right away and record it. Video clips were paid for: they are moved to video/kept
+    instead of deleted (in every video mode), and the new place is returned."""
     if not rel_path:
-        return
+        return None
     f = _p(slug) / rel_path.split("?")[0]
-    if f.exists():
-        f.unlink()
-        _log(slug, f"Rejected {what} deleted: {f.relative_to(_p(slug))}")
+    if not f.exists():
+        return None
+    if _is_clip(slug, f):
+        kept = _kept_name(f)
+        f.replace(kept)
+        _log(slug, f"Rejected {what} kept: {kept.relative_to(_p(slug))}")
+        return str(kept.relative_to(_p(slug)))
+    f.unlink()
+    _log(slug, f"Rejected {what} deleted: {f.relative_to(_p(slug))}")
+    return None
+
+
+def keep_clip(slug: str, path: Path) -> None:
+    """A copy of a clip that is about to be written over."""
+    if path.exists() and _is_clip(slug, path):
+        kept = _kept_name(path)
+        shutil.copy2(path, kept)
+        _log(slug, f"Earlier clip kept: {kept.relative_to(_p(slug))}")
+
+
+def _is_clip(slug: str, f: Path) -> bool:
+    return f.suffix.lower() == ".mp4" and f.parent == _p(slug) / "video"
+
+
+def _kept_name(f: Path) -> Path:
+    folder = f.parent / "kept"
+    folder.mkdir(exist_ok=True)
+    n, stamp = 1, time.strftime("%Y%m%d-%H%M%S")
+    while (folder / f"{f.stem}-{stamp}-{n}{f.suffix}").exists():
+        n += 1
+    return folder / f"{f.stem}-{stamp}-{n}{f.suffix}"
 
 
 def _update_shot(slug: str, shot_id: str, **kw) -> None:

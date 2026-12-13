@@ -12,3 +12,8 @@ class QuotaExhausted(Exception):
     def __init__(self, provider: str, detail: str):
         super().__init__(f"{provider} quota/rate limit reached: {detail[:300]}")
         self.provider = provider
+
+
+class VideoOutcomeUnknown(RuntimeError):
+    """A paid video request whose outcome is not known: it may have been charged. Never sent again by itself - the
+    creator checks and unlocks it first."""

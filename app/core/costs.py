@@ -10,6 +10,7 @@
 """
 import contextvars
 import json
+import uuid
 from contextlib import contextmanager
 import threading
 import time
@@ -21,6 +22,8 @@ from app.core import config
 
 project: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("project", default=None)
 step: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("step", default=None)
+# true inside work the studio started by itself (automatic resume); it follows jobs and agents into their threads
+automatic: contextvars.ContextVar[bool] = contextvars.ContextVar("automatic", default=False)
 
 DIR = config.ROOT / "workspace" / "costs"
 
@@ -50,7 +53,7 @@ def meter(label: str = ""):
         yield m
     finally:
         _meters.reset(token)
-_lock = threading.Lock()
+_lock = threading.RLock()
 CACHED_INPUT_RATE = 0.25        # cached input tokens cost a quarter (Gemini implicit/explicit caching)
 
 
@@ -75,7 +78,7 @@ def _file(ts: float) -> Path:
 
 
 def record(model: str, tokens_in: int = 0, tokens_out: int = 0, usd: Optional[float] = None,
-           seconds: float = 0.0, note: str = "") -> dict:
+           seconds: float = 0.0, note: str = "", extra: Optional[dict] = None) -> dict:
     kind = kind_of(model)
     if usd is None:
         fast = kind == "text" and model == config.GEMINI_FAST_MODEL != config.GEMINI_TEXT_MODEL
@@ -85,6 +88,7 @@ def record(model: str, tokens_in: int = 0, tokens_out: int = 0, usd: Optional[fl
          "seconds": round(seconds, 2), "usd": round(usd, 6)}
     if note:
         e["note"] = note
+    e.update(extra or {})          # a request's follow-up lines carry its own project
     with _lock:
         DIR.mkdir(parents=True, exist_ok=True)
         with _file(e["at"]).open("a", encoding="utf-8") as f:
@@ -126,12 +130,95 @@ def entries(month: Optional[str] = None, project_slug: Optional[str] = None):
                 yield e
 
 
+# ---------------------------------------------------------------- paid requests that must never be sent twice
+# A video request is written to the ledger BEFORE it is sent, at its estimated price, so a crash or a lost answer
+# still counts as spent. Later lines with the same request_id say what happened; a line that shows nothing was
+# charged carries a negative amount, so every total stays right without a line ever being rewritten.
+
+_sending: set = set()      # request ids whose call is running in this process right now
+
+
+def open_request(model: str, est_usd: float, *, request_type: str, attempt: int, shot: Optional[str],
+                 fingerprint: str, seconds: float = 0.0) -> Optional[dict]:
+    """Write down a request that is about to be sent. None = an earlier request for the same shot (or the same
+    start picture) is still unresolved, so this one must not be sent; blocking() says which."""
+    with _lock:
+        if blocking(project.get() or "other", shot, fingerprint):
+            return None
+        req = {"request_id": uuid.uuid4().hex[:16], "request_type": request_type, "attempt": attempt, "shot": shot,
+               "fingerprint": fingerprint, "provider": "google", "est_usd": round(est_usd, 6), "operation_id": None}
+        record(model, usd=est_usd, seconds=seconds, note="AI video clip",
+               extra={**req, "outcome": "submitted", "may_have_charged": True})
+        _sending.add(req["request_id"])
+        return {**req, "model": model, "project": project.get() or "other"}
+
+
+def settle(req: dict, outcome: str, may_have_charged: bool, *, operation_id: str = "", delivered: bool = True,
+           detail: str = "") -> None:
+    """What happened to a request: submitted (accepted, still being made), success, confirmed_failure, unknown, or
+    reconciled (the creator checked). Takes the estimate back off the totals when nothing was charged."""
+    with _lock:
+        cur = video_requests().get(req["request_id"]) or {}
+        counted = cur.get("counted_usd", 0.0)
+        usd = (req["est_usd"] if may_have_charged else 0.0) - counted
+        extra = {k: req.get(k) for k in ("request_id", "request_type", "attempt", "shot", "fingerprint", "provider",
+                                          "est_usd")}
+        extra.update(operation_id=operation_id or cur.get("operation_id"), outcome=outcome,
+                     may_have_charged=may_have_charged, delivered=delivered, adjustment=True)
+        if detail:
+            extra["detail"] = detail[:300]
+        extra["project"] = req["project"]
+        record(req["model"], usd=usd, note="AI video clip", extra=extra)
+        if outcome != "submitted":
+            _sending.discard(req["request_id"])
+
+
+def video_requests(project_slug: Optional[str] = None) -> dict:
+    """request_id → its latest state, with counted_usd = what the totals currently include for it."""
+    out: dict = {}
+    for e in entries(project_slug=project_slug):
+        rid = e.get("request_id")
+        if rid:
+            r = out.setdefault(rid, {"counted_usd": 0.0, "at": e["at"]})
+            r.update({k: v for k, v in e.items() if k not in ("at", "usd", "adjustment")})
+            r["counted_usd"] = round(r["counted_usd"] + e["usd"], 6)
+    return out
+
+
+def is_unresolved(r: dict) -> bool:
+    """Nobody knows yet whether it was charged, or it was charged and the clip never arrived."""
+    return r.get("outcome") in ("submitted", "unknown") or (r.get("outcome") == "success" and not r.get("delivered", True))
+
+
+def unresolved(project_slug: Optional[str] = None) -> list:
+    return [r for r in video_requests(project_slug).values() if is_unresolved(r)]
+
+
+def blocking(project_slug: str, shot: Optional[str], fingerprint: str) -> Optional[dict]:
+    return next((r for r in unresolved(project_slug)
+                 if r.get("fingerprint") == fingerprint or (shot and r.get("shot") == shot)), None)
+
+
+def reconcile(request_id: str, charged: bool) -> dict:
+    """The creator checked the provider's billing: unlock this request, keeping or removing its estimated price."""
+    with _lock:
+        r = video_requests().get(request_id)
+        if not r:
+            raise KeyError(request_id)
+        if request_id in _sending:
+            raise ValueError("This request is still being sent - wait for it to finish.")
+        if not is_unresolved(r):
+            raise ValueError("This request is already settled.")
+        settle(r, "reconciled", charged, detail="checked by the creator: " + ("charged" if charged else "not charged"))
+        return video_requests()[request_id]
+
+
 def summary(month: Optional[str] = None, project_slug: Optional[str] = None, budget: Optional[float] = None) -> dict:
     month = month if month or project_slug else time.strftime("%Y-%m")
     by = {k: defaultdict(float) for k in ("project", "kind", "model", "day", "step")}
     calls, total = 0, 0.0
     for e in entries(month, project_slug):
-        calls += 1
+        calls += 0 if e.get("adjustment") else 1      # a follow-up line on a request is not another call
         total += e["usd"]
         by["project"][e["project"]] += e["usd"]
         by["kind"][e["kind"]] += e["usd"]

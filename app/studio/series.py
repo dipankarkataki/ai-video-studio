@@ -360,6 +360,16 @@ def can_merge(m: dict) -> Optional[str]:
     return None
 
 
+def merge_action(d: dict, label: str, question: str) -> dict:
+    """The Merge button. With a complete video already there it says it will be replaced, and only then asks for that."""
+    from app.pipeline.assemble import finished_video
+    url = f"/api/projects/{d['slug']}/parts/merge"
+    if finished_video(d):
+        url += "?replace=true"
+        question = "This replaces your finished complete video. A copy of the old one is kept in publish/previous. Continue?"
+    return {"label": label, "method": "POST", "url": url, "confirm": question}
+
+
 def on_script_approved(slug: str) -> None:
     """The next part is started by the creator (Start part N on the main project) - nothing automatic."""
     d = storage.load(slug)
@@ -398,10 +408,16 @@ def _ts(t: float) -> str:
     return f"{ms // 3600000:02}:{ms // 60000 % 60:02}:{ms // 1000 % 60:02},{ms % 1000:03}"
 
 
-def build_complete(series_slug: str) -> None:
-    """Join the approved parts into one video, then make the YouTube kit and thumbnails for it."""
+def build_complete(series_slug: str, replace: bool = False) -> None:
+    """Join the approved parts into one video, then make the YouTube kit and thumbnails for it.
+    A complete video that already exists is only replaced with replace=True (the creator's confirmation)."""
     from app import pipeline
+    from app.pipeline.assemble import KEPT_MESSAGE, finished_video, keep_previous
     m = storage.load(series_slug)
+    if not replace and finished_video(m):
+        pipeline._set_job(series_slug, warnings=KEPT_MESSAGE)
+        storage.log(series_slug, KEPT_MESSAGE)
+        return
     mdir = storage.project_dir(series_slug)
     work = mdir / "work"
     work.mkdir(exist_ok=True)
@@ -421,6 +437,7 @@ def build_complete(series_slug: str) -> None:
     first = parts[0]["script"]
     name = (first.get("slug_en") or series_slug).rsplit("-part", 1)[0]
     final = mdir / "publish" / f"{name}.mp4"
+    building = work / "complete-new.mp4"      # swapped in at the end: an interruption keeps the old video whole
     disc = None
     if m["settings"].get("disclaimer"):
         from app.media import disclaimer
@@ -432,10 +449,10 @@ def build_complete(series_slug: str) -> None:
             disc = None
     if intro or outro or disc:
         pipeline._progress(series_slug, 1, 3, "Adding the intro, disclaimer and ending…")
-        media.join_with_bumpers(intro, joined, outro, final, after_intro=disc)
+        media.join_with_bumpers(intro, joined, outro, building, after_intro=disc)
         intro_s += media.duration(disc) if disc else 0.0
     else:
-        shutil.copyfile(joined, final)
+        shutil.copyfile(joined, building)
 
     # subtitles: every part's cues, shifted to where the part starts in the complete video
     cues, t = [], intro_s
@@ -444,6 +461,8 @@ def build_complete(series_slug: str) -> None:
             cues += _read_srt(s, t)
         t += media.duration(v)
     srt = mdir / "publish" / f"{name}.hi.srt"
+    keep_previous(list(dict.fromkeys(p for p in (finished_video(m), final, srt) if p)))
+    building.replace(final)
     srt.write_text("\n".join(f"{i}\n{_ts(a)} --> {_ts(b)}\n{txt}\n" for i, (a, b, txt) in enumerate(cues, 1)),
                    encoding="utf-8")
 

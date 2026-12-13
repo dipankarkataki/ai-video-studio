@@ -13,7 +13,7 @@ from app.studio import storage
 from app.pipeline import looks
 from app.media import titlecard
 from app.core.config import (MUSIC_DIR, STILLS_MODE)
-from app.pipeline.jobs import _log, _p, _progress
+from app.pipeline.jobs import _log, _p, _progress, _set_job
 
 
 def _beat(d: dict, g: dict) -> float:
@@ -62,16 +62,48 @@ def shot_spans(sc: dict) -> List[float]:
     return out
 
 
-def assemble(slug: str, preview: bool = False) -> None:
-    """preview=True builds a free animatic from the still images (no Veo needed)."""
+KEPT_MESSAGE = ("Your finished video was kept as it is. To replace it, use Re-make and confirm - a copy of the old one "
+                "is kept too.")
+
+
+def finished_video(d: dict) -> Optional[Path]:
+    """The video this project already has (approved or waiting for review), if the file is there."""
+    pdir = _p(d["slug"])
+    rel = ((d.get("final") or {}).get("video") or "").split("?")[0]
+    name = (d.get("script") or {}).get("slug_en") or d["slug"]
+    return next((p for p in ([pdir / rel] if rel else []) + [pdir / "publish" / f"{name}.mp4"] if p.is_file()), None)
+
+
+def keep_previous(paths: List[Path]) -> None:
+    """Copy the outputs that are about to be replaced to publish/previous/."""
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    for p in paths:
+        if p.is_file():
+            folder = p.parent / "previous"
+            folder.mkdir(exist_ok=True)
+            n = 1
+            while (folder / f"{p.stem}-{stamp}-{n}{p.suffix}").exists():
+                n += 1
+            shutil.copy2(p, folder / f"{p.stem}-{stamp}-{n}{p.suffix}")
+
+
+def assemble(slug: str, preview: bool = False, replace: bool = False) -> None:
+    """preview=True builds a free animatic from the still images (no Veo needed).
+    A finished video is only replaced with replace=True, which only the creator's confirmation sets. Clips that
+    already exist are used in every video mode: the mode decides what is bought, not what is used."""
     d = storage.load(slug)
     pdir = _p(slug)
+    if not preview and not replace and finished_video(d):
+        storage.update(slug, lambda x: x["final"].__setitem__("stale", True) if x.get("final") else None)
+        _set_job(slug, warnings=KEPT_MESSAGE)
+        _log(slug, KEPT_MESSAGE)
+        return
     work = pdir / "work"
     work.mkdir(exist_ok=True)
     scenes = d["script"]["scenes"]
     scene_files, srt_scenes, t = [], [], 0.0
     total = len(scenes)
-    fallbacks = []
+    fallbacks, reused = [], []
     order = {x["id"]: k for k, x in enumerate(storage.all_shots(d))}
     g = genres.get(d["settings"].get("genre"))
     # relative to the genre's reference level (the slider's default = 1.0); the bed itself is loudness-normalised
@@ -97,8 +129,9 @@ def assemble(slug: str, preview: bool = False) -> None:
         for k, sh in enumerate(sc["shots"]):
             norm = work / f"norm_{storage.shot_stem(sh)}.mp4"
             clip = pdir / sh["clip"].split("?")[0] if sh.get("clip") else None
-            if not preview and not STILLS_MODE and clip and clip.exists() and sh.get("clip_status") == "done":
+            if not preview and clip and clip.exists() and sh.get("clip_status") == "done":
                 media.normalize_clip(clip, norm)
+                reused.append(sh["id"])
             else:
                 if not preview and not STILLS_MODE:
                     fallbacks.append(sh["id"])
@@ -182,9 +215,11 @@ def assemble(slug: str, preview: bool = False) -> None:
     main_srt = work / f"main{suffix}.hi.srt"  # timed for the generated part (burned into it)
     media.make_srt(srt_scenes, main_srt)
     srt = out_dir / f"{name}.hi.srt"           # timed for the full video (for YouTube captions)
-    media.make_srt(srt_scenes, srt, offset=intro_s, offset_from=cold)
     final = out_dir / f"{name}{suffix}.mp4"
-    main_out = work / f"main{suffix}.mp4" if (intro or outro or disc) else final
+    # built beside the existing files and swapped in at the end, so an interruption never damages a finished video
+    building, building_srt = work / f"new{suffix}.mp4", work / f"new{suffix}.hi.srt"
+    media.make_srt(srt_scenes, building_srt, offset=intro_s, offset_from=cold)
+    main_out = work / f"main{suffix}.mp4" if (intro or outro or disc) else building
     burned = False
     if d["settings"].get("burn_subtitles", True):
         _progress(slug, total, total, "Burning Hindi subtitles…")
@@ -193,7 +228,12 @@ def assemble(slug: str, preview: bool = False) -> None:
         shutil.copyfile(current, main_out)
     if intro or outro or disc:
         _progress(slug, total, total, "Adding intro, disclaimer and ending…")
-        media.join_with_bumpers(intro, main_out, outro, final, after_intro=disc, cold_open=cold)
+        media.join_with_bumpers(intro, main_out, outro, building, after_intro=disc, cold_open=cold)
+    if not preview:
+        old = finished_video(d)
+        keep_previous(list(dict.fromkeys([p for p in (old, final, srt) if p])))
+    building.replace(final)
+    building_srt.replace(srt)
 
     result = {"video": storage.rel(final, slug), "srt": storage.rel(srt, slug, bust=False),
               "duration": round(media.duration(final), 1), "subtitles_burned": burned,
@@ -207,8 +247,9 @@ def assemble(slug: str, preview: bool = False) -> None:
                                      stills=STILLS_MODE)
         if STILLS_MODE:
             checks.insert(0, {"name": "All scenes present, in order", "ok": True,
-                              "detail": f"{len(scenes)} scenes, {len(storage.all_shots(d))} images with zoom/pan "
-                                        "(free stills mode - no AI video)"})
+                              "detail": f"{len(scenes)} scenes, {len(storage.all_shots(d)) - len(reused)} images with zoom/pan"
+                                        + (f", {len(reused)} existing clips reused" if reused else "")
+                                        + " (free stills mode - no new AI video)"})
         else:
             checks.insert(0, {"name": "All scenes present, in order, every shot animated", "ok": not fallbacks,
                               "detail": (f"{len(scenes)} scenes; still-image fallback used for: {', '.join(fallbacks)}"

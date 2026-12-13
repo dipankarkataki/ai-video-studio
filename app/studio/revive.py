@@ -8,6 +8,7 @@ spending, and not at all once the monthly budget is used up. Switch: Settings â†
 import re
 import threading
 import time
+from contextlib import contextmanager
 from typing import List, Optional
 
 from app.core import costs, logs
@@ -25,7 +26,8 @@ RESUME_WORDS = re.compile(r"^\W*(please\s+)?(continue|resume|wake\s*up|wakeup|ca
                           r"(\s+(it|this|that|now|please|the\s+(work|task|process|video|research)|bhim))*\W*$", re.I)
 
 # steps that can be started again from their checkpoint without throwing anything away
-SAFE_STEPS = ("research", "script", "voice", "test image", "images", "test video", "videos", "assemble", "finalize")
+# never "test video" or "videos": paid AI video starts only when the creator asks for it
+SAFE_STEPS = ("research", "script", "voice", "test image", "images", "assemble", "finalize")
 
 CONTINUE_MESSAGE = ("â¯ Resumed automatically after an interruption: continue my last request from where it stopped. "
                     "Use the files already saved in this chat and do not repeat finished work.")
@@ -50,6 +52,16 @@ def _safe_to_redo(d: dict) -> bool:
     return not (stage == "script" and d.get("script") or stage == "research" and (d.get("research") or {}).get("facts"))
 
 
+@contextmanager
+def _by_itself():
+    """Everything started inside is marked as the studio's own doing, so it can't start paid video."""
+    token = costs.automatic.set(True)
+    try:
+        yield
+    finally:
+        costs.automatic.reset(token)
+
+
 def videos() -> List[str]:
     from app import pipeline
     from app.pipeline import jobs
@@ -67,7 +79,8 @@ def videos() -> List[str]:
                 continue
             storage.update(slug, lambda x: x.__setitem__("revived", {"step": job.get("name"), "n": n + 1}))
             storage.log(slug, f"Resuming '{job.get('name')}' by itself after an interruption (try {n + 1} of {MAX_TRIES})")
-            pipeline.resume(slug)
+            with _by_itself():
+                pipeline.resume(slug)
             done.append(slug)
         except Exception as e:  # noqa: BLE001 - one video must not stop the others
             log.warning("[%s] could not resume: %s", slug, e)
@@ -88,7 +101,8 @@ def chats() -> List[str]:
             if n >= MAX_TRIES:
                 continue
             store.update(sid, lambda x: x.__setitem__("revived", n + 1))
-            orchestrator.post_message(sid, CONTINUE_MESSAGE, [], auto=True)
+            with _by_itself():
+                orchestrator.post_message(sid, CONTINUE_MESSAGE, [], auto=True)
             done.append(sid)
         except Exception as e:  # noqa: BLE001
             log.warning("[chat %s] could not resume: %s", sid, e)

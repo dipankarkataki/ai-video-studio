@@ -249,7 +249,7 @@ function renderTestImage() {
 
 function renderShot(sh, mode) {
   const clipReady = sh.clip_status === "done" && sh.clip;
-  const showClip = mode !== "images" && clipReady;
+  const showClip = (mode !== "images" || SYS.stills_mode) && clipReady;    // clips you already have stay visible
   const mediaHtml = showClip
     ? `<video controls preload="metadata" poster="${sh.image ? file(sh.image) : ""}" src="${file(sh.clip)}"></video>`
     : sh.image ? `<img src="${file(sh.image)}" loading="lazy" />`
@@ -273,7 +273,7 @@ function renderShot(sh, mode) {
             <button class="small sh-redraw">✖ Reject image & redraw</button>
             ${mode !== "images" ? `<button class="small sh-reclip">✖ Reject clip & redo (~${money(sh.duration * SYS.veo_price_per_second)})</button>` : ""}
           </div>
-          <div class="meta">Rejected files are deleted immediately.${mode !== "images" ? " Redrawing an image also deletes its clip." : ""}</div>
+          <div class="meta">Rejected pictures are deleted immediately; video clips are always kept (video/kept).</div>
         </details>
       </div>
     </div>`;
@@ -315,6 +315,13 @@ function renderImages() {
 }
 
 // ---------------- 6. test video
+
+// Making a video again over a finished one needs a yes; returns false when the creator says no.
+function remake(path, label, before) {      // `before` saves what is on screen - only after the yes
+  const has = !!data.final?.video;
+  if (has && !confirm("This replaces your finished video. A copy of the old one is kept in publish/previous. Continue?")) return false;
+  act(async () => { if (before) await before(); return api("POST", path + (has ? "?replace=true" : "")); }, label);
+}
 
 function stillsSwitch() {
   return `<div class="card"><h3 style="margin-top:0">🆓 Free stills mode is on</h3>

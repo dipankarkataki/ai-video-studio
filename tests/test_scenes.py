@@ -42,7 +42,7 @@ def test_scene_editing(studio):
         with pytest.raises(HTTPException):
             bad()
 
-    editing.assemble(slug)
+    editing.assemble(slug, replace=True)
     d = studio.wait(slug)
     expect = sum(s["scene_duration"] for s in d["script"]["scenes"]) + float(d["final"].get("intro_seconds") or 0) \
         + float(d["final"].get("outro_seconds") or 0)

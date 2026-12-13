@@ -37,3 +37,10 @@ def _shot(d: dict, shot_id: str) -> dict:
         return storage.find_shot(d, shot_id)
     except KeyError:
         raise HTTPException(404, "Shot not found")
+
+
+def _confirm_replace(d: dict, replace: bool) -> None:
+    """A finished video is replaced only when the creator says so."""
+    from app.pipeline.assemble import finished_video
+    if not replace and finished_video(d):
+        raise HTTPException(409, "This project already has a finished video. Confirm to replace it (the old one is kept).")

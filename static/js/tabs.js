@@ -232,7 +232,7 @@ function bindBoard() {
     if (sc[i]) { SCENE_SEL = sc[i].id; render(); }
   }));
   const a = $("#assembleBtn2");
-  if (a) a.onclick = () => act(() => api("POST", `/api/projects/${current}/assemble`), "Re-making the video (free, local)…");
+  if (a) a.onclick = () => remake(`/api/projects/${current}/assemble`, "Re-making the video (free, local)…");
   $$(".sc-box[data-edit]").forEach((x) => (x.hidden = false));   // the inspector shows the editor open
 }
 

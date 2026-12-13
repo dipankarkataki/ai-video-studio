@@ -73,7 +73,7 @@ def test_dialogue_video(studio, monkeypatch, tmp_path):
     assert r["scenes"] == [1] and "Puck" in used and "Leda" not in used  # chhotu now speaks with Puck
     assert d["final"].get("stale")
 
-    editing.assemble(slug)
+    editing.assemble(slug, replace=True)
     studio.wait(slug)
     d = studio.finish(slug)
     assert d["stage"] == "done"

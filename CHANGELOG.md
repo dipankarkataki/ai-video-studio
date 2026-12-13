@@ -2,6 +2,9 @@
 
 ## Unreleased — Tracking, failure reasons and agent memory
 
+- **A paid AI video request is never sent twice by accident.** A dropped connection, timeout or server error now marks the shot "may have been charged" and waits for you; the Google library's own repeats are switched off for video. An error raised before anything is sent is recorded as not charged.
+- **Only you can start paid video after an interruption.** Work the studio resumes by itself (any step, or a chat) can't buy a clip; it pauses until you press Resume. Free steps still resume.
+- **Your clips and finished videos stay.** Rejecting a picture, removing a scene or making a clip again keeps the earlier clip in `video/kept`. Re-making a video uses the clips you already have, even in still-picture mode, and replaces a finished video only when you confirm; the old one is kept in `publish/previous`.
 - **Videos are matched to their channel again.** With a channel selected, the studio saw none of its own videos, so retention never reached scenes. Uploaded episode parts are now included.
 - **A link is never guessed.** A similar title is only suggested on Grow, for you to confirm. Removing a link clears only what was worked out from it.
 - **Catch-up reviews no longer run by themselves.** Grow shows how many are due and the most they can cost, with a button.

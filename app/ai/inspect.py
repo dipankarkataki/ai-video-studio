@@ -21,7 +21,9 @@ SCHEMA = {"type": "object", "properties": {
     "people_seen": {"type": "integer", "description": "How many distinct people are visible"},
     "problems": {"type": "array", "items": {"type": "object", "properties": {
         "kind": {"type": "string", "enum": sorted(SERIOUS) + ["minor"]},
-        "detail": {"type": "string"}}, "required": ["kind", "detail"]}},
+        "detail": {"type": "string"},
+        "who": {"type": "string", "description": "The name of the main character concerned, if it is about one"}},
+        "required": ["kind", "detail"]}},
     "focus": {"type": "array", "description": "Up to 3 focal points, most important first", "items": {
         "type": "object", "properties": {
             "label": {"type": "string"},

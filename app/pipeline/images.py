@@ -279,7 +279,7 @@ def make_test_image(slug: str, feedback: str = "", prompt: Optional[str] = None)
         storage.update(slug, lambda x: x["test"]["image"].update(status="failed"))
         raise
     storage.update(slug, lambda x: x["test"]["image"].update(file=storage.rel(out, slug), status="ready"))
-    _update_shot(slug, t["shot_id"], focus=qa.get("focus", []))
+    _update_shot(slug, t["shot_id"], focus=qa.get("focus", []), qa=_qa_record(qa))     # approved later: the verdict is its
     _log(slug, f"Test image #{n} generated for shot {t['shot_id']}: images/{out.name}")
 
 
@@ -368,6 +368,17 @@ def _inspect(out: Path, args: tuple, sheets: List[tuple]) -> dict:
     return qa
 
 
+def _qa_record(qa: dict) -> dict:
+    """What is kept on the shot: the verdict, and for the continuity report what was found and whether it was looked at."""
+    kept = {k: qa[k] for k in ("ok", "fix", "auto_fixed") if qa.get(k) is not None}
+    kept["checked"] = "problems" in qa and not qa.get("skipped")
+    if qa.get("problems"):
+        kept["problems"] = [{k: str(p.get(k) or "")[:300] for k in ("kind", "detail", "who") if p.get(k)} for p in qa["problems"][:8]]
+    elif kept["checked"]:
+        kept["problems"] = []
+    return kept
+
+
 def _render_image(slug: str, shot_id: str, fresh: bool = False) -> None:
     shot = storage.find_shot(storage.load(slug), shot_id)
     out = storage.image_file(slug, shot)
@@ -375,7 +386,7 @@ def _render_image(slug: str, shot_id: str, fresh: bool = False) -> None:
         _draw(slug, shot_id, out, fresh=fresh)
         qa = inspect_and_fix(slug, shot_id, out)
         _update_shot(slug, shot_id, image=storage.rel(out, slug), image_status="done", error=None,
-                     focus=qa.get("focus", []), qa={k: qa[k] for k in ("ok", "fix", "auto_fixed") if qa.get(k) is not None})
+                     focus=qa.get("focus", []), qa=_qa_record(qa))
 
 
 def _unlocked(slug: str, shot_ids: List[str]) -> List[str]:
@@ -512,7 +523,7 @@ def _finish_shot(slug: str, sid: str) -> None:
     out = storage.image_file(slug, storage.find_shot(storage.load(slug), sid))
     qa = inspect_and_fix(slug, sid, out)
     _update_shot(slug, sid, image=storage.rel(out, slug), image_status="done", error=None, batch_picture=None,
-                 focus=qa.get("focus", []), qa={k: qa[k] for k in ("ok", "fix", "auto_fixed") if qa.get(k) is not None})
+                 focus=qa.get("focus", []), qa=_qa_record(qa))
 
 
 def reject_image_now(slug: str, shot_id: str) -> None:

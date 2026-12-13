@@ -1,4 +1,4 @@
-// The project tabs: Overview, Script, Scenes, Voice & audio, Publish, Files, History.
+// The project tabs: Overview, Script, Scenes, Voice & audio, Takes, Continuity, Publish, Files, History.
 
 const STEP_SCREEN = () => ({
   research: renderResearch, script: renderScript, voice: renderVoice, test_image: renderTestImage, images: renderImages,
@@ -6,7 +6,7 @@ const STEP_SCREEN = () => ({
 }[data.stage] || renderResearch);
 
 function renderTab() {
-  const t = { overview: tabOverview, script: tabScript, scenes: tabScenes, voice: tabVoice, takes: tabTakes, publish: tabPublish,
+  const t = { overview: tabOverview, script: tabScript, scenes: tabScenes, voice: tabVoice, takes: tabTakes, continuity: tabContinuity, publish: tabPublish,
     files: tabFiles, history: tabHistory }[TAB] || tabOverview;
   return t();
 }
@@ -20,6 +20,7 @@ function bindTab() {
   bindSceneEditor();
   if (TAB === "scenes") bindBoard();
   if (TAB === "takes") { bindTakeButtons(); loadTakes(); }
+  if (TAB === "continuity") loadContinuity();
   if (TAB === "publish") bindPublish();
   if (TAB === "overview") loadStorage();
   bindEstimate();

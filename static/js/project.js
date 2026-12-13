@@ -2,7 +2,7 @@
 
 let TAB = "overview";
 const PROJECT_TABS = [["overview", "Overview"], ["script", "Script"], ["scenes", "Scenes"], ["voice", "Voice & audio"],
-  ["takes", "Takes"], ["publish", "Publish"], ["files", "Files"], ["history", "History"]];
+  ["takes", "Takes"], ["continuity", "Continuity"], ["publish", "Publish"], ["files", "Files"], ["history", "History"]];
 
 function openProject(slug, tab) {
   const h = `#p/${slug}${tab && tab !== "overview" ? "/" + tab : ""}`;

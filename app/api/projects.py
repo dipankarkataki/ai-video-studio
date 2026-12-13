@@ -13,6 +13,7 @@ from app.studio import genres
 from app import pipeline
 from app.studio import series
 from app.studio import assets, characters, storage, world
+from app.studio import continuity as continuity_check
 from app.ai import voices
 from fastapi import APIRouter
 from app.studio import advisor, episodes, policy, preflight, prefs, spend_approval, trash
@@ -216,6 +217,12 @@ def continuity(slug: str):
     if not d.get("script"):
         raise HTTPException(409, "This video has no script yet")
     return episodes.info(d)
+
+
+@router.get("/api/projects/{slug}/continuity-report")
+def continuity_report(slug: str):
+    """Mismatches by shot, character and place. Reads only."""
+    return continuity_check.report(_load(slug))
 
 
 @router.get("/api/projects/{slug}/advice")

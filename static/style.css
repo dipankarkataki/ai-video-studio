@@ -77,6 +77,11 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .cast-body, .cast-form { padding: 10px; overflow-wrap: anywhere; }
 .cast-form { border-top: 1px solid var(--line); }
 .cast-pick { display: flex; flex-wrap: wrap; gap: 10px 18px; margin-top: 6px; }
+.cont-row { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.cont-row > div { min-width: 0; }
+.cont-row > a { flex: none; }
+.cont-row img { width: 120px; aspect-ratio: 16/9; object-fit: cover; border-radius: 6px; flex: none; }
+@media (max-width: 600px) { .cont-row img { width: 84px; } }
 .cast-pick img { width: 56px; height: 32px; object-fit: cover; border-radius: 4px; }
 .cc-row { margin-top: 6px; }
 .take-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 12px; margin-top: 12px; }

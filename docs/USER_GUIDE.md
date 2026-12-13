@@ -133,6 +133,9 @@ Each channel keeps a library of characters.
 - **Places and props:** on the Channels page, under **Places and props**, add each with its usual look and any variants (for example `after rain: wet stones`). Every new video of that channel gets its own copy.
 - **How they are used:** the shot planner picks them by name while planning the shots, with no extra AI call. A named variant is a change made on purpose; anything else uses the usual look. The scene plan file lists both.
 
+### 🔎 Continuity report
+Each video has a **Continuity** tab: pictures where the inspector found a character, or something in the place, not matching (by shot, character and place), and outfits that change between scenes or earlier episodes without a saved variant. It only reads: nothing is redrawn, and it costs nothing. Pictures the inspector did not look at are counted, not assumed fine.
+
 ## Voices
 
 The voice dropdown has **114 native Hindi voices** from Google's voice library (57 female, 53 male, 4 neutral, with regional accents: Awadhi, Bhojpuri, Haryanvi, Bundeli, Urdu) plus the 30 classic Gemini voices.

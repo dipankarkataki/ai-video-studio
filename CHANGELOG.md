@@ -2,6 +2,7 @@
 
 ## Unreleased — Tracking, failure reasons and agent memory
 
+- **Continuity report.** A new tab on each video lists what differs, by shot, character and place. It never changes a picture and costs nothing. The test picture's inspection is now kept (it was dropped).
 - **Saved outfits, places and props.** Name them once per channel; the shot planner picks them by name in its usual call. A named variant is a deliberate change (the picture checker is told, so it doesn't pay for a redraw); anything else uses the usual look. The channel page now fits beside the BHIM panel.
 - **A character library per channel.** Save a video's characters and use them again with the same sheets and voice, at no extra cost.
 - **An economy picture batch can no longer make you pay twice for a picture, and economy batches are switched off for now.** A waiting batch is collected before anything else is drawn, pictures it returned are never asked for again (even if the batch failed or the studio stopped half-way), and cancelling one always asks first. Verified with a fake Google only.

@@ -2,7 +2,7 @@
 
 13 December 2026, at commit `124fea6`. **The authoritative completion plan. It authorizes nothing by itself.** Each milestone needs its own authorization under [the engineering protocol](BHIM_AEP.md).
 
-**Status:** decisions D1 to D6 approved. **F1 is accepted and closed**, verified with fakes only ([report](#f1-verification)). **F2 is accepted and closed** (commit `1bcf72e`, [report](#f2-verification)). **PE2.1 is accepted and closed** (commit `a7ec890`, [report](#pe21-verification)). **PE2.2 is accepted and closed** (commit `e5c77df`, verified with fakes only, [report](#pe22-verification)). **PE2.3 is accepted and closed** (commit `ecea5a2`), verified with fakes only ([report](#pe23-verification)). **PE2.4 is accepted and closed**, verified with fakes only ([report](#pe24-verification)). **PE3.1 is accepted and closed**, verified with fakes only ([report](#pe31-verification)). **PE3.2 is complete**, verified with fakes only ([report](#pe32-verification)), self-accepted under the owner's directive of 14 December. **PE3.3 is not started.** Economy stays switched off until separately authorized.
+**Status:** decisions D1 to D6 approved. **F1 is accepted and closed**, verified with fakes only ([report](#f1-verification)). **F2 is accepted and closed** (commit `1bcf72e`, [report](#f2-verification)). **PE2.1 is accepted and closed** (commit `a7ec890`, [report](#pe21-verification)). **PE2.2 is accepted and closed** (commit `e5c77df`, verified with fakes only, [report](#pe22-verification)). **PE2.3 is accepted and closed** (commit `ecea5a2`), verified with fakes only ([report](#pe23-verification)). **PE2.4 is accepted and closed**, verified with fakes only ([report](#pe24-verification)). **PE3.1 is accepted and closed**, verified with fakes only ([report](#pe31-verification)). **PE3.2 is complete**, verified with fakes only ([report](#pe32-verification)), self-accepted under the owner's directive of 14 December. **PE3.3 is complete**, verified with fakes only ([report](#pe33-verification)), self-accepted. Economy stays switched off until separately authorized.
 
 This is the one place for what remains. It replaces the PE2–PE8 outline in [the production engine roadmap](BHIM_PRODUCTION_ENGINE_ROADMAP.md), which stays as the record of PE0 and PE1. It does not change [the master implementation roadmap](BHIM_IMPLEMENTATION_ROADMAP.md), which is on hold.
 
@@ -355,6 +355,19 @@ Long videos hand the copies to each part.
 - No sheet is drawn for an outfit variant.
 - Only channel videos. The planner sees up to 30 places, 30 props and 8 variants each, which lengthens that one call.
 - A change of outfit the story makes without a saved variant is replaced by the usual outfit.
+
+#### PE3.3 verification
+
+**What exists now.** `app/studio/continuity.py`, `GET /api/projects/{slug}/continuity-report` and a **Continuity** tab. The report is worked out when you open it, from the inspector's findings kept on each shot, the scene ledgers and up to six earlier parts or episodes. Nothing is stored or changed, and there is no extra AI call: the inspector's existing answer may now name the character concerned.
+
+**Fixed on the way.** The test picture was inspected but its verdict was dropped, so that shot never counted as inspected in quality figures.
+
+**Results.** Full suite from a fresh copy: 905 passed (899 before and 6 new in `tests/test_pe33.py`), no failures or skips, no outside network calls; `ruff` and JavaScript syntax clean. Browser, isolated copy: 10 of 10 at 1280 and 1440 px (BHIM panel open and closed) and 390 px, no page errors. 10 protections were broken on purpose and the tests caught all. Real data and paid media unchanged.
+
+**Limits.**
+- Verified with fakes only. The inspector compares each picture with the character sheets; how well it judges real pictures is unproven, and it does not compare one picture of a place with another.
+- Outfit changes are found by wording, so two phrasings of the same clothes can be listed.
+- Pictures made before this have only a one-line verdict, and it is not known whether some were inspected at all.
 
 ### PE4: saved queue and Monitor
 

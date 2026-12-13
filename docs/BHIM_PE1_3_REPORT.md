@@ -41,6 +41,8 @@ Settings → Usage & spend lists uncertain charges. After checking Google's bill
 ## Test results
 `ruff check .` passed; all page scripts pass `node --check`. Full suite: **639 passed** (605 before this phase, 34 new), with outside connections and writes to real data blocked and **no outside connection attempts**. Real data (7,048 files) unchanged.
 
+**Correction:** that run was made in the project folder. A later clean-clone run had **637 passed, 2 failed**, from two faults in the test setup. After fixing `tests/conftest.py`, a clean clone passed all 639. See [PE1 phase 1.4](BHIM_PE1_REPORT.md#phase-14-final-verification).
+
 `tests/test_approval.py` (34 tests): off and on; spent and uncertain money in the allowance; 2 and 8 parallel jobs; long-video parts; month and job still authoritative; retries and extra takes; clips and 429; economy batch; video steps, resume, Autopilot, chats, background tasks; change, cancel and history; routes and confirmation; creation and outline; New video estimate; suggestion; price on Resume; reconciliation and audit trail; an unreadable project record.
 
 ## Browser verification

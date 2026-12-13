@@ -8,9 +8,15 @@
 | 1.1 | Spending gate, month and job limits | Accepted | this file |
 | 1.2 | Read-only cost estimates | Accepted | [phase 1.2](BHIM_PE1_2_REPORT.md) |
 | 1.3 | Per-video approval, reconciliation, New video estimate | Accepted | [phase 1.3](BHIM_PE1_3_REPORT.md) |
-| 1.4 | Final verification | **Not started. Needs your separate approval** | - |
+| 1.4 | Final verification | Accepted | [below](#phase-14-final-verification) |
 
-**PE1 is not closed.** Nothing has been committed or pushed. The sections below the next two were written at phases 1.0 and 1.1 and describe the work as it was then; where they say a later phase is not started or not built, the table above is current.
+**PE1 is complete and accepted (13 December 2026), with two outstanding faults.** The work is in local commits, not pushed.
+
+> **Do not use economy picture batches until the batch resume fault is fixed and verified.** It can pay twice for the same pictures. This is a working rule: the studio does not block the option. **Autopilot uses economy by itself while Settings → "Default way to draw pictures" is Economy** (the current setting), so set it to "Now" before running Autopilot.
+
+Outstanding, each needing its own authorization: [the economy batch fault and the 1280 px layout fault](#outstanding-faults).
+
+Sections after "Remaining limitations" were written at phases 1.0 and 1.1 and describe the work as it was then; where they say a later phase is not started or not built, the table above is current.
 
 > **Cost enforcement uses BHIM's internal pricing estimates. It has not been verified against live Google billing.** Token prices are built-in defaults, one video price is used for every model and resolution, web-search fees are not recorded, and no call has been made to the live service to check any of it. A limit can hold on BHIM's figures while Google's bill differs.
 
@@ -19,7 +25,7 @@
 - The New video page shows estimates before anything exists, with a suggested amount that is never applied by itself.
 - Resume shows the price before buying AI video.
 - Uncertain charges can be recorded against your Google billing, with a correcting line beside the original.
-- At acceptance: 639 tests passed, lint clean, browser checks passed on an isolated copy, real data unchanged.
+- At delivery: 639 tests passed **in the project folder**, lint clean, browser checks passed, real data unchanged. A clean clone then failed 2 of the 639; see [phase 1.4](#phase-14-final-verification) for the fix and the final result.
 
 ## Final decisions, recorded at acceptance of phase 1.3
 
@@ -33,6 +39,50 @@
 | Enforcement rests on BHIM's own price estimates, unverified against Google billing | Stated above |
 
 One related behaviour: an Autopilot that is waiting for an amount does not react to the approval either. It continues only after a later step finishes or you switch it off and on.
+
+## Phase 1.4: final verification
+
+13 December 2026, on the four local commits (`4c3dadf` → `3f0b68e`). No live provider call. No production code was changed.
+
+### Test history: initial failures and final result
+| Run (fresh clean clone unless said) | Passed | Failed | Skipped | What it showed |
+|---|---|---|---|---|
+| At phase 1.3 delivery, **in the project folder** | 639 | 0 | 0 | Passed only because the folder holds a voice list and timing was kind |
+| First clean-clone run | 637 | **2** | 0 | The real state of the code at that time |
+| After the fix, clean clone | 639 | 0 | 0 | Accepted |
+| Phase 1.4, clean clone plus the new tests | **675** | **0** | **0** | Final |
+
+The two initial failures were faults in the tests' setup, not in the spending gate:
+- `test_a_long_video_needs_the_amount_before_its_paid_outline` failed without `workspace/voices.json`: the test then saw a free voice-list request.
+- `test_next_episode_continues_story_characters_and_look` was a timing race: the helper moved on while the worker was still finishing. The same error could be produced in the code from before PE0.
+
+The fix is in `tests/conftest.py` only: tests have their own voice list, and the wait helper waits for the queue to signal that the worker has finished.
+
+### The gaps that were closed
+| Gap | Result | Tests |
+|---|---|---|
+| Stop while a video request is in flight | The clip is kept, no other clip is sent, Resume buys only the missing one. A lost answer stays counted and is not sent again | `test_pe14` |
+| Changing the amount while a job runs | The next call obeys the new amount (lowered, cancelled, raised); the call in flight finishes and stays counted | `test_pe14` |
+| Rejecting a clip with no allowance | Refused; the clip is untouched and nothing is sent | `test_pe14`, browser |
+| Resuming a batch after a restart | Collected once, by Resume and by automatic resume; no second batch. **One exception found, below** | `test_pe14` |
+| PE1 screens | Declining sends nothing; filling a box approves nothing | `test_ui_spend` (page scripts run in Node), browser |
+
+15 tests in `tests/test_pe14.py` and 21 in `tests/test_ui_spend.py`. Six protections were broken on purpose in a scratch copy, and the new tests failed each time.
+
+**Browser:** 21 of 21 checks passed on an isolated copy with a fake Google, no real key, no database and outside connections blocked, at 1280 px and 390 px. No page errors or blocked requests.
+
+### Outstanding faults
+Accepted as open. Neither is fixed.
+1. **Economy batch: a resumed batch can be abandoned and partly paid for twice** (possible duplicate spend). Library reuse runs before the saved batch is looked at (`generate_images`, `app/pipeline/images.py`). If a resumed step finds newly reusable pictures and fewer than three remain, the rest are drawn at the normal price, and the batch is neither collected nor cancelled. Its hold stays counted. Reproduced with a simulated reuse: of 4 pictures in the batch, 2 were reused and 2 drawn again. It needs a finished video to appear between sending and resuming, with library reuse on (the default). The code predates PE0.
+2. **1280 px layout (UI issue, tracked separately): the video page's main column is unusable at about 1280 px with the BHIM panel shown** (168 px wide; 328 px at 1440). The same with the PE1 cards removed; `static/ui.css` is unchanged since before this work.
+
+Also: a nearly used-up month does not block a clip rejection (only a fully used one does). The redo pauses, and the paid clip is kept in `video/kept`.
+
+### Still not verified
+- Nothing has run against the live Google service, and no figure has been compared with a Google bill.
+- The GitHub CI (Linux) has not run; nothing is pushed.
+- The older Veo request path cannot send with this kind of key, so Stop was tested on the Omni path only.
+- A process killed between Google accepting a batch and its name being saved would lose the name. Both charges would be counted. By reading the code; not tested.
 
 ## Remaining limitations
 **Trust in the figures**

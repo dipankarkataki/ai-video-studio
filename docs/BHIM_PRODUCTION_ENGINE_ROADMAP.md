@@ -11,10 +11,10 @@ This records only what you approved item by item. The rest of this document is s
 | ID | State |
 |---|---|
 | PE0 | Done and closed ([report](BHIM_PE0_REPORT.md)) |
-| PE1 | Phases 1.0–1.3 done and accepted; **1.4 not started, PE1 not closed** ([plan](BHIM_PE1_PLAN.md), [report](BHIM_PE1_REPORT.md)) |
+| PE1 | **Complete and accepted**, with two outstanding faults; do not use economy picture batches until that fault is fixed ([plan](BHIM_PE1_PLAN.md), [report](BHIM_PE1_REPORT.md)) |
 | PE2–PE8 | Not started, not approved |
 
-Nothing has been committed or pushed.
+PE0 and PE1 are in local commits; nothing is pushed.
 
 ## Overview
 
@@ -42,7 +42,7 @@ Nothing has been committed or pushed.
 
 ## PE1: Spend preflight and hard caps
 
-**Status:** phases 1.0–1.3 accepted on 13 December 2026. Phase 1.4 needs separate approval. The work went beyond the outline below (job limit, ledger reservations, reconciliation, New video estimate); the [report](BHIM_PE1_REPORT.md) is the current description.
+**Status:** complete and accepted on 13 December 2026. Final run: 675 passed, 0 failed, 0 skipped; browser checks 21 of 21. Outstanding, not fixed: an economy-batch resume fault that can pay twice (do not use economy batches) and a video-page layout fault at about 1280 px with the BHIM panel shown. The work went beyond the outline below (job limit, ledger reservations, reconciliation, New video estimate); the [report](BHIM_PE1_REPORT.md) is the current description.
 
 - **Switches:** "Stop at the budget" is off; the $510 monthly budget is a warning; no video has an approval.
 - **Unverified:** enforcement uses BHIM's internal price estimates, not checked against live Google billing.

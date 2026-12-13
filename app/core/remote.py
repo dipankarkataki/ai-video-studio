@@ -290,7 +290,7 @@ _DESTRUCTIVE = [re.compile(p) for p in (
     r"^/api/library/(sounds/)?delete$", r"^/api/projects/[^/]+/back-to-script$", r"^/api/trash/[^/]+$", r"^/api/library/trash/[^/]+$")]
 _SPEND = [re.compile(p) for p in (
     r"^/api/projects$", r"^/api/plan$", r"^/api/ideas$", r"^/api/stories/(discover|[^/]+/(approve|research))$",
-    r"^/api/(demand/scan|grow/(analyze|sync|rescan)|selfcheck/run|voice-preview)$",
+    r"^/api/(demand/scan|grow/(analyze|sync|rescan|reviews)|selfcheck/run|voice-preview)$",
     r"^/api/projects/[^/]+/(research/(approve|revise)|script/(approve|revise)|review-script|voice/(all|approve|scene/\d+)|"
     r"test-image/(approve|reject)|images/(approve|draw-now|retry-failed)|test-video/(approve|reject)|clips/make-pending|"
     r"final/approve|titles|shorts|social-thumbnails|sounds/redesign|assistant|scenes|cast|assemble|preview|resume|parts/.+)$",

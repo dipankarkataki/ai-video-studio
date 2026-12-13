@@ -8,6 +8,7 @@ from fastapi import HTTPException
 
 from app.core import config
 from app.studio import dialogue
+from app.studio import part_labels
 from app.studio import genres
 from app.studio import lessons
 from app import pipeline
@@ -110,6 +111,10 @@ def approve_script(slug: str):
     _require_stage(d, "script")
     if not d.get("script"):
         raise HTTPException(409, "No script yet")
+    if part_labels.problem(d):
+        raise HTTPException(409, part_labels.problem(d))
+    d["script"]["title_hi"] = part_labels.title(d, d["script"].get("title_hi", ""))    # drafts written or edited without it
+    storage.update(slug, lambda x: x["script"].update(title_hi=d["script"]["title_hi"]))
     pdir = storage.project_dir(slug)
     (pdir / "script" / "script-approved.md").write_text(
         pipeline.script_markdown(d["script"], d.get("research")), encoding="utf-8")
@@ -395,6 +400,8 @@ def approve_final(slug: str):
         raise HTTPException(409, "No review copy yet")
     if d["final"].get("stale"):
         raise HTTPException(409, "The voice-over changed after this review copy was made - click Re-assemble first.")
+    if part_labels.problem(d):
+        raise HTTPException(409, part_labels.problem(d))
     pipeline.approve(slug, "final", f"(publish/{d['final']['video'].split('?')[0].split('/')[-1]})")
     pipeline.submit(slug, "finalize", lambda: pipeline.finalize(slug))
     return {"ok": True}

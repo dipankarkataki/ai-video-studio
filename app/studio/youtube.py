@@ -20,6 +20,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import secrets
 import threading
 import time
@@ -50,6 +51,7 @@ RETENTION_VIDEOS = 30                     # newest videos whose retention curve 
 log = logs.get("youtube")
 _lock = threading.Lock()
 _pending: Dict[str, dict] = {}            # OAuth state → PKCE verifier + redirect (in memory, 10 minutes)
+_missing: contextvars.ContextVar = contextvars.ContextVar("yt_missing", default=None)     # reports a sync could not get
 
 
 class NotConnected(RuntimeError):
@@ -90,13 +92,18 @@ def _read(name: str, default=None):
         return default
 
 
-def _write(name: str, data, private: bool = False) -> None:
-    _f(name).parent.mkdir(parents=True, exist_ok=True)
-    tmp = _f(name).with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    if private:
-        os.chmod(tmp, 0o600)
-    tmp.replace(_f(name))
+def _write(name: str, data, private: bool = True) -> None:
+    """Everything here (sign-ins and the channel's own analytics) is readable by the owner only."""
+    f = _f(name)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    for folder in {DIR, f.parent}:
+        os.chmod(folder, 0o700)
+    tmp = f.with_suffix(".tmp")
+    tmp.unlink(missing_ok=True)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600 if private else 0o644)
+    with os.fdopen(fd, "w", encoding="utf-8") as out:
+        out.write(json.dumps(data, ensure_ascii=False, indent=1))
+    tmp.replace(f)
 
 
 # ------------------------------------------------------------------ OAuth client + sign-in
@@ -297,7 +304,6 @@ def channel_info() -> dict:
 
 
 def _iso_seconds(d: str) -> int:
-    import re
     m = re.fullmatch(r"P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?", d or "")
     if not m:
         return 0
@@ -343,6 +349,9 @@ def _safe(what: str, fn, default):
         raise
     except Exception as e:  # noqa: BLE001 - one missing report never breaks the sync
         log.info("YouTube %s not available: %s", what, str(e)[:200])
+        missing = _missing.get()
+        if missing is not None:
+            missing.append({"report": re.sub(r" [\w-]{11}$", "", what), "why": str(e)[:200]})
         return default
 
 
@@ -440,6 +449,26 @@ def _market() -> List[dict]:
 
 
 def sync(progress=None) -> dict:
+    """Pull the channel's data; what could not be fetched is kept with it, so the page can say so."""
+    missing: list = []
+    token = _missing.set(missing)
+    try:
+        data = _sync(progress)
+    except Exception as e:
+        old = _read(_data_name(), {}) or {}
+        _write(_data_name(), {**old, "last_error": {"at": time.time(), "why": str(e)[:300]}})
+        raise
+    finally:
+        _missing.reset(token)
+    seen = {}
+    for m in missing:
+        seen.setdefault((m["report"], m["why"]), {**m, "videos": 0})["videos"] += 1
+    data["problems"] = list(seen.values())
+    _write(_data_name(), data)
+    return data
+
+
+def _sync(progress=None) -> dict:
     """Pull everything the growth agents use. Cheap on quota: one call per 50 videos + a few reports."""
     say = progress or (lambda m: None)
     old = _read(_data_name(), {}) or {}
@@ -515,4 +544,6 @@ def data() -> dict:
 def status() -> dict:
     d = data()
     return {"client": bool(client()), "connected": connected(), "channel": (d.get("channel") or {}).get("title"),
-            "synced_at": d.get("synced_at"), "videos": len(d.get("videos", [])), "accounts": accounts()}
+            "synced_at": d.get("synced_at"), "videos": len(d.get("videos", [])), "accounts": accounts(),
+            "problems": d.get("problems") or [], "last_error": d.get("last_error"),
+            "not_collected": ["Viewer comments (needs permission to manage the channel, which the studio doesn't ask for)"]}

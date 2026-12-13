@@ -15,7 +15,7 @@ from app.api import approvals, projects
 from app.api.deps import _busy, _load
 from app.core import cancel, config, costs, logs
 from app.pipeline import jobs
-from app.studio import missing_sounds
+from app.studio import missing_sounds, part_labels
 from app.studio import prefs, series, storage
 
 router = APIRouter()
@@ -37,6 +37,8 @@ def blocker(d: dict) -> Optional[str]:
     budget = prefs.budget()
     if budget and costs.month_total() >= budget:
         return f"This month's spending has passed your ${budget:g} budget."
+    if stage in ("script", "review") and part_labels.problem(d):
+        return part_labels.problem(d)
     if stage == "research":
         if (d.get("research") or {}).get("sufficient") is False:
             return "The research did not find enough reliable evidence."

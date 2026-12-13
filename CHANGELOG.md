@@ -2,6 +2,12 @@
 
 ## Unreleased — Tracking, failure reasons and agent memory
 
+- **Videos are matched to their channel again.** With a channel selected, the studio saw none of its own videos, so retention never reached scenes. Uploaded episode parts are now included.
+- **A link is never guessed.** A similar title is only suggested on Grow, for you to confirm. Removing a link clears only what was worked out from it.
+- **Catch-up reviews no longer run by themselves.** Grow shows how many are due and the most they can cost, with a button.
+- **Pacing needs enough videos.** Scene and picture time are learned only from 5 linked videos up (provisional until 10), each video counting once; below that the defaults stay.
+- **Grow shows how fresh the YouTube data is** and what is missing. YouTube files are readable by you only.
+- **Parts always say which part they are.** Every episode gets **भाग N** on its title, thumbnail and YouTube titles, and a short spoken part line if the script has none. A line that names the wrong part ("watch episode two" at the end of episode two) stops approval and Autopilot until you edit it. No AI cost. Videos already finished are not changed.
 - **An English script is not narrated.** Pasting English as your own script is refused with what to do instead (Hindi and Hinglish scripts are unaffected). A script call that ran out of room while thinking now retries with more instead of failing.
 - **Research stops when there is enough.** In a BHIM chat, searching ends once 15 sources back the facts (Settings → *Stop researching after this many sources*), 15 facts are confirmed twice, or 5 searches were made; the agents then write from what they have.
 - **The BHIM chat stays free while agents work.** A question gets an answer straight away (one quick light-model call), a change is passed to the agents, unrelated work starts in its own chat and runs alongside, and **stop** takes effect at once.

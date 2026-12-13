@@ -48,6 +48,7 @@ function growRender() {
     ${g.profile?.needs_link ? `<div class="banner">🔗 <span class="grow"><b>${esc(g.profile.name)}</b> isn't linked to a YouTube channel yet -
       choose it on the <a href="#channels">Channels page</a> (YouTube channel), then Sync now.</span></div>` : ""}
     ${yt.connected ? growKpis(g) : growConnect(g)}
+    ${growData(g)}
     <div class="grow-3">${growHealth2(ins)}${growNext2(ins)}${growFix2(ins)}</div>
     ${growDemand2()}
     ${yt.connected ? growVideos(g) : ""}
@@ -173,9 +174,27 @@ function growFix(ins) {
     ${(ins.experiments || []).length ? `<div class="meta" style="margin-top:8px" title="${esc(ins.experiments.map((x) => x.idea + " → " + x.measure).join("\n"))}"><b>Try next:</b> ${esc(cut(ins.experiments[0].idea, 120))}</div>` : ""}</div>`;
 }
 
+function growData(g) {            // how fresh the YouTube data is, what is missing, links to confirm, reviews due
+  const yt = g.youtube;
+  if (!yt.connected) return "";
+  const when = (t) => (t ? new Date(t * 1000).toLocaleString() : "never");
+  const failed = yt.last_error && yt.last_error.at > (yt.synced_at || 0);
+  const gaps = (yt.problems || []).map((p) => `<li><b>${esc(p.report)}</b>${p.videos > 1 ? ` (${p.videos} videos)` : ""}: ${esc(p.why)}</li>`)
+    .concat((yt.not_collected || []).map((x) => `<li class="meta">Not collected: ${esc(x)}</li>`)).join("");
+  const links = (g.suggestions || []).map((x, i) => `<div class="row"><span class="grow">${esc(x.title)} → <b>${esc(x.video_title)}</b>
+      <span class="meta">${x.why === "upload" ? "uploaded by the studio" : "similar title"}</span></span>
+      <button class="small primary" data-confirm="${i}">Confirm link</button><button class="small ghost" data-reject="${i}">Not this video</button></div>`).join("");
+  return `<div class="card"><div class="meta">YouTube data last synced: ${esc(when(yt.synced_at))}</div>
+    ${failed ? `<div class="banner bad">⚠️ <span class="grow">The last sync failed (${esc(when(yt.last_error.at))}): ${esc(yt.last_error.why)}</span></div>` : ""}
+    ${gaps ? `<details><summary class="meta">What is missing from the data</summary><ul>${gaps}</ul></details>` : ""}
+    ${links ? `<h4>Is this the same video?</h4>${links}` : ""}
+    ${g.reviews?.due ? `<div class="row"><span class="grow meta">${g.reviews.due} published video(s) not yet compared with their prediction.</span>
+      <button class="small" id="runReviews">Compare (about $${g.reviews.usd_at_most} at most)</button></div>` : ""}</div>`;
+}
+
 function growVideos(g) {
   const vids = (g.videos || []).slice(0, 40);
-  const studio = (OVERVIEW.projects || []).filter((p) => !p.part_of && p.stage === "done");
+  const studio = (OVERVIEW.projects || []).filter((p) => p.stage === "done");
   if (!vids.length) return "";
   return `<div class="card flush"><div class="row" style="padding:14px 16px 0"><h3 style="margin:0">🎬 Your videos</h3><span class="meta grow">retention = % still watching; ★ = vs similar videos on YouTube</span></div>
     <table class="tbl"><thead><tr><th></th><th>Video</th><th>Views</th><th>Watched</th><th>At 30 s</th><th>CTR</th><th>Retention</th><th>Studio video</th></tr></thead><tbody>
@@ -267,6 +286,22 @@ function growBind() {
       notes: `Hook: ${n.hook}\nWorking title: ${n.title_hi}\nWhy: ${n.why}` }));
     location.hash = "#new";
   }));
+  $$("[data-confirm]").forEach((b) => (b.onclick = async () => {
+    const x = GROW.suggestions[+b.dataset.confirm];
+    try { await api("POST", "/api/grow/link", { slug: x.slug, video_id: x.video_id }); toast("Linked - results now map to its scenes"); growLoad(); }
+    catch (e) { toast("⚠️ " + e.message); }
+  }));
+  $$("[data-reject]").forEach((b) => (b.onclick = async () => {
+    const x = GROW.suggestions[+b.dataset.reject];
+    try { await api("POST", "/api/grow/link", { slug: x.slug, video_id: x.video_id, reject: true }); growLoad(); }
+    catch (e) { toast("⚠️ " + e.message); }
+  }));
+  on("#runReviews", async () => {
+    const r = GROW.reviews;
+    if (!confirm(`Compare the prediction with the real result for ${r.due} video(s)? This uses AI: at most about $${r.usd_at_most}.`)) return;
+    try { await api("POST", "/api/grow/reviews", { count: r.due }); toast("Reviewing…"); growLoad(); }
+    catch (e) { toast("⚠️ " + e.message); }
+  });
   $$("[data-link]").forEach((s) => (s.onchange = async () => {
     const prev = GROW.videos.find((v) => v.id === s.dataset.link)?.slug;
     try {

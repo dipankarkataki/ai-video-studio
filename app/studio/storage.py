@@ -133,6 +133,7 @@ def list_projects() -> List[dict]:
                 "job": d.get("job"),
                 "queue": d.get("queue") or [],
                 "kind": d.get("kind"),
+                "channel_id": (d.get("settings") or {}).get("channel_id"),    # whose video this is (growth._mine)
                 "part_of": d.get("part_of"),
                 "parts": len((d.get("series") or {}).get("parts", [])) or None,
             })

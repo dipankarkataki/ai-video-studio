@@ -12,7 +12,7 @@ from app.ai import llm
 from app.media import ffmpeg as media
 from app.studio import series
 from app.media import sfx
-from app.studio import episodes, storage
+from app.studio import episodes, part_labels, storage
 from app.pipeline.images import image_or_reword
 from app.pipeline.jobs import _channel_brief, _log, _p, _progress
 
@@ -55,6 +55,7 @@ def finalize(slug: str) -> None:
             "# Credits\n\nSound effects (Creative Commons Attribution):\n\n"
             + "\n".join(f"- {c}" for c in meta["credits"]) + "\n", encoding="utf-8")
     meta = fit_youtube(meta)
+    meta["title_options"] = [part_labels.title(d, t) for t in meta.get("title_options") or []]
     if d["settings"].get("disclaimer"):
         from app.studio import policy
         t = policy.disclaimer(d)
@@ -317,7 +318,7 @@ def launch_check(slug: str, d: dict, meta: dict) -> dict:
                      f"strong emotion readable on a phone. {meta['thumbnail_prompt_en']}\nImprove: {r['fix_prompt']}", raw)
         _save_jpg(raw, pub / "thumbnail.jpg")
         raw.unlink(missing_ok=True)
-        title = d["settings"].get("thumbnail_title") or d["script"]["title_hi"]
+        title = part_labels.title(d, d["settings"].get("thumbnail_title") or d["script"]["title_hi"])
         add_title(slug, title)
         r2 = inspect.thumbnail_check(pub / "thumbnail.jpg", titles, promise)
         r = {**r2, "redrawn_from": r.get("score")} if r2.get("score") is not None else r
@@ -334,7 +335,7 @@ def make_thumbnails(slug: str, d: dict, meta: dict) -> dict:
                     f"dramatic lighting. {meta['thumbnail_prompt_en']}", raw)
     _save_jpg(raw, pub / "thumbnail.jpg")
     raw.unlink(missing_ok=True)
-    title = d["settings"].get("thumbnail_title") or d["script"]["title_hi"]
+    title = part_labels.title(d, d["settings"].get("thumbnail_title") or d["script"]["title_hi"])
     ok = add_title(slug, title)
     social = {}   # Instagram / Status versions are made only when asked for (Publish tab) - 2-8 more paid images
     v = int(time.time())
@@ -343,6 +344,7 @@ def make_thumbnails(slug: str, d: dict, meta: dict) -> dict:
 
 
 def redo_title_thumbnail(slug: str, text: str) -> None:
+    text = part_labels.title(storage.load(slug), text)
     _progress(slug, 0, 2, "Redrawing the thumbnail title…")
     ok = add_title(slug, text)
     _progress(slug, 1, 2, "Redrawing the Instagram & WhatsApp Status titles…")

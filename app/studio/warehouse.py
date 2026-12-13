@@ -21,6 +21,9 @@ def ingest_channel() -> int:
     if not ch:
         return 0
     today = date.today()
+    for d in growth._owned():               # a link removed while the database was off
+        for vid in d.get("youtube_rejected") or []:
+            unlink(vid, d["slug"])
     links = growth.link_projects()
     vids = data.get("videos", [])
     db.executemany(
@@ -44,17 +47,45 @@ def ingest_channel() -> int:
         """INSERT INTO yt_retention (video_id, synced_on, ratio, watch, relative) VALUES (%s,%s,%s,%s,%s)
            ON CONFLICT DO NOTHING""",
         [(v["id"], today, p[0], p[1], p[2]) for v in vids for p in (v.get("retention") or [])])
+    _scene_retention(vids, links, lambda v: today)
+    return len(vids)
+
+
+def unlink(video_id: str, slug: str) -> None:
+    """A link was removed: delete only what was derived from THAT video-and-project pair. Daily stats, retention
+    curves and the scene timings are kept."""
+    if not db.enabled():
+        return
+    db.execute("DELETE FROM scene_retention WHERE video_id = %s AND project_slug = %s", (video_id, slug))
+    db.execute("UPDATE yt_videos SET project_slug = NULL, genre = NULL WHERE video_id = %s AND project_slug = %s", (video_id, slug))
+
+
+def _scene_retention(vids, links, day_of) -> int:
+    """How many viewers each scene of a linked upload kept."""
     rows = []
     for v in vids:
         slug = links.get(v["id"])
         if slug and v.get("retention") and storage.project_dir(slug).exists():
             for dr in growth.scene_drops(v, storage.load(slug)):
-                rows.append((v["id"], slug, dr["scene"], today, dr["start_watch"], dr["end_watch"], dr["per_min"]))
+                rows.append((v["id"], slug, dr["scene"], day_of(v), dr["start_watch"], dr["end_watch"], dr["per_min"]))
     db.executemany(
         """INSERT INTO scene_retention (video_id, project_slug, scene_id, synced_on, start_watch, end_watch, loss_per_min)
            VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (video_id, scene_id, synced_on) DO UPDATE SET
              start_watch=EXCLUDED.start_watch, end_watch=EXCLUDED.end_watch, loss_per_min=EXCLUDED.loss_per_min""", rows)
-    return len(vids)
+    return len(rows)
+
+
+def backfill_links() -> dict:
+    """Only what a link adds, from the data already on disk: the video's project and genre, and its scene retention.
+    Daily statistics, retention curves and everything else are left exactly as they are."""
+    if not db.enabled():
+        return {"linked": 0, "scene_rows": 0}
+    links = growth.link_projects()
+    vids = youtube.data().get("videos", [])
+    db.executemany("UPDATE yt_videos SET project_slug = %s, genre = %s WHERE video_id = %s",
+                   [(slug, _genre(slug), vid) for vid, slug in links.items()])
+    n = _scene_retention(vids, links, lambda v: date.fromtimestamp(v.get("retention_at") or time.time()))
+    return {"linked": len(links), "scene_rows": n}
 
 
 def _genre(slug):

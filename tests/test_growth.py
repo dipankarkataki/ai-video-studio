@@ -48,8 +48,12 @@ def test_link_retention_to_scenes_and_analysis(studio, yt, monkeypatch):
                                                    "subs": 5, "shares": 1},
                                              "retention": curve, "reach": {"impressions": 4000, "ctr": 0.061}}]})
     monkeypatch.setattr(youtube, "connected", lambda: True)
+    assert growth.video_rows()[0]["slug"] is None and not storage.load(d["slug"]).get("youtube_id")   # never guessed
+    [suggested] = growth.link_suggestions()
+    assert suggested["slug"] == d["slug"] and suggested["why"] == "title"
+    growth.link(d["slug"], "vid1")                                           # the creator confirms
     rows = growth.video_rows()
-    assert rows[0]["slug"] == d["slug"] and storage.load(d["slug"])["youtube_id"] == "vid1"   # matched by title
+    assert rows[0]["slug"] == d["slug"]
     r = rows[0]["retention"]
     assert r["at_half"] == 75 and r["worst_scenes"] and r["worst_scenes"][0]["scene"] in [s["id"] for s in d["script"]["scenes"]]
 
@@ -71,7 +75,10 @@ def test_link_retention_to_scenes_and_analysis(studio, yt, monkeypatch):
     monkeypatch.setattr(growth.time, "strftime", lambda fmt, *a: "2026-12-30")   # the video is old enough for a post-mortem
     res = growth.analyze()
     assert res["next_videos"][0]["genre"] == "horror" and res["trends"]
-    assert storage.load(d["slug"])["postmortem"]["real_avg_pct"] == 42.0
+    assert not storage.load(d["slug"]).get("postmortem") and not any("retention analyst" in c for c in calls)   # not by itself
+    assert len(growth.due_reviews()) == 1
+    assert growth.run_reviews(1) == "1 of 1 videos reviewed"                 # only when asked
+    assert storage.load(d["slug"])["postmortem"]["real_avg_pct"] == 42.0 and not growth.due_reviews()
     lessons = [x["lesson"] for x in playbook.active(None)]
     assert "Put the number in the title" in lessons and "Open on the scariest moment" in lessons
     assert "Put the number in the title" in _channel_brief(storage.load(d["slug"]))   # every AI step now knows it

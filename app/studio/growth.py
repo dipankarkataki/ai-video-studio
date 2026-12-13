@@ -132,37 +132,100 @@ def _project_titles(d: dict) -> List[str]:
                         d.get("topic")] if t]
 
 
-def link_projects() -> Dict[str, str]:
-    """{youtube video id: project slug}. Keeps manual links; matches finished videos by title (≥ 0.82 similar)."""
-    vids = youtube.data().get("videos", [])
-    out: Dict[str, str] = {}
-    projects = [p for p in storage.list_projects() if not p.get("part_of") and _mine(p)]
-    for p in projects:
-        d = storage.load(p["slug"])
-        if d.get("youtube_id"):
-            out[d["youtube_id"]] = p["slug"]
-    taken = set(out)
-    for p in projects:
-        d = storage.load(p["slug"])
-        if d.get("youtube_id") or d.get("stage") != "done":
-            continue
-        titles = [_norm(t) for t in _project_titles(d)]
-        best, score = None, 0.0
-        for v in vids:
-            if v["id"] in taken:
+def _owned() -> List[dict]:
+    """The full records of this profile's videos (all videos when no profile is in scope)."""
+    out = []
+    for p in storage.list_projects():
+        if _mine(p) and p.get("kind") != "series":
+            try:
+                out.append(storage.load(p["slug"]))
+            except FileNotFoundError:
                 continue
-            s = max((difflib.SequenceMatcher(None, t, _norm(v["title"])).ratio() for t in titles), default=0)
-            if s > score:
-                best, score = v, s
+    return out
+
+
+def _joined_part(d: dict) -> bool:
+    """A part that is only a piece of one joined video: it is never an upload of its own."""
+    part = d.get("part_of")
+    if not part:
+        return False
+    try:
+        return (storage.load(part["id"]).get("series") or {}).get("publish_as") != "episodes"
+    except FileNotFoundError:
+        return True
+
+
+def link_projects() -> Dict[str, str]:
+    """{youtube video id: project slug}, only links that are CERTAIN: saved by the studio's own upload or chosen by the
+    creator, for a video of this profile that is on this profile's channel. Reads only - nothing is guessed or written.
+    Two projects claiming the same video link neither."""
+    vids = {v["id"] for v in youtube.data().get("videos", [])}
+    claims: Dict[str, List[str]] = {}
+    for d in _owned():
+        if d.get("youtube_id") in vids:
+            claims.setdefault(d["youtube_id"], []).append(d["slug"])
+    return {vid: slugs[0] for vid, slugs in claims.items() if len(slugs) == 1}
+
+
+def link_suggestions() -> List[dict]:
+    """Likely links for the creator to confirm or reject: an upload record the project has, else a near-identical title."""
+    cid = studio_channel()
+    if cid and not yt_for(cid):          # no YouTube channel chosen for this profile: nothing safe to suggest
+        return []
+    vids = {v["id"]: v for v in youtube.data().get("videos", [])}
+    owned = _owned()
+    taken = {d["youtube_id"] for d in owned if d.get("youtube_id")}
+    out = []
+    for d in owned:
+        if d.get("youtube_id") or d.get("stage") != "done" or _joined_part(d):
+            continue
+        no = set(d.get("youtube_rejected") or [])
+        uploaded = next((u["video_id"] for k, u in (d.get("uploads") or {}).items()
+                         if not k.startswith("short") and u.get("video_id") in vids), None)
+        best, score, why = uploaded, 1.0, "upload"
+        if not best or best in taken | no:
+            titles = [_norm(t) for t in _project_titles(d)]
+            best, score, why = None, 0.0, "title"
+            for vid, v in vids.items():
+                if vid in taken | no or v.get("short"):
+                    continue
+                s = max((difflib.SequenceMatcher(None, t, _norm(v["title"])).ratio() for t in titles), default=0)
+                if s > score:
+                    best, score = vid, s
         if best and score >= 0.82:
-            out[best["id"]] = p["slug"]
-            taken.add(best["id"])
-            storage.update(p["slug"], lambda x, vid=best["id"]: x.__setitem__("youtube_id", vid))
+            out.append({"video_id": best, "slug": d["slug"], "video_title": vids[best]["title"],
+                        "title": _project_titles(d)[0], "why": why, "score": round(score, 2)})
+            taken.add(best)
     return out
 
 
 def link(slug: str, video_id: Optional[str]) -> None:
-    storage.update(slug, lambda x: x.__setitem__("youtube_id", video_id or None))
+    """Link a project to an upload, or (video_id None) remove its link. Removing clears only what was worked out from
+    that link (scene retention, the database's project name on that video); analytics, curves and upload records stay."""
+    d = storage.load(slug)
+    old = d.get("youtube_id")
+    if video_id:
+        other = next((x["slug"] for x in (storage.load(p["slug"]) for p in storage.list_projects())
+                      if x.get("youtube_id") == video_id and x["slug"] != slug), None)
+        if other:
+            raise ValueError(f"That video is already linked to another project ({other}). Remove that link first.")
+
+    def fn(x):
+        x["youtube_id"] = video_id or None
+        no = [v for v in x.get("youtube_rejected") or [] if v != video_id]
+        if old and old != video_id:
+            no.append(old)
+        x["youtube_rejected"] = no
+    storage.update(slug, fn)
+    if old and old != video_id:
+        from app.studio import warehouse
+        warehouse.unlink(old, slug)
+
+
+def reject_link(slug: str, video_id: str) -> None:
+    """'Not this video': don't suggest it again."""
+    storage.update(slug, lambda x: x.__setitem__("youtube_rejected",
+                                                 sorted({*(x.get("youtube_rejected") or []), video_id})))
 
 
 # ------------------------------------------------------------------ reading a retention curve
@@ -202,11 +265,22 @@ def retention_story(video: dict, d: Optional[dict]) -> dict:
     return out
 
 
+def timeline_matches(video: dict, d: dict) -> bool:
+    """False when the project's video was changed after this upload: its scene times no longer describe the upload."""
+    fin = d.get("final") or {}
+    rec = next((u for u in (d.get("uploads") or {}).values() if u.get("video_id") == video.get("id")), None)
+    f = storage.project_dir(d["slug"]) / str(fin.get("video") or "").split("?")[0] if d.get("slug") else None
+    if rec and rec.get("size") and fin.get("video") and f and f.is_file() and f.stat().st_size != rec["size"]:
+        return False
+    ours, theirs = float(fin.get("duration") or 0), float(video.get("duration") or 0)
+    return not (ours and theirs and abs(ours - theirs) > max(15.0, 0.05 * ours))
+
+
 def scene_drops(video: dict, d: dict) -> List[dict]:
     """Every scene of a linked video: viewers at its start and end, and points lost per minute."""
     curve, dur = video.get("retention") or [], max(1, video.get("duration") or 1)
     drops = []
-    for sc in scene_timeline(d) if curve else []:
+    for sc in scene_timeline(d) if curve and timeline_matches(video, d) else []:
         a, b = _watch_at(curve, sc["start"] / dur), _watch_at(curve, min(1.0, sc["end"] / dur))
         if a is None or b is None or sc["end"] <= sc["start"]:
             continue
@@ -480,14 +554,7 @@ def analyze(trend_genres: Optional[List[str]] = None) -> dict:
     from app.studio import channels
     costs.project.set("other")
     costs.step.set("growth analysis")
-    rows = video_rows() if youtube.connected() else []
-    for r in rows:                         # per-video post-mortems first (cheap, data for the big picture)
-        if r.get("slug") and not r.get("postmortem") and r.get("retention") and r["published"] <= time.strftime(
-                "%Y-%m-%d", time.localtime(time.time() - 3 * 86400)):
-            try:
-                r["postmortem"] = postmortem(r["slug"], r)
-            except Exception as e:  # noqa: BLE001
-                log.info("post-mortem %s skipped: %s", r["slug"], e)
+    rows = video_rows() if youtube.connected() else []   # catch-up reviews of single videos are never run from here (run_reviews)
     cid = studio_channel()
     gids = trend_genres or sorted({genres.main(r["genre"]) for r in rows if r.get("genre")}) or \
         [genres.main((channels.get(cid) or {}).get("genre") or genres.DEFAULT_GENRE)]
@@ -608,6 +675,42 @@ def postmortem(slug: str, row: dict) -> dict:
 def _demand_text() -> str:
     from app.studio import trends
     return trends.for_prompt()
+
+
+# ------------------------------------------------------------------ catch-up reviews: paid, so only on the creator's click
+
+REVIEW_AGE = 3 * 86400          # a video is reviewed once it has a few days of data
+
+
+def due_reviews() -> List[dict]:
+    """Linked, published videos whose prediction was never compared with the result. Free to count."""
+    if not youtube.connected():
+        return []
+    before = time.strftime("%Y-%m-%d", time.localtime(time.time() - REVIEW_AGE))
+    return [r for r in video_rows() if r.get("slug") and not r.get("postmortem") and r.get("retention")
+            and r.get("avg_pct") is not None and r["published"] <= before]
+
+
+def review_estimate(n: int) -> float:
+    """At most this much for n reviews (one light call each), at the price settings."""
+    return round(n * costs.price("text_fast", 4000, 6000), 3)
+
+
+def run_reviews(limit: int, say=None) -> str:
+    """Run up to `limit` due reviews - never more than the creator was shown."""
+    due = due_reviews()[:max(0, limit)]
+    costs.step.set("post-mortem")
+    done = 0
+    for i, r in enumerate(due, 1):
+        if say:
+            say(f"Comparing prediction and result: video {i}/{len(due)}…")
+        costs.project.set(r["slug"])
+        try:
+            postmortem(r["slug"], r)
+            done += 1
+        except Exception as e:  # noqa: BLE001
+            log.info("post-mortem %s skipped: %s", r["slug"], e)
+    return f"{done} of {len(due)} videos reviewed"
 
 
 # ------------------------------------------------------------------ Fix next: kept per channel until fixed

@@ -299,7 +299,7 @@ function growAttention() {
   if (!ATT) return acc("att", "⏱ Attention timing", null, `<div class="meta">Loading…</div>`);
   const rows = Object.values(ATT.genres || {}).map((m) => `<tr class="click" data-att="${esc(m.genre)}">
       <td>${esc(genreInfo(m.genre).label)}</td><td><b>${m.total_min}</b> min</td><td>${m.scene_s} s</td><td>${m.picture_s} s</td><td>${m.beat_s} s</td>
-      <td><span class="pill ${{ high: "ok", medium: "wait", low: "" }[m.evidence.confidence]}">${esc(m.evidence.confidence)}</span> <span class="meta">${m.own_videos} videos · ${m.scenes_measured} scenes</span></td>
+      <td><span class="pill ${{ high: "ok", medium: "wait", low: "" }[m.evidence.confidence]}">${esc(m.evidence.confidence)}</span> <span class="meta">length: ${m.own_videos} videos · pacing: ${m.evidence.pacing ? `${esc(m.evidence.pacing.status)}, ${m.evidence.pacing.videos} videos, ${m.evidence.pacing.scenes} scenes (${esc(m.evidence.pacing.confidence)})` : "not recomputed yet"}</span></td>
       <td class="open-hint">why ›</td></tr>`).join("");
   return acc("att", "⏱ Attention timing", null, `<div class="meta">How long a video, a scene and a picture should be for this channel - learned from your retention data and
       what the top videos of each genre do now. New videos use it automatically (scene length for the script, picture time and framing cuts for the edit).</div>

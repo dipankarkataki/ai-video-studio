@@ -3,6 +3,7 @@ import time
 from typing import Optional
 
 from app.studio import dialogue
+from app.studio import part_labels
 from app.studio import genres
 from app.ai import llm
 from app.studio import series
@@ -20,7 +21,7 @@ def splice_scenes(script: dict, ids: list, blocks: list) -> dict:
         raise ValueError("the rewrite did not return every section that was asked for")
     known = {c["id"] for c in script.get("characters", [])}
     by_first = {}
-    for blk, new in zip(want, blocks):
+    for blk, new in zip(want, blocks, strict=False):
         if (new.get("first"), new.get("last")) != (blk[0], blk[-1]) or not new.get("scenes"):
             raise ValueError("the rewrite does not match the sections that were asked for")
         old_words = sum(len((sc.get("narration_hi") or "").split()) for sc in script["scenes"] if sc["id"] in blk)
@@ -104,6 +105,8 @@ def write_script(slug: str, feedback: str = "", scenes: Optional[list] = None) -
             sc["beats"] = [{"kind": "line", "speaker": dialogue.NARRATOR, "text_hi": sc.get("narration_hi", ""), "emotion": ""}]
         dialogue.sync(sc, g["wpm"])
     script["scenes"] = [sc for sc in script["scenes"] if sc.get("narration_hi")]
+    for added in part_labels.apply(d, script, g["wpm"]):     # released in parts: say which part, in title and voice
+        _log(slug, f"Part line added to the narration: {added}")
 
     version = d.get("script_version", 0) + 1
     if feedback and d.get("script_version"):  # the previous draft was rejected → delete it
@@ -199,7 +202,7 @@ def scene_hash(sc: dict) -> str:
     import hashlib
     import json
     return hashlib.sha1(json.dumps([sc.get("beats") or sc.get("narration_hi"), sc.get("visual_en")],
-                                   ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16]
+                                   ensure_ascii=False, sort_keys=True).encode(), usedforsecurity=False).hexdigest()[:16]
 
 
 def converge(issues: list, applied: list, earlier: list, passed_ids: Optional[list] = None) -> list:

@@ -90,6 +90,11 @@ def set_active(body: ActiveBody, request: Request, response: Response):
     return get_active()
 
 
+def _reviews() -> dict:
+    n = len(growth.due_reviews())
+    return {"due": n, "usd_at_most": growth.review_estimate(n)}
+
+
 @router.get("/api/grow")
 def overview():
     cid = growth.studio_channel()
@@ -107,6 +112,8 @@ def _overview(cid):
             "channel": youtube.data().get("channel") if st["connected"] else None,
             "daily": youtube.data().get("daily", [])[-28:] if st["connected"] else [],
             "report": growth.report_card(), "studio_channel": cid,
+            "suggestions": growth.link_suggestions() if st["connected"] else [],
+            "reviews": _reviews(),
             "profile": {"id": cid, "name": (prof or {}).get("name"), "youtube": linked,
                         "needs_link": bool(cid and not linked and youtube.accounts())},
             "channels": [{"id": c["id"], "name": c["name"]} for c in channels.list_all()],
@@ -264,13 +271,42 @@ def analyze():
 class LinkBody(BaseModel):
     slug: str
     video_id: Optional[str] = None
+    reject: bool = False          # "not this video": stop suggesting it
+
+
+class ReviewBody(BaseModel):
+    count: int = Field(ge=1, le=200)     # how many the creator was shown, with their cost
 
 
 @router.post("/api/grow/link")
 def link(body: LinkBody):
     if not storage.project_dir(body.slug).exists():
         raise HTTPException(404, "Project not found")
-    growth.link(body.slug, body.video_id)
+    if body.reject and body.video_id:
+        growth.reject_link(body.slug, body.video_id)
+        return {"ok": True}
+    try:
+        growth.link(body.slug, body.video_id)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    with growth.scope(growth.studio_channel()):
+        from app.studio import warehouse
+        try:
+            warehouse.backfill_links()          # free: fill what the link tells us (database on)
+        except Exception as e:  # noqa: BLE001
+            log.warning("warehouse after linking: %s", e)
+    return {"ok": True}
+
+
+@router.post("/api/grow/reviews")
+def run_reviews(body: ReviewBody):
+    """Compare prediction and result for the due videos - paid, so only from this button."""
+    cid = growth.studio_channel()
+
+    def work(say):
+        with growth.scope(cid):
+            return growth.run_reviews(body.count, say)
+    tasks.submit("reviews", "Compare predictions with results", work, key=f"reviews:{cid or 'all'}", link="#grow")
     return {"ok": True}
 
 

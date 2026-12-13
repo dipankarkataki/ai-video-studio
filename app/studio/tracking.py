@@ -14,7 +14,6 @@ import queue
 import re
 import threading
 import time
-from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
 from app.core import config, logs
@@ -91,7 +90,7 @@ def redact(text: str) -> str:
 def fingerprint(category: str, agent: str, error: str) -> str:
     """The same problem, whatever the ids, numbers or file names in the message."""
     norm = re.sub(r"[0-9a-f]{6,}|\d+|/\S+", "#", (error or "").lower())[:160]
-    return hashlib.sha1(f"{category}|{agent}|{norm}".encode()).hexdigest()[:20]
+    return hashlib.sha1(f"{category}|{agent}|{norm}".encode(), usedforsecurity=False).hexdigest()[:20]
 
 
 # ------------------------------------------------------------------ the background writer
@@ -246,7 +245,7 @@ def failure(source: str, error, *, agent: str = "", step: str = "", project: Opt
             fix_action = {"label": "Resume", "method": "POST", "url": f"/api/projects/{project}/resume"}
         _emit({"t": "failure", "fp": fp, "category": category, "source": source, "agent": agent[:80], "step": (step or ctx_step or "")[:80],
                "project": project, "session": session, "model": model[:80], "error": err, "finish": finish[:80], "why": why, "fix": fix,
-               "fix_action": fix_action, "prompt_hash": hashlib.sha1(red.encode()).hexdigest()[:16] if red else None,
+               "fix_action": fix_action, "prompt_hash": hashlib.sha1(red.encode(), usedforsecurity=False).hexdigest()[:16] if red else None,
                "prompt_excerpt": excerpt, "prompt_chars": len(red), "at": time.time()})
         return fp
     except Exception as e:  # noqa: BLE001
@@ -305,14 +304,14 @@ def overview() -> dict:
                 "spooled": SPOOL.exists() and SPOOL.stat().st_size > 0}
     e = "EXTRACT(EPOCH FROM {})::float8"
     running = db.query(f"""SELECT id, source, kind, name, scope, project_slug, session_id, state, message, {e.format('created')} AS created,
-                          {e.format('started')} AS started FROM agent_runs WHERE state IN ('queued','running') ORDER BY created DESC LIMIT 60""")
+                          {e.format('started')} AS started FROM agent_runs WHERE state IN ('queued','running') ORDER BY created DESC LIMIT 60""")  # noqa: S608 - only fixed column text is formatted in; values are parameters
     health = db.query("""SELECT kind, count(*) FILTER (WHERE state = 'done') AS ok, count(*) FILTER (WHERE state = 'error') AS bad,
                          count(*) FILTER (WHERE state = 'interrupted') AS cut,
                          round(avg(duration_ms) FILTER (WHERE state = 'done'))::bigint AS avg_ms,
                          round(sum(usd), 3)::float8 AS usd, EXTRACT(EPOCH FROM max(created))::float8 AS last
                          FROM agent_runs WHERE created > now() - interval '7 days' GROUP BY kind ORDER BY count(*) FILTER (WHERE state = 'error') DESC, kind""")
     failing = db.query(f"""SELECT r.id, r.kind, r.name, r.project_slug, r.session_id, r.error, {e.format('r.finished')} AS finished, r.failure_id
-                          FROM agent_runs r WHERE r.state = 'error' AND r.created > now() - interval '2 days' ORDER BY r.finished DESC LIMIT 25""")
+                          FROM agent_runs r WHERE r.state = 'error' AND r.created > now() - interval '2 days' ORDER BY r.finished DESC LIMIT 25""")  # noqa: S608 - only fixed column text is formatted in; values are parameters
     cats = db.query("SELECT category, count(*) AS n, sum(occurrences) AS times FROM failures WHERE status = 'open' GROUP BY category ORDER BY sum(occurrences) DESC")
     n_open = sum(c["n"] for c in cats)
     return {"database": True, "running": running, "health": health, "failing": failing, "open_failures": n_open,
@@ -325,7 +324,7 @@ def failures(status: str = "open", limit: int = 100) -> List[dict]:
     return db.query(f"""SELECT id, category, source, agent, step, project_slug, session_id, model, error, finish_reason, why, fix, fix_action,
                        prompt_excerpt, prompt_chars, status, occurrences, {e.format('first_seen')} AS first_seen,
                        {e.format('last_seen')} AS last_seen, resolved_note FROM failures WHERE status = %s
-                       ORDER BY last_seen DESC LIMIT %s""", (status, max(1, min(limit, 300))))
+                       ORDER BY last_seen DESC LIMIT %s""", (status, max(1, min(limit, 300))))  # noqa: S608 - only fixed column text is formatted in; values are parameters
 
 
 def resolve(fid: int, note: str = "") -> bool:

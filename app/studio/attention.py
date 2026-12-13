@@ -7,12 +7,16 @@ model learns it per channel and genre and shows its evidence:
                   duration while keeping ≥ 30% watched). Capped at the studio's 15-minute rule.
 - scene length:   from per-scene retention of your linked uploads (the scene-length bucket that loses the fewest
                   viewers per minute), else the studio default of ~28 s per scene.
-- picture / beat: how long each picture stays on screen and how often the editor cuts to a new framing - from the
-                  pacing of your best-holding scenes, else defaults (slower for eerie/devotional genres).
-Own data takes over gradually: weight = n / (n + k) (k = 5 videos for length, 20 scenes for pacing), so a couple of
-videos nudge the model and ten or more lead it. Every recompute is stored (attention_model table) to watch it learn.
+- picture:        how long each picture stays on screen, learned the same way, else a default.
+- beat:           how often the editor cuts to a new framing - fixed per genre, not learned.
+Pacing (scene and picture time) is learned only from enough VIDEOS, not scenes: under 5 linked videos with retention
+the defaults stand; 5-9 give a provisional, low-confidence figure; 10 or more a stronger one. Each video counts once
+(its own median), and a bucket needs 3 videos and something to be compared with, so one unusual video can't steer it.
+Own data takes over gradually: weight = n / (n + k) (k = 5 videos for length, 10 videos for pacing). Each change is
+stored (attention_model table) to watch it learn.
 """
 import json
+import math
 import statistics
 import time
 from typing import Dict, List, Optional
@@ -23,7 +27,9 @@ from app.studio import genres, growth, youtube
 
 DEFAULT_SCENE_S = 28.0
 SLOW = {"horror", "devotional", "mystery", "history"}
-K_VIDEOS, K_SCENES = 5, 20
+K_VIDEOS, K_PACE = 5, 10
+MIN_PACE_VIDEOS, STRONG_PACE_VIDEOS, MANY_PACE_VIDEOS = 5, 10, 20
+MIN_BUCKET_VIDEOS = 3           # a bucket is judged only when this many different videos have scenes in it
 LEN_BUCKETS = [(0, 4), (4, 8), (8, 12), (12, 16), (16, 999)]
 SCENE_BUCKETS = [(0, 20), (20, 35), (35, 50), (50, 999)]
 SHOT_BUCKETS = [(0, 8), (8, 12), (12, 16), (16, 999)]
@@ -62,12 +68,43 @@ def _own_videos(genre: str) -> List[dict]:
 
 
 def _scene_rows(genre: str) -> List[dict]:
+    """The latest retention of every scene of every LINKED video of this genre."""
     if not db.enabled():
         return []
     return db.query(
-        """SELECT s.duration_s, s.avg_shot_s, r.loss_per_min FROM scene_retention r
+        """SELECT DISTINCT ON (r.video_id, r.scene_id) r.video_id, s.duration_s, s.avg_shot_s, r.loss_per_min
+           FROM scene_retention r
+           JOIN yt_videos v ON v.video_id = r.video_id AND v.project_slug = r.project_slug
            JOIN scenes s ON s.project_slug = r.project_slug AND s.scene_id = r.scene_id
-           WHERE split_part(coalesce(s.genre, ''), '+', 1) = %s AND r.loss_per_min IS NOT NULL""", (genres.main(genre),))
+           WHERE split_part(coalesce(s.genre, ''), '+', 1) = %s AND r.loss_per_min IS NOT NULL
+           ORDER BY r.video_id, r.scene_id, r.synced_on DESC""", (genres.main(genre),))
+
+
+def _pace(rows: List[dict], key: str, buckets) -> tuple:
+    """(videos with data, the best bucket or None, {bucket: [each video's own median loss]}). Every video counts once."""
+    usable = [r for r in rows if r.get("video_id") and (r.get(key) or 0) > 0 and r.get("loss_per_min") is not None
+              and math.isfinite(float(r["loss_per_min"]))]
+    videos = {r["video_id"] for r in usable}
+    per: Dict[tuple, dict] = {}
+    for r in usable:
+        b = _bucket(float(r[key]), buckets)
+        if b:
+            per.setdefault(b, {}).setdefault(r["video_id"], []).append(float(r["loss_per_min"]))
+    groups = {b: [statistics.median(x) for x in by_video.values()] for b, by_video in per.items()}
+    fair = {b: statistics.median(x) for b, x in groups.items() if len(x) >= MIN_BUCKET_VIDEOS}
+    best = min(fair, key=fair.get) if len(videos) >= MIN_PACE_VIDEOS and len(fair) >= 2 else None
+    return len(videos), best, groups
+
+
+def _pace_level(n: int, used: bool) -> tuple:
+    """(status, confidence) of a pacing figure built from n videos."""
+    if n < MIN_PACE_VIDEOS:
+        return "default - not enough videos", "low"
+    if not used:
+        return "default - no clear difference yet", "low"
+    if n < STRONG_PACE_VIDEOS:
+        return "provisional", "low"
+    return "measured", "high" if n >= MANY_PACE_VIDEOS else "medium"
 
 
 def _best_bucket(rows: List[dict], key: str, buckets, score, min_n: int = 3):
@@ -113,30 +150,46 @@ def compute(genre: str) -> dict:
                     f" - your {len(own)} long video(s) aren't enough yet to pick a best length"))
     # ---- scene length and picture pacing
     sc = _scene_rows(g)
-    best_s, sgroups = _best_bucket(sc, "duration_s", SCENE_BUCKETS, lambda grp: -med([x["loss_per_min"] for x in grp]))
+    n_vid, best_s, sgroups = _pace(sc, "duration_s", SCENE_BUCKETS)
     own_scene = (best_s[0] + min(best_s[1], 60)) / 2 if best_s else None
-    scene_s = round(_blend(own_scene, len(sc), K_SCENES, DEFAULT_SCENE_S))
-    for b, grp in sorted(sgroups.items()):
+    scene_s = round(_blend(own_scene, n_vid, K_PACE, DEFAULT_SCENE_S))
+    for b, medians in sorted(sgroups.items()):
         data.append({"metric": f"scenes {b[0]}-{b[1] if b[1] < 999 else '+'} s", "value":
-                     f"{len(grp)} scenes · lose {med([x['loss_per_min'] for x in grp]):.1f} pts/min", "source": "per-scene retention"})
+                     f"{len(medians)} video(s) · typical loss {med(medians):.1f} pts/min", "source": "per-scene retention, one vote per video"})
     prior_pic = STILL_SECONDS + (1 if g in SLOW else -2)
-    best_p, _ = _best_bucket([x for x in sc if x.get("avg_shot_s")], "avg_shot_s", SHOT_BUCKETS,
-                             lambda grp: -med([x["loss_per_min"] for x in grp]))
+    n_pic, best_p, _ = _pace(sc, "avg_shot_s", SHOT_BUCKETS)
     own_pic = (best_p[0] + min(best_p[1], 20)) / 2 if best_p else None
-    picture_s = round(min(20, max(6, _blend(own_pic, len(sc), K_SCENES, prior_pic))))
+    picture_s = round(min(20, max(6, _blend(own_pic, n_pic, K_PACE, prior_pic))))
     beat_s = 5.5 if g in SLOW else 4.5
-    notes.append(f"scenes: {'your data' if own_scene else 'studio default'} ≈ {scene_s} s; pictures ≈ {picture_s} s "
-                 f"({'your data blended' if own_pic else 'default'}); a new framing every {beat_s} s "
-                 f"({'slower for eerie/devotional' if g in SLOW else 'brisk'})")
     n_own, n_sc = len(own), len(sc)
-    conf = "high" if n_own >= 10 and n_sc >= 40 else "medium" if n_own >= 3 or n_sc >= 10 else "low"
+    length = {"videos": n_own, "confidence": "high" if n_own >= 10 else "medium" if n_own >= 3 else "low"}
+    scene_status, scene_conf = _pace_level(n_vid, bool(best_s))
+    pic_status, pic_conf = _pace_level(n_pic, bool(best_p))
+    pacing = {"videos": n_vid, "scenes": n_sc, "status": scene_status, "confidence": scene_conf,
+              "picture_videos": n_pic, "picture_status": pic_status, "picture_confidence": pic_conf}
+    notes.append(f"scenes ≈ {scene_s} s ({scene_status}; {n_vid} video(s), {n_sc} scenes, {scene_conf} confidence); "
+                 f"pictures ≈ {picture_s} s ({pic_status}; {n_pic} video(s), {pic_conf} confidence); "
+                 f"pacing is learned from {MIN_PACE_VIDEOS} videos up; a new framing every {beat_s} s "
+                 f"({'slower for eerie/devotional' if g in SLOW else 'brisk'}, fixed)")
+    rank = ("low", "medium", "high")
+    conf = min(length["confidence"], scene_conf, key=rank.index)
     if not data:
         data.append({"metric": "data", "value": "none yet", "source": "connect YouTube and run the demand map"})
     return {"genre": g, "total_min": total, "scene_s": scene_s, "picture_s": picture_s, "beat_s": beat_s,
             "own_videos": n_own, "scenes_measured": n_sc,
-            "evidence": {"reasoning": "; ".join(notes) + ". There is no universal best length - YouTube compares each video "
+            "evidence": {"length": length, "pacing": pacing,
+                         "reasoning": "; ".join(notes) + ". There is no universal best length - YouTube compares each video "
                          "with others of similar length - so the studio learns it from your channel and the current market.",
                          "data": data, "confidence": conf}}
+
+
+def _differs(m: dict, row: Optional[dict]) -> bool:
+    if not row:
+        return True
+    numbers = ("total_min", "scene_s", "picture_s", "beat_s")            # stored as REAL: compare rounded
+    return (any(round(float(row[k] or 0), 2) != round(float(m[k]), 2) for k in numbers)
+            or any(row[k] != m[k] for k in ("own_videos", "scenes_measured"))
+            or row["confidence"] != m["evidence"]["confidence"] or row["evidence"] != m["evidence"])
 
 
 def model(save: bool = False) -> Dict[str, dict]:
@@ -145,11 +198,15 @@ def model(save: bool = False) -> Dict[str, dict]:
     if save:
         prof = growth.studio_channel() or ""
         growth._write(f"attention-{prof or 'all'}.json", {"at": time.time(), "genres": out})
+        last = {r["genre"]: r for r in db.query(
+            """SELECT DISTINCT ON (genre) genre, total_min, scene_s, picture_s, beat_s, own_videos, scenes_measured,
+                 confidence, evidence FROM attention_model WHERE profile = %s ORDER BY genre, computed_at DESC""", (prof,))}
+        changed = {g: m for g, m in out.items() if _differs(m, last.get(g))}      # history of changes, not of rounds
         db.executemany(
             """INSERT INTO attention_model (profile, genre, total_min, scene_s, picture_s, beat_s, own_videos, scenes_measured,
                  confidence, evidence) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
             [(prof, g, m["total_min"], m["scene_s"], m["picture_s"], m["beat_s"], m["own_videos"], m["scenes_measured"],
-              m["evidence"]["confidence"], json.dumps(m["evidence"], ensure_ascii=False)) for g, m in out.items()])
+              m["evidence"]["confidence"], json.dumps(m["evidence"], ensure_ascii=False)) for g, m in changed.items()])
     return out
 
 
@@ -166,6 +223,10 @@ def cached(genre: str, profile: Optional[str] = None) -> dict:
 
 def for_prompt(genre: str, profile: Optional[str]) -> str:
     m = cached(genre, profile)
-    return (f"ATTENTION TIMING (learned from data, {m['evidence']['confidence']} confidence): scenes of about "
-            f"{m['scene_s']} seconds; each picture on screen about {m['picture_s']} s; recommended total length for "
-            f"this genre about {m['total_min']} min.")
+    pace = m["evidence"].get("pacing") or {}
+    basis = (f"{pace['status']}, {pace['videos']} video(s), {pace['confidence']} confidence" if pace
+             else f"{m['evidence']['confidence']} confidence")
+    length = m["evidence"].get("length") or {}
+    return (f"ATTENTION TIMING: scenes of about {m['scene_s']} seconds, each picture on screen about {m['picture_s']} s "
+            f"({basis}); recommended total length for this genre about {m['total_min']} min"
+            + (f" ({length['videos']} of your videos, {length['confidence']} confidence)." if length else "."))

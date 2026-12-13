@@ -7,7 +7,7 @@ from app.ai import llm
 from app.studio import lessons
 from app.studio import series
 from app.studio import storage
-from app.studio import assets
+from app.studio import assets, takes
 from app.core import config
 from app.core.config import IMAGE_CONCURRENCY
 from app.core.errors import GenerationBlocked, NeedsYou
@@ -18,7 +18,8 @@ from app.pipeline.jobs import (_channel_brief, _log, _p, _parallel, _progress, _
 
 
 def plan_and_test_image(slug: str) -> None:
-    d = storage.load(slug)
+    d = storage.load(slug)             # a new plan would replace pictures: refused before anything is planned or paid
+    assets.require_unlocked(slug, [x["path"] for x in takes.slots(d) if x["type"] != "voice"], "A new shot plan")
     pdir = _p(slug)
 
     # --- 4a. shot count from the measured narration, then Gemini writes the shots
@@ -345,8 +346,22 @@ def _render_image(slug: str, shot_id: str, fresh: bool = False) -> None:
                  focus=qa.get("focus", []), qa={k: qa[k] for k in ("ok", "fix", "auto_fixed") if qa.get(k) is not None})
 
 
+def _unlocked(slug: str, shot_ids: List[str]) -> List[str]:
+    """Shots whose picture is locked are left exactly as they are: by resume, Autopilot and every other caller."""
+    held = assets.locks(slug)
+    if not held:
+        return shot_ids
+    locked = [s["id"] for s in storage.all_shots(storage.load(slug)) if s["id"] in shot_ids and takes.shot_slots(s)[0] in held]
+    if locked:
+        _log(slug, f"Picture(s) of shot(s) {', '.join(locked)} are locked - left as they are")
+    return [s for s in shot_ids if s not in locked]
+
+
 def generate_images(slug: str, shot_ids: List[str]) -> None:
     settled = economy.settle(slug)          # an outstanding batch is dealt with before anything is reused or drawn
+    shot_ids = _unlocked(slug, shot_ids)
+    if not shot_ids:
+        return
     d = storage.load(slug)
     if settled.done or settled.redraw:
         have = {s["id"] for s in storage.all_shots(d)}
@@ -471,6 +486,7 @@ def reject_image_now(slug: str, shot_id: str) -> None:
     """Take the rejected image (and the clip made from it) out of use immediately. Both are kept."""
     d = storage.load(slug)
     shot = storage.find_shot(d, shot_id)
+    assets.require_unlocked(slug, takes.shot_slots(shot), f"Shot {shot_id}")     # both, before either is touched
     delete_rejected(slug, shot.get("image"), f"image of shot {shot_id}")
     kept = delete_rejected(slug, shot.get("clip"), f"clip of shot {shot_id} (its image was rejected)")
     if kept:
@@ -480,6 +496,7 @@ def reject_image_now(slug: str, shot_id: str) -> None:
 
 
 def regenerate_image(slug: str, shot_id: str, feedback: str = "", prompt: Optional[str] = None) -> None:
+    assets.require_unlocked(slug, takes.shot_slots(storage.find_shot(storage.load(slug), shot_id))[:1], f"Shot {shot_id}")
     economy.settle(slug)
     try:
         _maybe_revise(slug, shot_id, "image", feedback, prompt)

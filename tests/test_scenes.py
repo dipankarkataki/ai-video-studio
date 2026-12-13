@@ -12,7 +12,7 @@ def order(d):
     return [s["id"] for s in d["script"]["scenes"]]
 
 
-def test_scene_editing(studio):
+def test_scene_editing(studio, confirms):
     slug = projects.create(NewProject(topic="owls", duration_min=0.5, research=False))["slug"]
     d = studio.to_review(slug)
     assert order(d) == [1, 2, 3]

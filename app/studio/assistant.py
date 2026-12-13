@@ -22,7 +22,7 @@ from app.core import config
 from app.studio import dialogue, guidelines
 from app.studio import genres
 from app.media import sounds
-from app.studio import assets, storage
+from app.studio import assets, storage, takes
 from app.studio.dialogue import EMOTIONS
 from app.ai.gemini import _fit_16x9, _retry, client
 from app.core.errors import BudgetStop
@@ -321,6 +321,18 @@ def t_update_settings(slug: str, a: dict) -> str:
     return "Changed: " + "; ".join(changes) + (". " + " ".join(notes) if notes else "") if changes else "Nothing to change."
 
 
+def _kept_safe(slug: str, paths, what: str) -> Optional[str]:
+    """The assistant never replaces locked or approved work by itself: it says so instead."""
+    try:
+        takes.require(slug, paths, what)
+    except assets.Locked as e:
+        return str(e)
+    except takes.NeedsConfirm:
+        return (f"{what} would replace work you approved, so I haven't done it. Use the redo button or the scene editor "
+                "yourself and confirm there.")
+    return None
+
+
 def t_edit_scene(slug: str, a: dict) -> str:
     d = storage.load(slug)
     if _busy(d):
@@ -330,6 +342,10 @@ def t_edit_scene(slug: str, a: dict) -> str:
         sid = int(a["scene_id"])
         if not any(s["id"] == sid for s in d["script"]["scenes"]):
             return f"No scene {sid}"
+        refused = _kept_safe(slug, pipeline.remade_by_edit(d, sid, a.get("narration_hi"), a.get("visual_en"),
+                                                           beats=a.get("beats")), f"Changing scene {sid}")
+        if refused:
+            return refused
         pipeline.submit(slug, f"scene {sid}", lambda: pipeline.edit_scene(
             slug, sid, a.get("narration_hi"), a.get("visual_en"), beats=a.get("beats")))
         return f"Scene {sid} is being updated (voice re-recorded; images redrawn if the visual changed). Re-assemble afterwards."
@@ -451,6 +467,9 @@ def t_use_upload(slug: str, a: dict) -> str:
         if not target:
             return "Which character? Give character_id."
         dst = pdir / "images" / f"char-{target}.png"
+        refused = _kept_safe(slug, [f"images/char-{target}.png"], "Replacing this character sheet")
+        if refused:
+            return refused
         _to_png(src, dst, fit=False)
 
         def fn(x):
@@ -467,6 +486,9 @@ def t_use_upload(slug: str, a: dict) -> str:
             return "Shot images can be replaced in the images/clips/review stages while nothing is running."
         sh = storage.find_shot(d, target)
         from app import pipeline  # local import: pipeline imports a lot
+        refused = _kept_safe(slug, takes.shot_slots(sh), f"Replacing the picture of shot {target}")
+        if refused:
+            return refused
         pipeline.delete_rejected(slug, sh.get("image"), f"image of shot {target} (replaced by upload)")
         if sh.get("clip"):
             pipeline.delete_rejected(slug, sh["clip"], f"clip of shot {target} (its image was replaced)")

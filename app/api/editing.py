@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 from app.studio import dialogue
 from app import pipeline
-from app.studio import storage
+from app.studio import assets, storage, takes
 from app.media import titlecard
 from app.ai import voices
 from fastapi import APIRouter
@@ -37,6 +37,9 @@ def edit_character(slug: str, cid: str, body: CharacterEdit):
         _require_idle(d)
         if d.get("stage") not in pipeline.EDITABLE_STAGES:
             raise HTTPException(409, "Voices can be re-recorded from the voice step on")
+        held = assets.locks(slug)          # asked before anything about the character is changed
+        takes.require(slug, [p for p in (takes.scene_voice(i) for i in dialogue.scenes_with(d["script"], cid))
+                             if p not in held], "Re-record this character's scenes")
 
     def fn(x):
         c = next(c for c in x["script"]["characters"] if c["id"] == cid)
@@ -46,6 +49,9 @@ def edit_character(slug: str, cid: str, body: CharacterEdit):
             c["voice_why"] = "chosen by you"
     storage.update(slug, fn)
     ids = dialogue.scenes_with(_load(slug)["script"], cid)
+    if body.rerecord and ids:
+        held = assets.locks(slug)
+        ids = [i for i in ids if takes.scene_voice(i) not in held]          # locked voice-overs stay as they are
     if body.rerecord and ids:
         pipeline.submit(slug, "voice", lambda: pipeline.record_voice(slug, ids))
     return {"scenes": ids}
@@ -88,12 +94,14 @@ def _editable(slug: str, scene_id: Optional[int] = None) -> dict:
 
 @router.put("/api/projects/{slug}/scenes/{scene_id}")
 def change_scene(slug: str, scene_id: int, body: SceneEdit):
-    _editable(slug, scene_id)
+    d = _editable(slug, scene_id)
     if body.narration_hi is not None and not body.narration_hi.strip() and body.beats is None:
         raise HTTPException(400, "The narration can't be empty - remove the scene instead")
     if body.beats is not None and not any(b.get("kind", "line") == "line" and str(b.get("text_hi") or "").strip()
                                           for b in body.beats):
         raise HTTPException(400, "A scene needs at least one spoken line - remove the scene instead")
+    takes.require(slug, pipeline.remade_by_edit(d, scene_id, body.narration_hi, body.visual_en, body.redraw_images,
+                                                body.beats, body.space), f"Change scene {scene_id}")
     pipeline.submit(slug, f"scene {scene_id}", lambda: pipeline.edit_scene(
         slug, scene_id, body.narration_hi, body.visual_en, body.redraw_images, body.beats, body.space))
     return {"ok": True}
@@ -101,7 +109,9 @@ def change_scene(slug: str, scene_id: int, body: SceneEdit):
 
 @router.delete("/api/projects/{slug}/scenes/{scene_id}")
 def remove_scene(slug: str, scene_id: int):
-    _editable(slug, scene_id)
+    d = _editable(slug, scene_id)
+    takes.require(slug, takes.scene_slots(next(s for s in d["script"]["scenes"] if s["id"] == scene_id)),
+                  f"Remove scene {scene_id}")
     try:
         pipeline.delete_scene(slug, scene_id)
     except ValueError as e:

@@ -6,7 +6,7 @@ from app.studio import dialogue
 from app.studio import genres
 from app.ai import llm
 from app.media import sounds
-from app.studio import assets, storage
+from app.studio import assets, storage, takes
 from app.core.config import STILLS_MODE
 from app.pipeline.images import framing_fields, generate_images, write_scene_plan
 from app.pipeline.jobs import _channel_brief, _log, _p, _set_job, delete_rejected, shots_for
@@ -69,6 +69,7 @@ def _replan_scene(slug: str, scene_id: int) -> None:
     """New shots for one scene (from its measured voice length), its background sound, then its images."""
     d = storage.load(slug)
     sc = next(x for x in d["script"]["scenes"] if x["id"] == scene_id)
+    assets.require_unlocked(slug, takes.scene_slots(sc)[1:], f"A new shot plan for scene {scene_id}")
     _delete_scene_media(slug, sc, "scene re-planned", audio=False)
     n, clip_len = shots_for(sc["scene_duration"], d["settings"], start=_scene_start(d, scene_id))
     spec = {"scene_id": sc["id"], "narration_hi": sc["narration_hi"], "visual_en": sc["visual_en"],
@@ -113,13 +114,9 @@ def _merge_resolved(old: List[dict], new: List[dict]) -> List[dict]:
     return new
 
 
-def edit_scene(slug: str, scene_id: int, narration_hi: Optional[str], visual_en: Optional[str],
-               redraw_images: bool = False, beats: Optional[List[dict]] = None,
-               space: Optional[str] = None) -> None:
-    d = storage.load(slug)
-    sc = next(x for x in d["script"]["scenes"] if x["id"] == scene_id)
+def _changes(d: dict, sc: dict, narration_hi, visual_en, beats, space) -> tuple:
+    """(beats to use, is the space new, are the spoken words new, is the visual new)."""
     char_ids = [c["id"] for c in d["script"].get("characters", [])]
-    wpm = genres.get(d["settings"].get("genre"))["wpm"]
     if beats is not None:
         beats = dialogue.clean(beats, char_ids)
     elif narration_hi is not None and narration_hi.strip() and narration_hi.strip() != sc["narration_hi"]:
@@ -129,6 +126,30 @@ def edit_scene(slug: str, scene_id: int, narration_hi: Optional[str], visual_en:
         beats = dialogue.beats_of(sc)
     new_text = bool(beats) and (_beat_key(beats) != _beat_key(dialogue.beats_of(sc)) or new_space)
     new_visual = visual_en is not None and visual_en.strip() != sc.get("visual_en", "")
+    return beats, new_space, new_text, new_visual
+
+
+def remade_by_edit(d: dict, scene_id: int, narration_hi=None, visual_en=None, redraw_images: bool = False,
+                   beats=None, space=None) -> List[str]:
+    """The working files this edit would record or draw again (for locks and confirmation, before anything changes)."""
+    sc = next(x for x in d["script"]["scenes"] if x["id"] == scene_id)
+    _beats, _space, new_text, new_visual = _changes(d, sc, narration_hi, visual_en, beats, space)
+    out = [takes.scene_voice(scene_id)] if new_text or not sc.get("audio") else []
+    # with AI video, a new length can mean a new number of shots, and so a new plan
+    if d["stage"] != "voice" and (redraw_images or new_visual or (new_text and not STILLS_MODE)):
+        out += takes.scene_slots(sc)[1:]
+    return out
+
+
+def edit_scene(slug: str, scene_id: int, narration_hi: Optional[str], visual_en: Optional[str],
+               redraw_images: bool = False, beats: Optional[List[dict]] = None,
+               space: Optional[str] = None) -> None:
+    d = storage.load(slug)
+    sc = next(x for x in d["script"]["scenes"] if x["id"] == scene_id)
+    assets.require_unlocked(slug, remade_by_edit(d, scene_id, narration_hi, visual_en, redraw_images, beats, space),
+                            f"Scene {scene_id}")
+    beats, new_space, new_text, new_visual = _changes(d, sc, narration_hi, visual_en, beats, space)
+    wpm = genres.get(d["settings"].get("genre"))["wpm"]
 
     def fn(x):
         s = next(y for y in x["script"]["scenes"] if y["id"] == scene_id)
@@ -159,6 +180,7 @@ def delete_scene(slug: str, scene_id: int) -> None:
     if len(d["script"]["scenes"]) <= 1:
         raise ValueError("A video needs at least one scene")
     sc = next(x for x in d["script"]["scenes"] if x["id"] == scene_id)
+    assets.require_unlocked(slug, takes.scene_slots(sc), f"Remove scene {scene_id}")
     _delete_scene_media(slug, sc, "scene removed")
     storage.update(slug, lambda x: x["script"].__setitem__(
         "scenes", [y for y in x["script"]["scenes"] if y["id"] != scene_id]))

@@ -6,7 +6,7 @@ const STEP_SCREEN = () => ({
 }[data.stage] || renderResearch);
 
 function renderTab() {
-  const t = { overview: tabOverview, script: tabScript, scenes: tabScenes, voice: tabVoice, publish: tabPublish,
+  const t = { overview: tabOverview, script: tabScript, scenes: tabScenes, voice: tabVoice, takes: tabTakes, publish: tabPublish,
     files: tabFiles, history: tabHistory }[TAB] || tabOverview;
   return t();
 }
@@ -19,6 +19,7 @@ function bindTab() {
   bindImpact();
   bindSceneEditor();
   if (TAB === "scenes") bindBoard();
+  if (TAB === "takes") { bindTakeButtons(); loadTakes(); }
   if (TAB === "publish") bindPublish();
   if (TAB === "overview") loadStorage();
   bindEstimate();
@@ -250,7 +251,8 @@ function tabVoice() {
     <h2>Scenes</h2>${scenes.map((s, i) => `<div class="card row"><b style="width:70px">Scene ${i + 1}</b>
       ${s.audio ? `<audio controls preload="none" src="${file(s.audio)}?v=${s.audio_v || 0}" style="flex:1"></audio>` : `<span class="meta grow">not recorded</span>`}
       <span class="meta">${s.audio_duration ? s.audio_duration.toFixed(1) + "s" : ""}</span>
-      ${d.stage !== "done" ? `<button class="small rerec" data-scene="${s.id}" ${busy() ? "disabled" : ""}>🎙 Re-record</button>` : ""}</div>`).join("")}`;
+      ${isLocked(voiceFile(s.id)) ? `<span class="badge running">🔒 Locked</span>` : ""}
+      ${d.stage !== "done" ? `<button class="small rerec" data-scene="${s.id}" ${busy() || isLocked(voiceFile(s.id)) ? "disabled" : ""}>🎙 Re-record</button>` : ""}</div>`).join("")}`;
 }
 
 // ------------------------------------------------------------------ Publish

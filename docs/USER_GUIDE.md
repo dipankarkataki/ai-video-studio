@@ -457,6 +457,12 @@ Uploads are kept in `uploads/` until the project is deleted.
 
 **Takes.** Every picture, voice line and clip the studio generates also gets a file of its own under `takes/` in the project. A redraw, re-record or rejection never writes over or removes it; a file made before this existed is copied there before it is replaced. Look at earlier takes in the Library's Files list (voice takes are under `takes/audio`). They stay until the project is deleted and cannot be removed one by one yet, so projects use more disk over time.
 
+**Comparing and protecting takes.** The **Takes** tab shows every take of a picture, clip, scene voice-over or character sheet side by side.
+- **✓ Approve / ✖ Reject** marks a take without changing any file.
+- **↩ Use this take** puts an earlier one back, exactly as it was; the one it replaces is kept.
+- **🔒 Lock** protects what is in use: nothing redraws, re-records, replans or replaces it, including Resume, Autopilot, the Video Assistant and BHIM, until you unlock it here.
+- Redoing something you approved asks you first. Autopilot and the assistant cannot say yes for you.
+
 **Working with BHIM.** The Video Assistant is the project's quick editor. BHIM (the studio manager on the Dashboard) runs the whole agent team. When you ask the assistant for something its own tools can't do, it hands the task to BHIM. Examples:
 - editing an image while keeping the rest of it the same
 - a custom thumbnail or logo

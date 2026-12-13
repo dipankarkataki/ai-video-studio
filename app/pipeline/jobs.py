@@ -293,6 +293,15 @@ def approve(slug: str, key: str, note: str = "") -> None:
         d.setdefault("log", []).append({"at": time.time(), "event": f"{approver()} APPROVED: {key.replace('_', ' ')} {note}".strip()})
     storage.update(slug, fn)
     assets.approved(slug, key, by=approver())
+    _note_step(slug, key)
+
+
+def _note_step(slug: str, key: str) -> None:
+    from app.studio import takes
+    try:
+        takes.note_step(slug, key, by=approver())
+    except Exception as e:  # noqa: BLE001 - an approval never fails over its bookkeeping
+        logs.record("assets", e)
 
 
 def approver() -> str:
@@ -309,6 +318,7 @@ def delete_rejected(slug: str, rel_path: Optional[str], what: str) -> Optional[s
     are moved to video/kept (in every video mode), and the new place is returned."""
     if not rel_path:
         return None
+    assets.require_unlocked(slug, [rel_path], what)
     f = _p(slug) / rel_path.split("?")[0]
     if not f.exists():
         return None

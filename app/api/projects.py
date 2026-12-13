@@ -12,7 +12,7 @@ from app.core import config, costs
 from app.studio import genres
 from app import pipeline
 from app.studio import series
-from app.studio import storage
+from app.studio import assets, storage
 from app.ai import voices
 from fastapi import APIRouter
 from app.studio import advisor, episodes, policy, preflight, prefs, spend_approval, trash
@@ -197,6 +197,7 @@ def get(slug: str):
     d["branding"] = branding.project_status(d)
     d["spend_gate"] = spend_approval.brief(slug)
     d["advice"] = advisor.review(d)
+    d["locks"] = sorted(assets.locks(slug))
     return d
 
 

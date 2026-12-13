@@ -37,6 +37,10 @@ async function api(method, path, body) {
     body: body ? JSON.stringify(body) : undefined,
   });
   const json = await res.json().catch(() => ({}));
+  if (res.status === 409 && json.confirm && !path.includes(`${json.confirm}=`)) {    // approved work: ask, then send your yes
+    if (confirm(json.detail)) return api(method, `${path}${path.includes("?") ? "&" : "?"}${json.confirm}=true`, body);
+    throw new Error("Nothing was replaced.");
+  }
   if (!res.ok) {
     const d = json.detail;
     const msg = Array.isArray(d)   // validation errors → readable text

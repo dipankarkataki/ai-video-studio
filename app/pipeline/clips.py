@@ -5,7 +5,7 @@ from typing import List, Optional
 from app.ai import gemini
 from app.ai import llm
 from app.media import ffmpeg as media
-from app.studio import assets
+from app.studio import assets, takes
 from app.studio import storage
 from app.core.config import (STILLS_MODE, VEO_CONCURRENCY, VEO_MAX_SECONDS, VEO_PRICE_PER_SECOND, VEO_USE_LAST_FRAME)
 from app.core.errors import GenerationBlocked
@@ -95,6 +95,11 @@ def _render_clip(slug: str, shot_id: str) -> None:
 
 
 def generate_clips(slug: str, shot_ids: List[str], then_assemble: bool = True) -> None:
+    held = assets.locks(slug)
+    locked = [s["id"] for s in storage.all_shots(storage.load(slug)) if s["id"] in shot_ids and takes.shot_slots(s)[1] in held]
+    if locked:
+        _log(slug, f"Clip(s) of shot(s) {', '.join(locked)} are locked - left as they are")
+        shot_ids = [s for s in shot_ids if s not in locked]
     for sid in shot_ids:
         _update_shot(slug, sid, clip_status="running")
     _parallel(slug, shot_ids, _render_clip, VEO_CONCURRENCY, "Animating clips with Veo", "clip_status")
@@ -105,11 +110,13 @@ def generate_clips(slug: str, shot_ids: List[str], then_assemble: bool = True) -
 
 def reject_clip_now(slug: str, shot_id: str) -> None:
     shot = storage.find_shot(storage.load(slug), shot_id)
+    assets.require_unlocked(slug, takes.shot_slots(shot)[1:], f"Shot {shot_id}")
     kept = delete_rejected(slug, shot.get("clip"), f"clip of shot {shot_id}")
     _update_shot(slug, shot_id, **({"kept_clips": [*shot.get("kept_clips", []), kept]} if kept else {}), clip=None, clip_status="running", clip_seconds=None, error=None)
 
 
 def regenerate_clip(slug: str, shot_id: str, feedback: str = "", prompt: Optional[str] = None) -> None:
+    assets.require_unlocked(slug, takes.shot_slots(storage.find_shot(storage.load(slug), shot_id))[1:], f"Shot {shot_id}")
     try:
         _maybe_revise(slug, shot_id, "video", feedback, prompt)
         _render_clip(slug, shot_id)

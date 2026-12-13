@@ -273,6 +273,10 @@ def delete_files(body: DeleteFiles):
             if f.name.lower() in {p.lower() for p in PROTECTED}:
                 refused.append({"path": ref.path, "reason": "the project's own record - move the whole project to the trash instead"})
                 continue
+            from app.studio import assets
+            if assets.slot_of(ref.path) in assets.locks(ref.id):
+                refused.append({"path": ref.path, "reason": "locked - unlock it in the video's Takes tab first"})
+                continue
             d = storage.load(ref.id)
             if (d.get("job") or {}).get("state") == "running":
                 refused.append({"path": ref.path, "reason": "the project is working right now - try again when it's idle"})

@@ -78,7 +78,7 @@ def test_a_redraw_is_a_new_file_and_the_original_stays(studio, net):
     assert_consistent(slug)
 
 
-def test_rejecting_a_picture_deletes_nothing(studio, web, net, monkeypatch):
+def test_rejecting_a_picture_deletes_nothing(studio, web, net, monkeypatch, confirms):
     monkeypatch.setattr(gemini, "read_text_in_image", lambda p: fake_script()["title_hi"])
     slug = approve_to_the_end(studio, web)
     storage.update(slug, lambda d: d.__setitem__("stage", "review"))          # as after "Re-open for editing"
@@ -176,7 +176,7 @@ def test_a_batch_result_does_not_write_over_a_file_that_is_there(studio, google,
 
 # ------------------------------------------------------------------ voice
 
-def test_rerecording_keeps_every_earlier_take(studio, web, net, monkeypatch):
+def test_rerecording_keeps_every_earlier_take(studio, web, net, monkeypatch, confirms):
     monkeypatch.setattr(gemini, "read_text_in_image", lambda p: fake_script()["title_hi"])
     slug = approve_to_the_end(studio, web)
     storage.update(slug, lambda d: d.__setitem__("stage", "review"))          # as after "Re-open for editing"

@@ -24,7 +24,8 @@ from app.core import remote
 from app.core import costs
 from app.core.errors import BudgetStop
 from app.core.security import local_only
-from app.studio import branding, channels, growth, storage
+from app.studio import assets, branding, channels, growth, storage, takes
+from app.api import takes as takes_api
 
 
 def recover_interrupted_jobs() -> None:
@@ -138,6 +139,8 @@ class BudgetGuard:
                 await self.app(scope, receive, send)
         except BudgetStop as e:        # raised before any answer was started
             await JSONResponse({"detail": str(e)}, status_code=409)(scope, receive, send)
+        except assets.Locked as e:     # likewise: a locked take is refused before anything is changed
+            await JSONResponse({"detail": str(e), "locked": True}, status_code=409)(scope, receive, send)
         finally:
             if billed:
                 costs.project.reset(billed)
@@ -161,6 +164,21 @@ async def browser_channel(request, call_next):
 
 
 @app.middleware("http")
+async def replace_approved(request, call_next):
+    """"?replace_approved=true" is your yes to replacing approved work (the page asks you first)."""
+    tok = takes.CONFIRMED.set(request.query_params.get("replace_approved") == "true")
+    try:
+        return await call_next(request)
+    finally:
+        takes.CONFIRMED.reset(tok)
+
+
+@app.exception_handler(takes.NeedsConfirm)
+async def needs_confirmation(request, exc):
+    return JSONResponse({"detail": str(exc), "confirm": "replace_approved"}, status_code=409)
+
+
+@app.middleware("http")
 async def fresh_ui(request, call_next):
     """The page's own files are always re-checked, so an updated studio never shows an old screen."""
     resp = await call_next(request)
@@ -178,7 +196,7 @@ def service_worker():
                         headers={"Service-Worker-Allowed": "/", "Cache-Control": "no-cache"})
 
 
-for r in (system, health, workspace, projects, approvals, editing, assistant, sounds, channels_api, branding_api, files, spend,
+for r in (system, health, workspace, projects, approvals, takes_api, editing, assistant, sounds, channels_api, branding_api, files, spend,
           bhim, grow, publish_page, doctor_api, agents_api, guidelines_api, remote_api, tracking_api, references_api, autopilot_api):
     app.include_router(r.router)
 

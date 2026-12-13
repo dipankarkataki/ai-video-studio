@@ -14,6 +14,10 @@ written, moved or deleted again - only deleting the whole project removes it. Th
 (images/scene-001-part-001.png …) stay as the working copies it uses; whatever stands there is preserved in takes/
 BEFORE it is replaced or removed, including files made before this existed. Every code path that writes over or
 removes a generated file goes through keep / put / move / discard below (tests/test_takes.py fails on a new one).
+
+Locks (PE2.3). A locked working file cannot be written over, removed or generated again by anything - you, resume,
+Autopilot or an agent - until you unlock it: keep() and making() raise Locked, and nothing is sent to the provider.
+Lock, approval, rollback and voice-recording events are appended to the same file, under the id "slot:<path>".
 """
 import contextvars
 import hashlib
@@ -28,6 +32,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from app.core import costs, logs
+from app.core.errors import NeedsYou
 from app.studio import storage
 
 try:
@@ -42,6 +47,10 @@ KINDS = {"picture": "image", "voice": "voice", "clip": "video"}        # asset t
 
 _lock = threading.RLock()
 _about: contextvars.ContextVar[Optional[dict]] = contextvars.ContextVar("asset_about", default=None)
+
+
+class Locked(NeedsYou):
+    """A locked asset would have been changed. Nothing was done."""
 
 
 @contextmanager
@@ -63,6 +72,54 @@ def locate(path: Path) -> Optional[tuple]:
     if len(rel.parts) < 2 or not (storage.PROJECTS_DIR / rel.parts[0] / "project.json").exists():
         return None
     return rel.parts[0], Path(*rel.parts[1:]).as_posix()
+
+
+# ------------------------------------------------------------------ locks and slot history
+
+def slot_of(rel: str) -> str:
+    """The working file a path belongs to: a scene's sound-effect track is part of that scene's voice."""
+    rel = str(rel).split("?")[0]
+    return rel[:-len("-sfx.wav")] + ".wav" if rel.startswith("audio/scene-") and rel.endswith("-sfx.wav") else rel
+
+
+def slot_events(slug: str, path: Optional[str] = None) -> List[dict]:
+    """What happened to working files (all, or one), oldest first."""
+    try:
+        data = _file(slug).read_bytes()
+    except FileNotFoundError:
+        return []
+    return [e for e in _events(data) if str(e["id"]).startswith("slot:") and (path is None or e.get("path") == path)]
+
+
+def slot_event(slug: str, path: str, what: str, **kw) -> None:
+    with _locked(slug) as f:
+        _append(f, {"event": what, "id": f"slot:{path}", "path": path, "at": time.time(), **kw})
+
+
+def locks(slug: str) -> set:
+    """The working files that are locked now."""
+    out: set = set()
+    for e in slot_events(slug):
+        if e["event"] == "locked":
+            out.add(e["path"])
+        elif e["event"] == "unlocked":
+            out.discard(e["path"])
+    return out
+
+
+def require_unlocked(slug: str, paths, what: str = "") -> None:
+    """Raise Locked if any of these files is locked. Call before changing anything, so nothing is left half done."""
+    held = locks(slug)
+    hit = sorted({slot_of(p) for p in paths if p} & held)
+    if hit:
+        raise Locked(f"{what + ': ' if what else ''}{', '.join(hit)} {'is' if len(hit) == 1 else 'are'} locked. "
+                     "Nothing was changed or sent. Unlock in the Takes tab first.")
+
+
+def _refuse_locked(path: Path) -> None:
+    where = locate(path)
+    if where:
+        require_unlocked(where[0], [where[1]])
 
 
 # ------------------------------------------------------------------ takes: files that are never replaced or removed
@@ -96,7 +153,14 @@ def _add(src: Path, take: Path) -> None:
 
 def keep(path: Path) -> Optional[str]:
     """Preserve what is at `path` now. Returns its place under takes/. Call BEFORE writing over or removing it: if it
-    cannot be preserved this raises, and the caller must not go on. Nothing to do outside a project."""
+    is locked or cannot be preserved this raises, and the caller must not go on. Nothing to do outside a project."""
+    with _lock:
+        _refuse_locked(path)
+        return preserve(path)
+
+
+def preserve(path: Path) -> Optional[str]:
+    """Copy what is at `path` into takes/ without any intention of changing it."""
     where = locate(path)
     if not where:
         return None
@@ -299,6 +363,8 @@ def making(kind: str, out: Path, prompt: str, model: str, settings: Optional[dic
     ctx = _about.get() or {}
     out = Path(out)
     final = ctx.get("file") or out
+    _refuse_locked(final)                    # before anything is written down or sent
+    _refuse_locked(out)
     where = locate(final)
     if not where:
         yield out
@@ -361,7 +427,7 @@ def recorded(kind: str, path: Path, operation: dict, prompt: str, model: str, se
     if not next((a.get("made") for a in records(slug) if a["id"] == aid), False):
         _event(slug, aid, "made", path=rel, **_stamp(path))
     if operation.get("kind") != "reuse":
-        keep(path)                  # a new generation (a batch result) gets its own file at once
+        preserve(path)              # a new generation (a batch result) gets its own file at once
 
 
 def reused(kind: str, path: Path, source: str, prompt: str = "", model: str = "") -> None:

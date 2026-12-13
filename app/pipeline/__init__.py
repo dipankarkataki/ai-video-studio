@@ -103,6 +103,7 @@ from app.pipeline.scenes import (  # noqa: F401
     add_scene,
     delete_scene,
     edit_scene,
+    remade_by_edit,
     fill_new_scene,
 )
 from app.pipeline.resume import (  # noqa: F401

@@ -215,7 +215,7 @@ def test_automatic_resume_keeps_the_finished_video(studio, made, step):
     clips_intact(root, clips_before)
 
 
-def test_rejecting_a_picture_keeps_the_paid_clip(studio, made):
+def test_rejecting_a_picture_keeps_the_paid_clip(studio, made, confirms):
     slug, root, final, clips_before = made
     before, sid = sha(final), storage.all_shots(storage.load(slug))[0]["id"]
     approvals.reject_image(slug, sid, Rejection(feedback=""))

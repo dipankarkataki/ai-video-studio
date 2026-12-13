@@ -2,7 +2,7 @@
 
 13 December 2026, at commit `124fea6`. **The authoritative completion plan. It authorizes nothing by itself.** Each milestone needs its own authorization under [the engineering protocol](BHIM_AEP.md).
 
-**Status:** decisions D1 to D6 approved. **F1 is accepted and closed**, verified with fakes only ([report](#f1-verification)). **F2 is accepted and closed** (commit `1bcf72e`, [report](#f2-verification)). **PE2.1 is accepted and closed** (commit `a7ec890`, [report](#pe21-verification)). **PE2.2 is accepted and closed**, verified with fakes only ([report](#pe22-verification)). **PE2.3 and PE2.4 are not started.** Economy stays switched off until separately authorized.
+**Status:** decisions D1 to D6 approved. **F1 is accepted and closed**, verified with fakes only ([report](#f1-verification)). **F2 is accepted and closed** (commit `1bcf72e`, [report](#f2-verification)). **PE2.1 is accepted and closed** (commit `a7ec890`, [report](#pe21-verification)). **PE2.2 is accepted and closed** (commit `e5c77df`, verified with fakes only, [report](#pe22-verification)). **PE2.3 is accepted and closed**, verified with fakes only ([report](#pe23-verification)). **PE2.4 and PE3 are not started.** Economy stays switched off until separately authorized.
 
 This is the one place for what remains. It replaces the PE2–PE8 outline in [the production engine roadmap](BHIM_PRODUCTION_ENGINE_ROADMAP.md), which stays as the record of PE0 and PE1. It does not change [the master implementation roadmap](BHIM_IMPLEMENTATION_ROADMAP.md), which is on hold.
 
@@ -62,8 +62,16 @@ Last full run: 675 passed, 0 failed, 0 skipped. Commits are local; the GitHub CI
 | U1 | Video page unusable at about 1280 px with the BHIM panel shown | Fixed (F2) |
 | U2 | The Storage card said working files are removed on final approval. They are kept | Fixed (F2) |
 | U3 | Rejecting a picture deleted it, and redoing a picture or voice line replaced the old one (against D4) | Fixed (PE2.2). Removing takes by hand and showing their disk use separately are still open |
+| U4 | Replacing the studio-wide default intro, ending or logo still overwrites the old file | Open; a separate issue, outside takes |
 
 "Fixed" means tested with fake providers only.
+
+**Outstanding limitations and unverified areas (after PE2.3):**
+- **Unverified against live providers & CI:** all verification from PE0 through PE2.3 used fake providers locally on macOS; live Google billing (including cancelled batches, 429s, and estimate shortfalls) and Linux GitHub Actions CI remain unverified.
+- **Take deletion & disk growth (D4):** individual takes cannot yet be deleted through the Library, and `takes/` disk usage is not reported separately from working files.
+- **Concurrency & crash recovery (PE2.4):** two concurrent jobs writing the same asset and mid-take crash recovery are not started; PE2.3 currently refuses take actions while a step is running.
+- **PE2.3 scope limits:** voice locks cover the scene recording and `-sfx.wav` track (not background-sound settings, subtitles, or assembly); voice takes are per scene rather than per dialogue line (`PE5.1`); pre-PE2.3 voice recordings restored from `takes/` lose saved line timings; replanned shots reusing shot numbers share a slot's take list; locks stop studio actions only, not external tools or whole-project deletion; previously lost assets cannot be recovered.
+- **Separate open issues:** `U4` (studio-wide default intro/ending/logo overwrite) and `youtube._write` concurrent temp-file collision ([M1 report](BHIM_M1_REPORT.md)).
 
 ## 5. Decisions
 
@@ -216,6 +224,34 @@ The record is written before the provider is asked; if it cannot be written, not
 - Your own uploads get no take when added. A video's intro, ending or music that you replace is preserved first; the studio-wide default intro, ending and logos are replaced as before. Renders are remade as before (scene audio is preserved; previews and Shorts are not). Rejected script drafts are preserved but have no records.
 - Files already deleted or replaced before this cannot be brought back.
 - Files you move to the Trash yourself are still purged after 30 days.
+
+#### PE2.3 verification
+
+**What exists now.** A **Takes** tab in each video (`app/studio/takes.py`, `static/js/takes.js`). For every shot picture, clip, scene voice-over and character sheet it shows the takes side by side, with preview or playback, prompt, model, settings, time, BHIM's cost estimate, which one is in use, which is or was approved or rejected, and the history. Locks, approvals, rollbacks and recording details are appended to the PE2.1 record file; there is no new store and no database.
+
+| Action | What it does |
+|---|---|
+| Approve, reject | Marks one take. No file changes. The take in use is rejected with "Reject & redraw", not here |
+| Lock, unlock | A locked file cannot be redrawn, re-recorded, replanned, replaced, removed or trashed by the buttons, Resume, Autopilot, the Video Assistant or BHIM. Actions that would are refused before anything is changed or sent; "do all" steps skip it and say so |
+| Use this take | Copies the earlier take back byte for byte and keeps the one it replaces. A scene voice-over gets its timing, words and sound-effect track back. A clip made from a replaced picture is taken out of use and kept |
+| Replace approved work | The server refuses until you confirm, and Autopilot cannot confirm. The Video Assistant does not do it by itself |
+
+**Results.** 839 passed, 0 failed, 0 skipped from a fresh copy (798 before, 41 in `tests/test_pe23.py`), outside connections blocked and none attempted; lint and page syntax clean. Six earlier tests that redo approved work now give the confirmation the page would ask for. 22 protections were broken on purpose and the tests caught every one (the first run missed four: two tests were tightened, one added and one check corrected). Browser, isolated copy, 20 of 20 at 1280 px with the BHIM panel open and at 390 px.
+
+**Behaviour changes to accept.**
+- Redoing anything you approved (including by approving a step) now asks once more.
+- With something locked, you cannot go back to the script or have the shots planned again, and a scene containing a locked picture cannot be redrawn or removed, until you unlock it.
+- Approving a step now also notes which take was in use in each file it covers.
+
+**Limits.**
+- Verified with fakes only. How Google bills these requests remains unverified.
+- A lock covers the recorded voice and its effect track, not the scene's background-sound settings, subtitles or assembly.
+- Voice takes are compared per scene. Single dialogue lines are kept (PE2.2) but cannot be chosen one by one.
+- Voice recordings replaced before this have no saved timing: using one restores the exact audio, measures its length and drops the line timing.
+- Shot numbers are reused when a scene is planned again, so a shot's takes can include pictures of an earlier plan; the prompt shows which.
+- A lock stops the studio, not a tool that writes to the folder directly. It is not a lock against deleting the whole video.
+- Takes cannot be deleted through the Library; disk use keeps growing. Previously lost assets cannot be recovered.
+- Whether two jobs can write one file at the same moment is PE2.4. PE2.3 refuses take actions while a step is running.
 
 ### PE3: character and world library
 

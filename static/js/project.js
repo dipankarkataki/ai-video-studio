@@ -2,7 +2,7 @@
 
 let TAB = "overview";
 const PROJECT_TABS = [["overview", "Overview"], ["script", "Script"], ["scenes", "Scenes"], ["voice", "Voice & audio"],
-  ["publish", "Publish"], ["files", "Files"], ["history", "History"]];
+  ["takes", "Takes"], ["publish", "Publish"], ["files", "Files"], ["history", "History"]];
 
 function openProject(slug, tab) {
   const h = `#p/${slug}${tab && tab !== "overview" ? "/" + tab : ""}`;
@@ -22,7 +22,7 @@ function signature(d) {
   // everything except live progress text, so typing isn't interrupted by progress updates
   const j = d.job || {};
   return JSON.stringify([d.stage, d.research, d.script, d.test, d.final, d.preview, d.settings, d.branding, j.state, j.name, d.queue,
-    d.series, d.advice?.length, d.autopilot_note, d.spend_gate]);
+    d.series, d.advice?.length, d.autopilot_note, d.spend_gate, d.locks]);
 }
 
 async function refresh(force = false) {

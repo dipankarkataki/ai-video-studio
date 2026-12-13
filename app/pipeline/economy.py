@@ -271,7 +271,8 @@ def _collect(slug: str, rec: dict, name: str, status: dict) -> Settled:
                 missing.append(sid)
         else:
             now = fingerprint(d, slug, shot) if shot else None
-            if shot and shot.get("image_status") != "done" and (not sent or now == sent):
+            held = bool(shot) and f"images/{storage.shot_stem(shot)}.png" in assets.locks(slug)
+            if shot and not held and shot.get("image_status") != "done" and (not sent or now == sent):
                 out = storage.image_file(slug, shot)
                 assets.keep(out)
                 batch_images.save_png(data, out)
@@ -351,6 +352,7 @@ def decide(slug: str, keep: bool) -> None:
         if shot["id"] not in ids:
             continue
         path = storage.image_file(slug, shot)
+        keep = keep or f"images/{storage.shot_stem(shot)}.png" in assets.locks(slug)     # a locked picture stays
         if keep and valid_file(path):
             _mark(slug, shot["id"], path, fingerprint(d, slug, shot))
             continue

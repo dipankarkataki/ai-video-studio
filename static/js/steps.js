@@ -183,7 +183,7 @@ function renderVoice() {
       <div class="card">
         <div class="scene-head"><span class="scene-num">Scene ${i + 1}</span>
           <span class="meta">${s.audio_duration ? `${s.audio_duration.toFixed(1)}s · 🎙️ ${esc(voiceName(s.voice || data.settings.voice))}` : "recording…"}</span>
-          <button class="small rerec" data-scene="${s.id}" ${busy() ? "disabled" : ""}>🎙️ Re-record</button>${sceneButtons(s)}</div>
+          <button class="small rerec" data-scene="${s.id}" ${busy() || isLocked(voiceFile(s.id)) ? "disabled" : ""}>${isLocked(voiceFile(s.id)) ? "🔒 Locked" : "🎙️ Re-record"}</button>${sceneButtons(s)}</div>
         ${sceneEditor(s)}
         ${beatsView(s)}
         ${s.audio ? `<audio controls preload="none" src="${file(s.audio)}?v=${s.audio_v || 0}"></audio>` : ""}
@@ -260,7 +260,7 @@ function renderShot(sh, mode) {
     <div class="shot" data-shot="${esc(sh.id)}">
       <div class="media">${mediaHtml}</div>
       <div class="body">
-        <div class="row"><b>Shot ${esc(sh.id)}</b>${isTest ? `<span class="badge done">approved test</span>` : ""}<span class="meta">${sh.duration}s</span>
+        <div class="row"><b>Shot ${esc(sh.id)}</b>${isLocked(shotFile(sh, "picture")) ? `<span class="badge running">🔒 picture</span>` : ""}${isLocked(shotFile(sh, "clip")) ? `<span class="badge running">🔒 clip</span>` : ""}${isTest ? `<span class="badge done">approved test</span>` : ""}<span class="meta">${sh.duration}s</span>
           <span class="grow"></span>image ${st(sh.image_status)} ${mode !== "images" ? `clip ${st(sh.clip_status)}` : ""}</div>
         ${sh.error ? `<div class="err">${esc(sh.error)}</div>` : ""}
         ${sh.qa?.auto_fixed ? `<div class="meta" title="${esc(sh.qa.auto_fixed)}">🛠 Auto-fixed by the inspector: ${esc(sh.qa.auto_fixed.slice(0, 90))}</div>` : ""}
@@ -270,8 +270,8 @@ function renderShot(sh, mode) {
           <label>Motion prompt</label><textarea class="sh-mot">${esc(sh.motion_prompt_en)}</textarea>
           <label>What's wrong? (optional - Gemini rewrites the prompt)</label><textarea class="sh-fb" placeholder="e.g. wrong time of day; character's shirt should be red"></textarea>
           <div class="row" style="margin-top:6px">
-            <button class="small sh-redraw">✖ Reject image & redraw</button>
-            ${mode !== "images" ? `<button class="small sh-reclip">✖ Reject clip & redo (~${money(sh.duration * SYS.veo_price_per_second)})</button>` : ""}
+            <button class="small sh-redraw" ${isLocked(shotFile(sh, "picture")) || isLocked(shotFile(sh, "clip")) ? `disabled title="Locked - unlock in the Takes tab"` : ""}>✖ Reject image & redraw</button>
+            ${mode !== "images" ? `<button class="small sh-reclip" ${isLocked(shotFile(sh, "clip")) ? "disabled" : ""}>✖ Reject clip & redo (~${money(sh.duration * SYS.veo_price_per_second)})</button>` : ""}
           </div>
           <div class="meta">Rejected pictures and clips are kept (Files tab: takes, video/kept).</div>
         </details>
@@ -283,7 +283,7 @@ function shotGrid(mode) {
   return data.script.scenes.map((s, i) => `
     <div class="card">
       <div class="scene-head"><span class="scene-num">Scene ${i + 1}</span><span class="meta">voice ${s.audio_duration?.toFixed(1)}s · ${(s.shots || []).length} shot(s)</span>
-        <button class="small rerec" data-scene="${s.id}" ${busy() ? "disabled" : ""}>🎙️ Re-record voice</button>${sceneButtons(s)}</div>
+        <button class="small rerec" data-scene="${s.id}" ${busy() || isLocked(voiceFile(s.id)) ? "disabled" : ""}>${isLocked(voiceFile(s.id)) ? "🔒 Voice locked" : "🎙️ Re-record voice"}</button>${sceneButtons(s)}</div>
       ${sceneEditor(s)}
       ${soundEditor(s)}
       ${beatsView(s, true)}

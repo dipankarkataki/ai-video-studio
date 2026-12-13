@@ -324,3 +324,12 @@ def _isolated_settings_and_db(tmp_path, monkeypatch):
     monkeypatch.setattr(disclaimer, "CACHE", tmp_path / "_disclaimers")
     yield
     db.reset()
+
+
+@pytest.fixture
+def confirms():
+    """This test stands for you saying yes when the page asks before replacing approved work (PE2.3)."""
+    from app.studio import takes
+    tok = takes.CONFIRMED.set(True)
+    yield
+    takes.CONFIRMED.reset(tok)

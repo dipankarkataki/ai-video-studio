@@ -8,6 +8,7 @@ from fastapi import HTTPException
 
 from app.core import config, costs
 from app.studio import assets
+from app.studio import takes
 from app.studio import dialogue
 from app.studio import part_labels
 from app.studio import genres
@@ -147,6 +148,7 @@ def rerecord_scene(slug: str, scene_id: int):
     d = _load(slug)
     _require_idle(d)
     _require_stage(d, "voice", "test_image", "images", "test_video", "clips", "review")
+    takes.require(slug, [takes.scene_voice(scene_id)], f"Re-record scene {scene_id}")
     pipeline.submit(slug, "voice", lambda: pipeline.record_voice(slug, [scene_id], fresh=True))  # new takes
     return {"ok": True}
 
@@ -156,7 +158,11 @@ def rerecord_all(slug: str):
     d = _load(slug)
     _require_idle(d)
     _require_stage(d, "voice", "test_image", "images", "test_video", "clips", "review")
-    ids = [sc["id"] for sc in d["script"]["scenes"]]
+    held = assets.locks(slug)
+    ids = [sc["id"] for sc in d["script"]["scenes"] if takes.scene_voice(sc["id"]) not in held]     # locked ones stay
+    if not ids:
+        raise assets.Locked("Every scene's voice-over is locked. Nothing was recorded.")
+    takes.require(slug, [takes.scene_voice(i) for i in ids], "Re-record all voices")
     pipeline.submit(slug, "voice", lambda: pipeline.record_voice(slug, ids, fresh=True))
     return {"ok": True}
 
@@ -181,6 +187,7 @@ def back_to_script(slug: str):
     d = _load(slug)
     _require_idle(d)
     _require_stage(d, "voice", "test_image")
+    takes.require(slug, [x["path"] for x in takes.slots(d)], "Go back to the script")
 
     def drop(data):
         data["test"] = {}
@@ -317,6 +324,7 @@ def reject_image(slug: str, shot_id: str, body: Rejection):
         raise HTTPException(409, "This shot is being generated right now")
     _require_no_batch(d)
     costs.require_room(_picture_hold())   # nothing is thrown away when it couldn't be made again
+    takes.require(slug, takes.shot_slots(sh), f"Redraw shot {shot_id}")
     lessons.from_redo("pictures", slug, body.feedback)
     pipeline.reject_image_now(slug, shot_id)  # out of use immediately; kept in takes/
     pipeline.submit(slug, f"image {shot_id}", lambda: pipeline.regenerate_image(slug, shot_id, body.feedback, body.prompt))
@@ -352,6 +360,7 @@ def approve_images(slug: str):
         raise HTTPException(409, f"These shots have no image yet: {', '.join(missing)}")
     storage.log(slug, f"{jobs.approver()} APPROVED: all images")
     assets.approved(slug, "images", by=jobs.approver())
+    takes.note_step(slug, "images", by=jobs.approver())
     if config.STILLS_MODE:  # free mode: no AI video - straight to assembly with zoom/pan on each image
         _build_with_stills(slug, d)
         return {"ok": True}
@@ -433,6 +442,7 @@ def reject_clip(slug: str, shot_id: str, body: Rejection):
     if sh.get("clip_status") == "running":
         raise HTTPException(409, "This clip is being generated right now")
     costs.require_room(_clip_hold())   # nothing is thrown away when it couldn't be made again
+    takes.require(slug, takes.shot_slots(sh)[1:], f"Redo the clip of shot {shot_id}")
     pipeline.reject_clip_now(slug, shot_id)  # deleted immediately
     pipeline.submit(slug, f"clip {shot_id}", lambda: pipeline.regenerate_clip(slug, shot_id, body.feedback, body.prompt))
     return {"ok": True}

@@ -120,7 +120,7 @@ def test_final_approval_keeps_every_file(studio):
     assert before <= after, sorted(map(str, before - after))[:5]
 
 
-def test_a_stopped_test_picture_can_go_back_to_the_script(studio):
+def test_a_stopped_test_picture_can_go_back_to_the_script(studio, confirms):
     from app.api import approvals as a
     from app.api.schemas import NewProject
     from app.api import projects

@@ -42,7 +42,7 @@ def picks(script, genre, narrator, only_missing=True):
     return {k: v for k, v in p.items() if not (only_missing and k in have)}
 
 
-def test_dialogue_video(studio, monkeypatch, tmp_path):
+def test_dialogue_video(studio, monkeypatch, tmp_path, confirms):
     thunder = tmp_path / "thunder.wav"
     ff("-f", "lavfi", "-i", "anoisesrc=d=1.5", "-ar", "48000", str(thunder))
     monkeypatch.setattr(llm, "generate_script", script)

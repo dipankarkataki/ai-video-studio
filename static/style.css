@@ -70,6 +70,11 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .shot img, .shot video { width: 100%; height: 100%; object-fit: cover; display: block; }
 .shot .body { padding: 10px; }
 .shot textarea { min-height: 54px; font-size: 12px; }
+.take-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 12px; margin-top: 12px; }
+.take { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--bg); min-width: 0; }
+.take .media { aspect-ratio: 16/9; background: #000; }
+.take img, .take video { width: 100%; height: 100%; object-fit: contain; display: block; }
+.take .body { padding: 10px; overflow-wrap: anywhere; }
 .badge { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 11px; font-weight: 700; background: var(--line); }
 .badge.done { background: #d3f9d8; color: #2b8a3e; }
 .badge.running { background: #fff3bf; color: #a65d00; }

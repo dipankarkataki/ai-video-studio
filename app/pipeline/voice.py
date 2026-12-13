@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from app.core.errors import GenerationBlocked
-from app.studio import assets
+from app.studio import assets, takes
 from app.studio import dialogue
 from app.ai import gemini
 from app.studio import genres
@@ -182,7 +182,7 @@ def _record_beats(slug: str, d: dict, sc: dict, wav: Path, g: dict, fixes: dict,
         fx_path = wav.with_name(wav.stem + "-sfx.wav")
         media.mix_at(effects, fx_path, total)
     shutil.rmtree(work, ignore_errors=True)
-    return {"audio_duration": round(total, 3), "spoken_text": " ".join(spoken_all), "timeline": timeline,
+    return {"_lines": keys, "audio_duration": round(total, 3), "spoken_text": " ".join(spoken_all), "timeline": timeline,
             "sfx_audio": f"audio/{fx_path.name}" if fx_path else None}
 
 
@@ -223,6 +223,11 @@ def record_voice(slug: str, scene_ids: Optional[List[int]] = None, fresh: bool =
     fixes = d["settings"].get("pronunciations") or {}
     g = genres.get(d["settings"].get("genre"))
     ids = [sc["id"] for sc in d["script"]["scenes"] if scene_ids is None or sc["id"] in scene_ids]
+    held = assets.locks(slug)
+    locked = [i for i in ids if takes.scene_voice(i) in held]
+    if locked:                              # a locked voice-over is never recorded again
+        _log(slug, f"Voice-over of scene(s) {', '.join(map(str, locked))} is locked - left as it is")
+        ids = [i for i in ids if i not in locked]
     if any(sc.get("beats") for sc in d["script"]["scenes"]):
         _progress(slug, 0, max(1, len(ids)), "Casting character voices and finding sound effects…")
         cast_characters(slug)
@@ -233,6 +238,8 @@ def record_voice(slug: str, scene_ids: Optional[List[int]] = None, fresh: bool =
         _progress(slug, i, len(scenes), f"Recording Hindi voice-over: scene {sc['id']} ({i + 1}/{len(scenes)})")
         wav = _p(slug) / "audio" / f"scene-{sc['id']:03}.wav"
         wav.parent.mkdir(exist_ok=True)
+        if sc.get("audio"):
+            takes.note_voice(slug, sc, sc.get("voice") or voice)  # its timing and words, so it can be used again
         assets.keep(wav)                                        # the recording there is now is about to be made over
         assets.keep(wav.with_name(wav.stem + "-sfx.wav"))
         if sc.get("audio") and scene_ids is not None:
@@ -245,13 +252,15 @@ def record_voice(slug: str, scene_ids: Optional[List[int]] = None, fresh: bool =
             _tts(slug, spoken, voice, wav, fresh)
             media.change_tempo(wav, g["tempo"])  # genre pacing (e.g. slower horror, faster comedy)
             fields = {"audio_duration": round(media.duration(wav), 3), "spoken_text": spoken, "timeline": None,
-                      "sfx_audio": None}
+                      "sfx_audio": None, "_lines": [_line_cache(slug, spoken, voice)]}
+        lines = [assets._sha(p) for p in fields.pop("_lines", []) if p.is_file()]
 
         def fn(data, sid=sc["id"], wav=wav, fields=fields):
             s = next(x for x in data["script"]["scenes"] if x["id"] == sid)
             s.update(audio=f"audio/{wav.name}", audio_v=int(time.time()), voice=voice, **fields,
                      scene_duration=round(fields["audio_duration"] + g["pause"], 3))
         storage.update(slug, fn)
+        takes.note_voice(slug, next(x for x in storage.load(slug)["script"]["scenes"] if x["id"] == sc["id"]), voice, lines)
     if scene_ids is not None:
         storage.update(slug, lambda x: x["final"].__setitem__("stale", True) if x.get("final") else None)
     _log(slug, f"Voice-over recorded ({voice}): " + (f"scenes {scene_ids}" if scene_ids else "all scenes"))

@@ -21,9 +21,11 @@ GEMINI_API_KEY = _env("GEMINI_API_KEY", "")
 # Length rules: a video aims at ≤ 15 minutes (attention); nothing is ever longer than 20. Longer stories are split
 # at natural breaks into parts of ≤ 15 minutes (published as separate episodes, or joined into one long video).
 VIDEO_TARGET_MIN = float(_env("VIDEO_TARGET_MIN", "15"))
-# Economy picture batches could pay twice for the same pictures. Off until that fix (F1) is accepted. A batch that is
-# already outstanding is still collected.
+# Economy picture batches. The billing protections (F1) are accepted; switching this on again needs the owner's
+# authorization. A batch that is already outstanding is still collected.
 ECONOMY_BATCHES = False
+ECONOMY_OFF = ("Economy is switched off. The billing protections (F1) are in place and accepted; switching Economy on "
+               "again waits for your authorization. Autopilot does not use it and the Doctor does not suggest it.")
 MAX_VIDEO_MIN = float(_env("MAX_VIDEO_MIN", "20"))
 FREESOUND_API_KEY = _env("FREESOUND_API_KEY", "")
 os.environ.pop("FREESOUND_API_KEY", None)

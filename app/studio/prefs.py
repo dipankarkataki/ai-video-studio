@@ -91,7 +91,7 @@ SPEC: List[Dict[str, Any]] = [
              "was in progress is paid again.", "apply": "live"},
     {"key": "IMAGE_MODE_DEFAULT", "group": "cost", "label": "Default way to draw pictures", "type": "select",
      "options": [["economy", "💰 Economy - half price, ready within minutes to hours"], ["now", "⚡ Now - full price, right away"]],
-     "default": "economy", "help": "Which button is highlighted when you approve the test picture. Economy is switched off for now (a billing fault fix awaits acceptance), so pictures are drawn now whatever is chosen here.", "apply": "live"},
+     "default": "economy", "help": "Which button is highlighted when you approve the test picture. " + ("" if config.ECONOMY_BATCHES else config.ECONOMY_OFF + " Pictures are drawn now whatever is chosen here."), "apply": "live"},
     {"key": "AUTO_CALIBRATE", "group": "cost", "label": "The studio corrects the script length by itself", "type": "bool", "default": True,
      "help": "If the AI keeps writing scripts too long or too short, the next request asks for the corrected length (no extra AI call).",
      "apply": "live"},

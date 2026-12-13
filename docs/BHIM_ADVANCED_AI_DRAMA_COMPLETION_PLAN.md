@@ -2,7 +2,7 @@
 
 13 December 2026, at commit `124fea6`. **The authoritative completion plan. It authorizes nothing by itself.** Each milestone needs its own authorization under [the engineering protocol](BHIM_AEP.md).
 
-**Status:** decisions D1 to D6 approved. **F1 is accepted and closed**, verified with fakes only ([report](#f1-verification)). Economy stays switched off until separately authorized. No other milestone is authorized; F2 is next.
+**Status:** decisions D1 to D6 approved. **F1 is accepted and closed**, verified with fakes only ([report](#f1-verification)). **F2 is implemented and verified, awaiting acceptance** ([report](#f2-verification)). Economy stays switched off until separately authorized. No other milestone is authorized.
 
 This is the one place for what remains. It replaces the PE2–PE8 outline in [the production engine roadmap](BHIM_PRODUCTION_ENGINE_ROADMAP.md), which stays as the record of PE0 and PE1. It does not change [the master implementation roadmap](BHIM_IMPLEMENTATION_ROADMAP.md), which is on hold.
 
@@ -59,8 +59,9 @@ Last full run: 675 passed, 0 failed, 0 skipped. Commits are local; the GitHub CI
 | B8 | Found during F1: a failed batch was redrawn at full price without asking; Autopilot could redraw behind a pause | Fixed (F1) |
 | B9 | Found at F1 review: results of a failed, expired or cancelled batch were never read, and every picture was drawn again | Fixed (F1) |
 | B10 | Found at F1 review: collected pictures were drawn again if their check was interrupted (records from the old code) | Fixed (F1) |
-| U1 | Video page unusable at about 1280 px with the BHIM panel shown | Open (F2) |
-| U2 | The Storage card says working files are removed on final approval. They are kept (`static/js/tabs.js`) | Open (F2) |
+| U1 | Video page unusable at about 1280 px with the BHIM panel shown | Fixed (F2), awaiting acceptance |
+| U2 | The Storage card said working files are removed on final approval. They are kept | Fixed (F2), awaiting acceptance |
+| U3 | D4 is not yet true: rejecting a picture still deletes it, and redoing a picture or voice line replaces the old one | Open (PE2.2) |
 
 "Fixed" means tested with fake providers only.
 
@@ -138,6 +139,24 @@ Size is relative (S, M, L). Every milestone also meets section 7. "Paid" means a
 - The picture inspector can still redraw a collected picture once when it finds a serious fault, as for any picture; that replaces the file.
 
 **To switch Economy on again** after acceptance is a one-line change that needs your authorization.
+
+#### F2 verification
+
+**What changed.** The two columns of a video's page now follow the space they actually have: side by side while the main one gets at least 520 px, stacked otherwise (`static/ui.css`). The voice card's sliders wrap instead of being squeezed. The Storage card states what happens to files. The messages about Economy say it is off, that F1 is accepted, and that switching it on waits for authorization. No behaviour changed.
+
+**Main column width, BHIM panel closed / open:**
+
+| Window | Before | After |
+|---|---|---|
+| 1280 px | 548 / **168** | 568 / 552 |
+| 1440 px | 708 / 328 | 728 / 712 |
+| 390 px | 366 / full-screen panel | 366 / full-screen panel |
+
+With the panel open at 1280 and 1440, the side cards sit below the main column.
+
+**Results.** 749 passed, 0 failed, 0 skipped from a fresh copy (744 before, 5 in `tests/test_f2.py`). Browser, isolated copy: 66 page measurements with no letter-wrapped labels, clipped or covered controls, or sideways scroll; 75 of 75 interaction checks. The layout is checked in the browser only, not by the test suite.
+
+**Limits.** Checked in Chrome on the desktop, not on a real phone. The action bar at the foot of a step stays on screen while scrolling and covers what is behind it until you scroll further, as before.
 
 ### PE2: takes, history and locks
 

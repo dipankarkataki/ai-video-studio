@@ -180,6 +180,14 @@ body.as-open[data-view="studio"].in-project #studioView #assistant { display: fl
 @media (max-width: 1250px) { .two-col { grid-template-columns: 1fr; } }
 .side-col { display: flex; flex-direction: column; gap: 16px; position: sticky; top: calc(var(--top) + 64px); }
 .side-col .card { margin: 0; }
+/* A video's page follows the room it really has, not the window's width (the BHIM panel takes 380px of it): the two
+   columns sit side by side only while the main one gets at least 520px, and stack otherwise. */
+body.in-project .two-col { display: flex; flex-wrap: wrap; }
+body.in-project .two-col > * { flex: 999 1 520px; }
+body.in-project .two-col > .side-col { flex: 1 1 340px; }
+/* voice settings: a slider moves to the next line before its label is squeezed to one letter a line */
+#voiceCard > .row > .grow { flex: 1 1 200px; }
+#voiceCard label.inline { flex-wrap: wrap; }
 .kv { display: grid; grid-template-columns: 110px 1fr; gap: 12px 10px; font-size: 14px; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; }

@@ -61,7 +61,7 @@ The names are the values of `stage` in `project.json`.
 | research | Web research with sources; unverifiable links are flagged | `pipeline/research.py` | approves, asks for more, or skips |
 | script | A Hindi script written from the verified facts, or your own script adapted without changing its words. A light check flags facts, safety, hook and pronunciation | `pipeline/script.py` | edits and approves |
 | voice | A voice is cast per character; narration and sound effects are recorded and measured | `pipeline/voice.py` | listens and approves |
-| test_image | Shots are planned from the real spoken lengths; one picture sets the style | `pipeline/images.py` | approves, choosing draw now or economy (batch, half price) |
+| test_image | Shots are planned from the real spoken lengths; one picture sets the style | `pipeline/images.py` | approves, choosing draw now (economy batch, half price, is currently switched off) |
 | images | All other pictures, each checked by a cheap inspector | `pipeline/images.py` | rejects any bad one, approves |
 | test_video, clips | Optional: paid AI animation of each picture | `pipeline/clips.py` | approves the test clip, then the clips |
 | review | FFmpeg joins everything, adds music and subtitles, runs quality checks | `pipeline/assemble.py` | watches and approves |

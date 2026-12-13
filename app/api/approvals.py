@@ -288,7 +288,7 @@ def approve_test_image(slug: str, body: Optional[DrawMode] = None):
     if ((d.get("test") or {}).get("image") or {}).get("status") != "ready":
         raise HTTPException(409, "No test image to approve yet")
     if body and body.economy and not config.ECONOMY_BATCHES:
-        raise HTTPException(409, "Economy batches are switched off until a billing fault fix is accepted. Choose draw now.")
+        raise HTTPException(409, f"{config.ECONOMY_OFF} Choose draw now.")
     mode = "economy" if body and body.economy else "now"
     storage.update(slug, lambda x: x["settings"].__setitem__("image_mode", mode))
     rest = pipeline.approve_test_image(slug)

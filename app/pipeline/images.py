@@ -369,7 +369,7 @@ def generate_images(slug: str, shot_ids: List[str]) -> None:
     if wants_batch and config.ECONOMY_BATCHES:
         return _generate_batch(slug, shot_ids)
     if wants_batch:
-        _log(slug, "Economy batches are switched off until a billing fault fix is accepted - drawing at the normal price")
+        _log(slug, f"{config.ECONOMY_OFF} Drawing at the normal price.")
     _draw_now(slug, shot_ids)
 
 

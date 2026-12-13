@@ -286,7 +286,7 @@ def update_settings(slug: str, body: Settings):
     if "image_mode" in vals and vals["image_mode"] not in ("economy", "now"):
         raise HTTPException(400, "Pictures: economy or now")
     if vals.get("image_mode") == "economy" and not config.ECONOMY_BATCHES:
-        raise HTTPException(409, "Economy batches are switched off until a billing fault fix is accepted.")
+        raise HTTPException(409, config.ECONOMY_OFF)
     if "story_mode" in vals and vals["story_mode"] not in policy.MODES:
         raise HTTPException(400, "Unknown story type")
     if "disclaimer" in vals:   # the finished video must be re-assembled to add or drop the clip

@@ -204,6 +204,8 @@ video's page; channel profiles on the Channels page.
 
 ### 💰 Economy pictures (half price, same quality)
 
+> **Economy is currently switched off.** Its billing protections are in place and accepted; switching it on again waits for the owner's authorization. Autopilot does not use it and the Doctor does not suggest it. The rest of this section describes how it works when it is on.
+
 When you approve the test picture you choose **✅ Draw now** or **💰 Economy**. Economy sends every picture through
 Gemini's **Batch mode**: the same model, prompts and references - identical quality - at **50% of the price**,
 returned within minutes to a few hours (at most 24 h; a one-picture test came back in 2.5 minutes). The studio waits

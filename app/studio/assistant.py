@@ -25,6 +25,7 @@ from app.media import sounds
 from app.studio import storage
 from app.studio.dialogue import EMOTIONS
 from app.ai.gemini import _fit_16x9, _retry, client
+from app.core.errors import BudgetStop
 
 MAX_UPLOAD_MB = 20
 HISTORY_TURNS = 16
@@ -570,35 +571,38 @@ def chat(slug: str, message: str, upload_ids: List[str], from_bhim: bool = False
     cfg = types.GenerateContentConfig(
         system_instruction=guidelines.get("studio.assistant") + "\n\nCURRENT PROJECT STATE (JSON):\n" + json.dumps(_state(d), ensure_ascii=False),
         tools=TOOLS_FROM_BHIM if from_bhim else TOOLS, automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True))
-    reply = ""
-    for _ in range(MAX_TOOL_ROUNDS):
-        resp = _retry(lambda: client().models.generate_content(model=config.GEMINI_TEXT_MODEL, contents=contents, config=cfg))
-        calls = resp.function_calls or []
-        if not calls:
-            reply = resp.text or ""
-            break
-        contents.append(resp.candidates[0].content)  # keeps thought signatures for the next round
-        results = []
-        for fc in calls:
-            args = dict(fc.args or {})
-            try:
-                if fc.name == "propose_action":
-                    if args.get("action") not in ACTIONS:
-                        raise ValueError("unknown action")
-                    p = {"id": uuid.uuid4().hex[:8], "action": args["action"], "status": "pending",
-                         "label": ACTIONS[args["action"]], "reason": args.get("reason", ""),
-                         "args": {k: args[k] for k in ("scene_id", "shot_id", "feedback") if args.get(k) not in (None, "")}}
-                    proposals.append(p)
-                    out = "Proposed - waiting for the creator to click confirm."
-                else:
-                    out = TOOL_FUNCS[fc.name](slug, args)
-                    applied.append(out.split("\n")[0])
-            except Exception as e:  # noqa: BLE001 - tell the model, let it explain
-                out = f"Error: {e}"
-            results.append(types.Part.from_function_response(name=fc.name, response={"result": out}))
-        contents.append(types.Content(role="user", parts=results))
-    else:
-        reply = reply or "I made the changes above."
+    reply, stopped = "", None
+    try:
+        for _ in range(MAX_TOOL_ROUNDS):
+            resp = _retry(lambda: client().models.generate_content(model=config.GEMINI_TEXT_MODEL, contents=contents, config=cfg))
+            calls = resp.function_calls or []
+            if not calls:
+                reply = resp.text or ""
+                break
+            contents.append(resp.candidates[0].content)  # keeps thought signatures for the next round
+            results = []
+            for fc in calls:
+                args = dict(fc.args or {})
+                try:
+                    if fc.name == "propose_action":
+                        if args.get("action") not in ACTIONS:
+                            raise ValueError("unknown action")
+                        p = {"id": uuid.uuid4().hex[:8], "action": args["action"], "status": "pending",
+                             "label": ACTIONS[args["action"]], "reason": args.get("reason", ""),
+                             "args": {k: args[k] for k in ("scene_id", "shot_id", "feedback") if args.get(k) not in (None, "")}}
+                        proposals.append(p)
+                        out = "Proposed - waiting for the creator to click confirm."
+                    else:
+                        out = TOOL_FUNCS[fc.name](slug, args)
+                        applied.append(out.split("\n")[0])
+                except Exception as e:  # noqa: BLE001 - tell the model, let it explain
+                    out = f"Error: {e}"
+                results.append(types.Part.from_function_response(name=fc.name, response={"result": out}))
+            contents.append(types.Content(role="user", parts=results))
+        else:
+            reply = reply or "I made the changes above."
+    except BudgetStop as e:      # no further call is made; what was already changed is still written down
+        stopped, reply = e, str(e)
 
     now = time.time()
 
@@ -612,6 +616,8 @@ def chat(slug: str, message: str, upload_ids: List[str], from_bhim: bool = False
                                                                   if from_bhim else "Video Assistant applied: ")
                                                                  + "; ".join(applied)})
     storage.update(slug, save)
+    if stopped:
+        raise stopped
     return {"reply": reply.strip(), "applied": applied, "proposals": proposals}
 
 

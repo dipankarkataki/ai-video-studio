@@ -21,6 +21,8 @@ function bindTab() {
   if (TAB === "scenes") bindBoard();
   if (TAB === "publish") bindPublish();
   if (TAB === "overview") loadStorage();
+  bindEstimate();
+  bindApproval();
   const pc = $("#detailChannel");
   if (pc) pc.onchange = async () => {
     try { await api("PATCH", `/api/projects/${current}/settings`, { channel_id: pc.value }); toast(longVideo() ? "Channel updated for the whole long video (every part)" : "Channel updated"); }
@@ -59,8 +61,10 @@ function bindTab() {
 function tabOverview() {
   const d = data;
   const main = d.kind === "series" && d.stage !== "done" ? renderParts() : STEP_SCREEN()();
-  return `<div class="two-col"><div>${advisorCard()}${planCard()}${["script", "voice"].includes(d.stage) ? impactCard() : ""}${main}</div>
-    <div class="side-col">${pipelineCard()}${detailsCard()}${d.kind === "series" || d.part_of || d.stage === "done" ? "" : bumperCard()}${storageCard()}</div></div>`;
+  // full width when it needs you; otherwise in the side column (the main column can be very narrow)
+  const needsAmount = d.spend_gate && (d.spend_gate.approved_usd === null || d.spend_gate.blocked);
+  return `${needsAmount ? approvalCard() : ""}<div class="two-col"><div>${advisorCard()}${planCard()}${["script", "voice"].includes(d.stage) ? impactCard() : ""}${main}</div>
+    <div class="side-col">${needsAmount ? "" : approvalCard()}${pipelineCard()}${detailsCard()}${d.kind === "series" || d.part_of || d.stage === "done" ? "" : bumperCard()}${estimateCard()}${storageCard()}</div></div>`;
 }
 
 function renderFinished() {

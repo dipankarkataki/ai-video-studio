@@ -331,11 +331,12 @@ def check_budget(led: List[dict]) -> List[dict]:
             return []
         suggest = int(math.ceil(max(pace, spent) * 1.2 / 5) * 5)
         return [_f("no-budget", "cost", "low", "No monthly budget is set",
-                   "A budget never stops work - it warns you when spending runs ahead, so a mistake (like a loop "
-                   "redrawing pictures) is noticed the same day.",
+                   "A budget warns you when spending runs ahead, so a mistake (like a loop redrawing pictures) is noticed "
+                   "the same day. It stops work only if 'Stop at the budget' is on.",
                    [f"Spent ${spent:.2f} so far this month; at this pace ~${pace:.0f} by the month's end"],
                    {"kind": "setting", "changes": {"MONTHLY_BUDGET_USD": suggest}, "label": f"Set a ${suggest} budget",
-                    "auto": True})]
+                    # with 'Stop at the budget' on, a budget is a limit: only the creator sets one
+                    "auto": not prefs.value("BUDGET_STOP")})]
     if pace > budget * 1.1 and day >= 5:
         return [_f("over-budget-pace", "cost", "medium", "Spending is running ahead of the budget",
                    "At this pace the month ends over budget. The biggest costs are shown on Settings → Usage & spend.",

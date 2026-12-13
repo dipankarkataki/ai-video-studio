@@ -4,6 +4,18 @@
 
 Priority P0 to P4. Size S, M, L, XL (relative, not hours). "Cost" means AI fees to build and test; tests use fakes.
 
+## Progress, 13 December 2026
+
+This records only what you approved item by item. The rest of this document is still a proposal, and it is not part of the active roadmap.
+
+| ID | State |
+|---|---|
+| PE0 | Done and closed ([report](BHIM_PE0_REPORT.md)) |
+| PE1 | Phases 1.0–1.3 done and accepted; **1.4 not started, PE1 not closed** ([plan](BHIM_PE1_PLAN.md), [report](BHIM_PE1_REPORT.md)) |
+| PE2–PE8 | Not started, not approved |
+
+Nothing has been committed or pushed.
+
 ## Overview
 
 | ID | Goal | Priority | Size | Needs |
@@ -29,6 +41,12 @@ Priority P0 to P4. Size S, M, L, XL (relative, not hours). "Cost" means AI fees 
 - **Cost:** $0. **Hardware:** none.
 
 ## PE1: Spend preflight and hard caps
+
+**Status:** phases 1.0–1.3 accepted on 13 December 2026. Phase 1.4 needs separate approval. The work went beyond the outline below (job limit, ledger reservations, reconciliation, New video estimate); the [report](BHIM_PE1_REPORT.md) is the current description.
+
+- **Switches:** "Stop at the budget" is off; the $510 monthly budget is a warning; no video has an approval.
+- **Unverified:** enforcement uses BHIM's internal price estimates, not checked against live Google billing.
+- **Open limitations:** estimates about 22% low on past videos; some billing rules assumed; a wrong reconciliation cannot be undone; existing videos need an amount once the switch is on. Full list in the report.
 
 - **Objective:** you see and approve the maximum before paid work.
 - **Tasks:** estimate total, job count, takes, maximum possible and retry rule; optional hard cap per video and per month (today's soft budget stays the default); retries and autopilot respect it.

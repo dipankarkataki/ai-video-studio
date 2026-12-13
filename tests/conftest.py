@@ -3,9 +3,11 @@
 Each test gets its own empty projects folder. `studio` gives helpers to wait for background jobs and to walk a
 project through the approval steps.
 """
+import json
 import os
 import random
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -20,7 +22,8 @@ os.environ["STUDIO_SETTINGS_FILE"] = str(Path(tempfile.mkdtemp(prefix="studio-te
 os.environ["PROJECTS_DIR"] = tempfile.mkdtemp(prefix="studio-test-projects-")
 
 from app.core import config, costs, logs
-from app.ai import gemini, llm
+from app.ai import gemini, llm, voices
+from app.pipeline import jobs
 from app.studio import dialogue, storage
 from app.media import sfx
 from app.pipeline import voice as pipeline_voice
@@ -52,7 +55,35 @@ def _never_the_real_workspace() -> None:
         setattr(module, attr, path)
 
 
+def _own_voice_cache(folder: Path) -> Path:
+    """A voice list of the tests' own, with the classic voices and dated now: nothing has to be fetched, and the
+    real workspace/voices.json is neither read nor written."""
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / "voices.json"
+    path.write_text(json.dumps({"at": time.time(), "voices": [
+        {"id": v, "name": v, "gender": "neutral", "hindi": False, "fit": {}, "trait": "", "age": None, "dialect": "",
+         "lang": "en-US"} for v in config.GEMINI_VOICES]}), encoding="utf-8")
+    return path
+
+
 _never_the_real_workspace()
+voices.CACHE = _own_voice_cache(Path(tempfile.mkdtemp(prefix="studio-test-voices-")))   # also for late threads
+
+
+# A video's queue is gone only when its worker has finished everything, hooks included. Tests wait for exactly that.
+_finished = threading.Condition()
+_drain = jobs.QUEUE._drain
+
+
+def _drain_then_tell(key: str) -> None:
+    try:
+        _drain(key)
+    finally:
+        with _finished:
+            _finished.notify_all()
+
+
+jobs.QUEUE._drain = _drain_then_tell
 
 TTS_CALLS: list = []
 IMAGE_CALLS: list = []
@@ -193,18 +224,16 @@ class Studio:
 
     @staticmethod
     def wait(slug: str, timeout: float = 300) -> dict:
-        time.sleep(0.3)  # let a just-submitted job register before checking
-        t = time.time()
-        while time.time() - t < timeout:
-            try:
-                d = storage.load(slug)
-            except FileNotFoundError:
-                return {}
-            if (d.get("job") or {}).get("state") != "running" and not d.get("queue"):
-                assert (d.get("job") or {}).get("state") in ("done", "idle", None), d.get("job")
-                return d
-            time.sleep(0.2)
-        raise TimeoutError(slug)
+        """Until the video's worker has let go (not only until the saved record says the step is over)."""
+        with _finished:
+            if not _finished.wait_for(lambda: not jobs.busy(slug), timeout):
+                raise TimeoutError(slug)
+        try:
+            d = storage.load(slug)
+        except FileNotFoundError:
+            return {}
+        assert not d.get("queue") and (d.get("job") or {}).get("state") in ("done", "idle", None), d.get("job")
+        return d
 
     def to_review(self, slug: str) -> dict:
         """Approve every step from the script up to the review of the final video."""
@@ -257,6 +286,8 @@ def _isolated_settings_and_db(tmp_path, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "")
     db.reset()
     monkeypatch.setattr(prefs, "FILE", tmp_path / "_settings.json")
+    monkeypatch.setattr(voices, "CACHE", _own_voice_cache(tmp_path / "_voices"))
+    monkeypatch.setattr(voices, "_data", None)                  # nothing remembered from an earlier test
     from app.pipeline import voice as _voice
     from app.studio import quality as _quality
     monkeypatch.setattr(_voice, "SHARED_LINES", tmp_path / "_voice_memory")      # test audio must never reach the real voice memory

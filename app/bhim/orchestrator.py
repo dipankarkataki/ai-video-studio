@@ -7,6 +7,7 @@ from app.studio import revive
 from app.ai import english
 from app.studio import policy
 import time
+import uuid
 import traceback
 import contextvars
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
@@ -16,7 +17,7 @@ from app.core import config, logs
 from app.studio import genres, guidelines
 from app.ai import llm
 from app.core import costs
-from app.core.errors import QuotaExhausted
+from app.core.errors import BudgetStop, QuotaExhausted
 from app.bhim import agents, factory, frontdesk, memory, store, tools
 from app.core.executors import KeyedSerialExecutor
 from app.bhim.store import (ASSIGNED, AWAITING_USER, CANCELLED, COMPLETED, FAILED, IN_PROGRESS, PENDING, WAITING)
@@ -118,7 +119,8 @@ def bhim_system() -> str:
 def _bhim_turn(sid: str) -> None:
     costs.project.set(f"bhim:{sid}")  # BHIM's spend shows on the Spend page under this chat
     costs.step.set("BHIM")
-    _turn(sid)
+    with costs.job("BHIM", store.load(sid).get("spend_id") or "", seed=True):
+        _turn(sid)
 
 
 def busy(d: dict) -> bool:
@@ -180,6 +182,8 @@ def start_turn(sid: str, auto: bool = False) -> None:
         x["resumable"] = bool((x.get("turn") or {}).get("state") == "error" or (x.get("turn") or {}).get("interrupted"))
         if not auto:
             x["revived"] = 0                  # a new instruction from you: the automatic tries start again
+        if not auto or not x.get("spend_id"):
+            x["spend_id"] = uuid.uuid4().hex[:12]    # a new job; an automatic resume keeps what was spent
         x["turn"] = {"state": "planning", "started": time.time(), "message": "BHIM is understanding your request…"}
     store.update(sid, fn)
     TURNS.submit(sid, _bhim_turn, sid)
@@ -279,6 +283,14 @@ def _turn(sid: str) -> None:
         _state(sid, "running", "Agents are working…", turn=turn_id)
         _schedule(sid, turn_id)
         _deliver(sid, turn_id)
+    except BudgetStop as e:
+        def hold_back(d):
+            for t in d["tasks"]:
+                if t["status"] in (PENDING, ASSIGNED, WAITING, IN_PROGRESS):
+                    t["status"] = CANCELLED
+        store.update(sid, hold_back)
+        _say(sid, f"⏸ {e} Everything finished so far is saved.", kind="error")
+        _state(sid, "error")
     except QuotaExhausted as e:
         _say(sid, f"⏸ I had to pause: {e}. Everything finished so far is saved - send 'continue' when quota is available.",
              kind="error")
@@ -437,6 +449,11 @@ def execute_task(sid: str, tid: str) -> dict:
     except Cancelled:
         status, result = CANCELLED, {"task_id": tid, "status": "cancelled", "summary": "Cancelled by the user",
                                      "files": [], "errors": ""}
+    except BudgetStop as e:                  # stops the whole request, not just this task
+        result = {"task_id": tid, "status": "failed", "summary": str(e), "files": (result or {}).get("files", []),
+                  "errors": str(e), "budget_stop": True}
+        store.set_task(sid, tid, status=FAILED, result=result)
+        raise
     finally:
         if temp:     # destroyed whatever happened (finished, failed, cancelled, quota)
             rec = factory.destroy(temp, result)

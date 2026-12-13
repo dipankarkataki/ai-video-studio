@@ -17,6 +17,7 @@ import uuid
 from typing import Optional
 
 from app.core import cancel
+from app.core.errors import BudgetStop
 from app.core import costs, logs
 from app.studio import genres, growth, guidelines, playbook, policy, storage, youtube
 
@@ -257,6 +258,9 @@ def start_deep_dive(iid: str, cid: Optional[str]) -> dict:
                 deep_dive(iid, cid, say=tell)
         except cancel.Stopped:                  # the idea page offers to research it again
             _save_detail(iid, {**(get(iid) or {}), "state": "error", "message": "Stopped by you before the research finished."})
+            raise
+        except BudgetStop as e:
+            _save_detail(iid, {**(get(iid) or {}), "state": "error", "message": str(e)})
             raise
         except Exception as e:  # noqa: BLE001
             _save_detail(iid, {**(get(iid) or {}), "state": "error", "message": str(e)[:300]})

@@ -6,7 +6,7 @@ from pydantic import BaseModel
 
 from fastapi import HTTPException
 
-from app.core import config
+from app.core import config, costs
 from app.studio import dialogue
 from app.studio import part_labels
 from app.studio import genres
@@ -20,6 +20,14 @@ from app.api.deps import _busy, _load, _require_idle, _require_stage, _shot, _co
 from app.api.schemas import Feedback, Rejection, ScriptEdit, ShotEdit
 
 router = APIRouter()
+
+
+def _picture_hold() -> float:
+    return costs.bound(config.GEMINI_IMAGE_MODEL)[0]
+
+
+def _clip_hold() -> float:
+    return 8 * config.VEO_PRICE_PER_SECOND
 
 
 @router.post("/api/projects/{slug}/research/revise")
@@ -203,6 +211,7 @@ def reject_test_image(slug: str, body: Rejection):
     d = _load(slug)
     _require_idle(d)
     _require_stage(d, "test_image")
+    costs.require_room(_picture_hold())   # nothing is thrown away when it couldn't be made again
     lessons.from_redo("pictures", slug, body.feedback)
     pipeline.delete_rejected(slug, ((d.get("test") or {}).get("image") or {}).get("file"), "test image")
     storage.update(slug, lambda x: x["test"]["image"].update(file=None, status="running"))
@@ -263,6 +272,7 @@ def reject_image(slug: str, shot_id: str, body: Rejection):
     sh = _shot(d, shot_id)
     if sh.get("image_status") == "running" or sh.get("clip_status") == "running":
         raise HTTPException(409, "This shot is being generated right now")
+    costs.require_room(_picture_hold())   # nothing is thrown away when it couldn't be made again
     lessons.from_redo("pictures", slug, body.feedback)
     pipeline.reject_image_now(slug, shot_id)  # deleted immediately
     pipeline.submit(slug, f"image {shot_id}", lambda: pipeline.regenerate_image(slug, shot_id, body.feedback, body.prompt))
@@ -349,6 +359,7 @@ def reject_test_video(slug: str, body: Rejection):
     _no_paid_video()
     _require_idle(d)
     _require_stage(d, "test_video")
+    costs.require_room(_clip_hold())   # nothing is thrown away when it couldn't be made again
     pipeline.delete_rejected(slug, ((d.get("test") or {}).get("video") or {}).get("file"), "test video")
     storage.update(slug, lambda x: x["test"]["video"].update(file=None, status="running"))
     pipeline.submit(slug, "test video", lambda: pipeline.make_test_video(slug, body.feedback, body.prompt))
@@ -376,6 +387,7 @@ def reject_clip(slug: str, shot_id: str, body: Rejection):
     sh = _shot(d, shot_id)
     if sh.get("clip_status") == "running":
         raise HTTPException(409, "This clip is being generated right now")
+    costs.require_room(_clip_hold())   # nothing is thrown away when it couldn't be made again
     pipeline.reject_clip_now(slug, shot_id)  # deleted immediately
     pipeline.submit(slug, f"clip {shot_id}", lambda: pipeline.regenerate_clip(slug, shot_id, body.feedback, body.prompt))
     return {"ok": True}

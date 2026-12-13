@@ -21,7 +21,8 @@ from collections import OrderedDict
 from contextlib import contextmanager
 from typing import Callable, Dict, Iterable, List, Optional
 
-from app.core import cancel, config, logs
+from app.core import cancel, config, costs, logs
+from app.core.errors import BudgetStop
 
 MAX_RUNNING = 4
 KEEP = 60                       # finished tasks kept for the Runs page
@@ -153,7 +154,8 @@ def submit(kind: str, title: str, fn: Callable[[Callable[[str], None]], Optional
 
     def run_it():
         cancel.token.set(token)                 # inside ctx: every AI call of this task checks it too
-        return fn(say)
+        with costs.job(f"task: {kind}"):
+            return fn(say)
 
     def work():
         cancel.token.set(token)
@@ -178,6 +180,9 @@ def submit(kind: str, title: str, fn: Callable[[Callable[[str], None]], Optional
             tracking.run(t["id"], "done", kind=kind, message=t["message"])
         except cancel.Stopped:
             t.update(state="stopped", finished=time.time(), message="Stopped by you - nothing more is spent")
+            tracking.run(t["id"], "stopped", kind=kind, message=t["message"])
+        except BudgetStop as e:
+            t.update(state="stopped", finished=time.time(), message=str(e)[:300])
             tracking.run(t["id"], "stopped", kind=kind, message=t["message"])
         except Exception as e:  # noqa: BLE001 - a failed task is reported, never crashes the studio
             eid = logs.record(f"task.{kind}", e)

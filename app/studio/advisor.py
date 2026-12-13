@@ -278,7 +278,8 @@ def review(d: dict) -> List[dict]:
         if spent > budget * 0.8:
             _tip(tips, "warn" if spent > budget else "info",
                  f"This month's AI spend is ${spent:.2f} of your ${budget:.0f} budget",
-                 "This is only a reminder - nothing is stopped. See the Spend page for details.", key="budget")
+                 ("Paid calls that could pass it are stopped. " if prefs.value("BUDGET_STOP")
+                  else "This is only a reminder - nothing is stopped. ") + "See the Spend page for details.", key="budget")
     free_gb = shutil.disk_usage(storage.PROJECTS_DIR).free / 1e9
     if free_gb < MIN_FREE_GB:
         _tip(tips, "warn", f"Only {free_gb:.1f} GB of disk space left",

@@ -12,7 +12,7 @@ from typing import Callable, Dict, List, Optional
 from app.studio import channels
 from app.studio import storage
 from app.core import cancel, costs, logs
-from app.core.errors import QuotaExhausted
+from app.core.errors import BudgetStop, QuotaExhausted
 
 
 VIDEOS_AT_ONCE = 8   # videos worked on at the same time (a long economy-batch wait holds one slot)
@@ -71,7 +71,7 @@ def _log(slug: str, event: str) -> None:
     storage.log(slug, event)
 
 
-def _after_stop(d: dict) -> None:
+def _after_stop(d: dict, why: str = "Stopped by you") -> None:
     """Shots and tests left half-way are put back to 'not done', so Resume picks them up."""
     for s in storage.all_shots(d):
         for k in ("image_status", "clip_status"):
@@ -80,7 +80,7 @@ def _after_stop(d: dict) -> None:
     for t in (d.get("test") or {}).values():
         if isinstance(t, dict) and t.get("status") == "running":
             t["status"] = "failed"
-            t["error"] = "Stopped by you"
+            t["error"] = why
 
 
 def submit(slug: str, name: str, fn: Callable[[], None]) -> None:
@@ -112,14 +112,22 @@ def submit(slug: str, name: str, fn: Callable[[], None]) -> None:
         cancel.token.set(tok)
         BY.set("")
 
-        def start(d):
-            q = d.get("queue", [])
-            if name in q:
-                q.remove(name)
-        storage.update(slug, start)
-        _active[slug] = name
-        _set_job(slug, name=name, state="running", message="Starting…", done=0, total=0, error=None, warnings=None,
-                 interrupted=False)
+        before = storage.load(slug).get("job") or {}
+        # a step the studio resumes by itself keeps what it had already spent: no fresh job allowance
+        again = costs.automatic.get() and before.get("name") == name and before.get("spend_id")
+        with costs.job(name, before["spend_id"] if again else "", seed=bool(again)) as spend:
+            def start(d):          # one write: a project never looks idle between leaving the queue and running
+                q = d.get("queue", [])
+                if name in q:
+                    q.remove(name)
+                d.setdefault("job", {}).update(name=name, state="running", message="Starting…", done=0, total=0,
+                                               error=None, warnings=None, interrupted=False, spend_id=spend.id,
+                                               updated_at=time.time())
+            _active[slug] = name
+            storage.update(slug, start)
+            _step()
+
+    def _step():
         tracking.run(run_id, "running", source="video-step", kind=name, project=slug)
         try:
             fn()
@@ -135,6 +143,13 @@ def submit(slug: str, name: str, fn: Callable[[], None]) -> None:
             _set_job(slug, state="stopped", message="Stopped by you. Finished work is kept - Resume continues from here.",
                      error=None)
             _log(slug, f"STOPPED by the creator during '{name}'. Nothing more is spent until Resume.")
+        except BudgetStop as e:
+            tracking.run(run_id, "stopped", source="video-step", kind=name, project=slug, message=f"Paused: {e}")
+            why = str(e)
+            storage.update(slug, lambda d: _after_stop(d, why))
+            _set_job(slug, state="paused", interrupted=False, error=None,
+                     message=f"{e} Finished work is kept - Resume continues from here.")
+            _log(slug, f"PAUSED during '{name}' by the spending limit. {e}")
         except QuotaExhausted as e:
             tracking.run(run_id, "stopped", source="video-step", kind=name, project=slug, message=f"Paused: {e}")
             _set_job(slug, state="paused", message=f"{e} - paused here. Click Resume when quota is available.",
@@ -339,7 +354,7 @@ def _parallel(slug: str, ids: List[str], fn, workers: int, label: str, status_ke
             sid = futures[fut]
             try:
                 fut.result()
-            except cancel.Stopped as e:   # not a failure: the shot goes back to 'not done'
+            except (cancel.Stopped, BudgetStop) as e:   # not a failure: the shot goes back to 'not done'
                 stopped = e
                 _update_shot(slug, sid, **{status_key: "pending"})
                 continue

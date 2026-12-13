@@ -94,6 +94,7 @@ function renderNewVideo(tplId, fromSlug) {
     <aside class="card what-next"><h3>What happens next</h3><ol id="nextSteps"></ol>
       <div class="est"><span>Estimated AI cost</span><b id="estCost">-</b><span>Your approvals</span><b id="estApprovals">-</b><span>Queue</span><b id="estQueue">-</b></div>
       <label class="check" style="margin:10px 0"><input type="checkbox" id="nAuto"> <span><b>🤖 Autopilot</b> <span class="meta">- makes the whole video; you only approve and upload the final one</span></span></label>
+      ${newVideoApprovalBlock()}
       <button class="primary wide" id="createBtn">Create video</button>
       <div class="meta" style="margin-top:8px">Costs are estimates; you see the real spend per project as it happens.</div></aside></div>`;
 
@@ -128,6 +129,7 @@ function renderNewVideo(tplId, fromSlug) {
     const pm = $("#partsMode");
     if (pm) pm.hidden = parts < 2;
     const research = $("#nResearch").checked;
+    newVideoEstimate(m, $("#nGenre").value, research);       // also fills "Estimated AI cost"
     if ($("#nStill")) $("#nStill").onchange = update;
   $$("[name=partsMode]").forEach((r) => (r.onchange = update));
   $("#nMode").onchange = () => { st.modeTouched = true; $("#nResearch").checked = ["scripture", "inspired", "factual"].includes($("#nMode").value) && !st.own; update(); };
@@ -148,8 +150,6 @@ function renderNewVideo(tplId, fromSlug) {
     ].filter(Boolean).map((x) => `<li>${x}</li>`).join("")
       + (parts > 1 ? `<div class="meta">Over ${cap} min: split at natural breaks into <b>${parts} parts</b> of ≤ ${cap} min, ${
         ($("[name=partsMode]:checked")?.value || "episodes") === "episodes" ? "each published as its own episode" : "then joined into one video"}.</div>` : "");
-    const cost = shots * IMAGE_USD + m * 0.02 + (research ? 0.15 : 0) + 0.25 * parts;
-    $("#estCost").textContent = `≈ ${money(cost)}`;
     $("#estApprovals").textContent = `${(research ? 6 : 5) * parts}${parts > 1 ? ` (${parts} parts)` : ""}`;
     const running = OVERVIEW.runs?.running || 0;
     $("#estQueue").textContent = running ? `${running} running - starts alongside` : "starts now";
@@ -331,6 +331,8 @@ function renderNewVideo(tplId, fromSlug) {
     if (topic.length < 3) return toast(st.tpl === "episode" ? "Describe what happens in this episode" : "Describe the topic or idea first");
     const dur = minutes();
     if (!script && !(dur >= 0.5)) return toast("Choose a length");
+    const approval = newVideoApproval();
+    if (!approval.ok) return;
     const b = $("#createBtn");
     b.disabled = true;
     try {
@@ -342,7 +344,7 @@ function renderNewVideo(tplId, fromSlug) {
         still_seconds: $("#nStill") ? +$("#nStill").value : null,
         story_mode: $("#nMode").value, disclaimer: $("#nDisc").checked,
         parts_mode: $("[name=partsMode]:checked")?.value || "episodes",
-        brief: st.brief || null, autopilot: $("#nAuto").checked,
+        brief: st.brief || null, autopilot: $("#nAuto").checked, approve_usd: approval.value,
       });
       await loadOverview();
       openProject(r.slug);

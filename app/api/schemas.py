@@ -25,6 +25,7 @@ class NewProject(BaseModel):
     story_mode: Optional[str] = None   # scripture | inspired | fiction | factual (None = from the genre / plan)
     disclaimer: Optional[bool] = None  # a disclaimer clip after the intro (None = the Settings default)
     autopilot: bool = False   # approve every step by itself (app/api/autopilot.py)
+    approve_usd: Optional[float] = Field(None, ge=0, le=100000)   # your ceiling for this video; never filled in for you
     parts_mode: str = "episodes"   # over 15 min: "episodes" (each part its own video) | "one" (joined into one)
 
 

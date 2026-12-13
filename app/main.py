@@ -5,11 +5,12 @@ research → script → voice → test image → all images → test video → a
 
 The HTTP routes live in app/api/ (one router per area); the work runs in app/pipeline/.
 """
+import re
 import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.ai import voices
@@ -20,6 +21,8 @@ from app.api import (approvals, grow, publish_page, assistant, bhim, branding as
 from app.bhim import store as bstore
 from app.core import config, instance, logs, metrics
 from app.core import remote
+from app.core import costs
+from app.core.errors import BudgetStop
 from app.core.security import local_only
 from app.studio import branding, channels, growth, storage
 
@@ -118,7 +121,30 @@ async def lifespan(_app: FastAPI):
     instance.release()
 
 
+class BudgetGuard:
+    """Each request is its own job for the spending limit, and a stop becomes a plain message for the screen."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        # work a request does for a video is that video's spending, whichever route does it
+        video = re.match(r"^/api/projects/([^/]+)/", scope.get("path", ""))
+        billed = costs.project.set(video.group(1)) if video else None
+        try:
+            with costs.job("request"):
+                await self.app(scope, receive, send)
+        except BudgetStop as e:        # raised before any answer was started
+            await JSONResponse({"detail": str(e)}, status_code=409)(scope, receive, send)
+        finally:
+            if billed:
+                costs.project.reset(billed)
+
+
 app = FastAPI(title="AI Video Studio", lifespan=lifespan)
+app.add_middleware(BudgetGuard)          # added first = innermost: the paid work of a request happens inside it
 app.middleware("http")(local_only)
 app.middleware("http")(logs.request_errors)
 app.middleware("http")(metrics.middleware)      # local timings for the Doctor's UX audit

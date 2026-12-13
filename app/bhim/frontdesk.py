@@ -4,6 +4,7 @@ one quick call to the light model that can see what the agents are doing. It is 
   instruction - passed to the running agents (they read it between steps)
   new_task    - unrelated work: started in its own chat, which runs alongside this one
 """
+import contextvars
 import json
 import shutil
 import time
@@ -13,6 +14,7 @@ from typing import List
 from app.ai import llm
 from app.bhim import store
 from app.core import costs, logs
+from app.core.errors import BudgetStop
 
 log = logs.get("frontdesk")
 POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="bhim-frontdesk")
@@ -47,10 +49,15 @@ def _picture(d: dict) -> str:
 
 def take(sid: str, text: str, files: List[str], at: float) -> None:
     store.update(sid, lambda d: d.__setitem__("replying", time.time()))
-    POOL.submit(_handle, sid, text, files, at)
+    POOL.submit(contextvars.copy_context().run, _handle, sid, text, files, at)
 
 
 def _handle(sid: str, text: str, files: List[str], at: float) -> None:
+    with costs.job("front desk"):
+        _reply(sid, text, files, at)
+
+
+def _reply(sid: str, text: str, files: List[str], at: float) -> None:
     from app.bhim import orchestrator
     costs.project.set(f"bhim:{sid}")
     costs.step.set("BHIM")
@@ -61,6 +68,8 @@ def _handle(sid: str, text: str, files: List[str], at: float) -> None:
         kind, reply = r["kind"], r["reply"]
         if kind == "new_task":
             links = [f"#chat/{_new_chat(sid, text, files)}"]
+    except BudgetStop as e:
+        kind, reply = "answer", f"⏸ {e}"
     except Exception as e:  # noqa: BLE001 - the message must not be lost
         log.warning("[chat %s] quick reply failed: %s", sid, e)
         kind, reply = "instruction", "I couldn't answer just now, so I passed your message to the agents."

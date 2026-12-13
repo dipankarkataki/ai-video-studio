@@ -2,6 +2,12 @@
 
 ## Unreleased — Tracking, failure reasons and agent memory
 
+- **You approve a spending amount per video.** With **Stop at the budget** on, no paid step runs for a video until you approve a total on its page (or when you create it), and nothing is sent that could pass it. Autopilot and agents can't approve. With the switch off nothing changes.
+- **Uncertain charges can be settled.** Settings → Usage & spend lists them; after checking Google's billing you record what it shows. Earlier lines are kept.
+- **The New video page shows the cost before anything starts,** and Resume shows the price before it makes paid AI video.
+- **See what a video is likely to cost.** A video's Overview tab has a **Cost estimate** panel: minimum, likely and maximum, by step and scene, and how your limits apply. It reads only: it sends nothing and changes nothing. These are estimates from your own past calls and the prices in Settings, not Google's bill.
+- **Spending can now be capped, if you switch it on.** Settings → Cost & budget → **Stop at the budget** (off by default). When on, a paid call is not sent if it could pass the monthly budget, the limit for one job ($25) or an agent's budget; the step pauses and says why. Limits are on the studio's estimate, not Google's bill.
+- **A lost answer now counts as spent.** Every paid call is written down before it is sent, at the most it can cost, and corrected when the answer arrives. A timeout, server error, rate limit or cancelled economy batch leaves it counted.
 - **A paid AI video request is never sent twice by accident.** A dropped connection, timeout or server error now marks the shot "may have been charged" and waits for you; the Google library's own repeats are switched off for video. An error raised before anything is sent is recorded as not charged.
 - **Only you can start paid video after an interruption.** Work the studio resumes by itself (any step, or a chat) can't buy a clip; it pauses until you press Resume. Free steps still resume.
 - **Your clips and finished videos stay.** Rejecting a picture, removing a scene or making a clip again keeps the earlier clip in `video/kept`. Re-making a video uses the clips you already have, even in still-picture mode, and replaces a finished video only when you confirm; the old one is kept in `publish/previous`.

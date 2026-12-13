@@ -54,9 +54,11 @@ def totals() -> Dict[str, dict]:
         t = out[e.get("project") or "other"]
         usd = e.get("usd", 0.0)
         t["usd"] += usd
-        t["calls"] += 1
         t["by_step"][e.get("step") or "other"] += usd
         t["by_kind"][e.get("kind") or "text"] += usd
+        if e.get("adjustment"):        # a follow-up line on a video request is money, not another call
+            continue
+        t["calls"] += 1
         if e.get("kind") == "image":
             t["images"] += 1
             t["image_usd"] += usd

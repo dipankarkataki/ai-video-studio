@@ -22,7 +22,7 @@ function signature(d) {
   // everything except live progress text, so typing isn't interrupted by progress updates
   const j = d.job || {};
   return JSON.stringify([d.stage, d.research, d.script, d.test, d.final, d.preview, d.settings, d.branding, j.state, j.name, d.queue,
-    d.series, d.advice?.length, d.autopilot_note]);
+    d.series, d.advice?.length, d.autopilot_note, d.spend_gate]);
 }
 
 async function refresh(force = false) {
@@ -84,7 +84,18 @@ function renderJob() {
     box.className = "job error";
     box.innerHTML = `<div class="row"><div class="msg grow">${j.state === "paused" ? "⏸ Paused" : j.state === "stopped" ? "■ Stopped by you" : "⚠️ Stopped"} during "${esc(j.name)}": ${esc(j.state === "stopped" ? (j.message || "").replace(/^Stopped by you\.?\s*/, "") : j.message)}</div>
       <button class="primary small" id="resumeBtn">↻ Resume</button></div>`;
-    $("#resumeBtn").onclick = () => act(() => api("POST", `/api/projects/${current}/resume`), "Resuming from the saved checkpoint…");
+    $("#resumeBtn").onclick = async () => {
+      // a step that buys AI video says what it costs, and starts only if you agree
+      let paid = "";
+      if (!SYS.stills_mode && ["test_video", "clips"].includes(data.stage)) {
+        const c = data.cost || {}, g = data.spend_gate;
+        if (!confirm(`Resume makes paid AI video: ${c.clips_to_make ?? "the remaining"} clip(s), about ${money(c.usd || 0)} (more if a clip has to be made again).`
+          + (g ? (g.approved_usd === null ? "\n\nYou have not approved an amount for this video." : `\n\nApproved for this video: ${money(g.approved_usd)} in total.`) : "")
+          + "\n\nStart it?")) return;
+        paid = "?confirm=true";
+      }
+      act(() => api("POST", `/api/projects/${current}/resume${paid}`), "Resuming from the saved checkpoint…");
+    };
   } else {
     box.className = "";
     box.innerHTML = "";

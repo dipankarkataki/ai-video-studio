@@ -15,7 +15,7 @@ from google.genai import types
 
 from app.core import config, costs
 from app.studio import guidelines
-from app.core.errors import QuotaExhausted
+from app.core.errors import BudgetStop, QuotaExhausted
 from app.ai.gemini import _retry, client
 from app.bhim import store, tools
 from app.bhim.tools import BHIM, CONTENT, CREATOR, MEDIA, TOOLS_MGR, Cancelled, Ctx
@@ -291,8 +291,17 @@ def run(agent: str, task: dict, ctx: Ctx, dep_results: List[dict], spent_before:
     spec = get(agent)
     token = costs.step.set(f"agent: {spec['name']}")
     try:
-        with costs.meter(agent) as m:
-            out = _run(agent, spec, task, ctx, dep_results, m, spent_before)
+        budget = budget_of(spec)
+        with costs.meter(agent, cap=max(0.0, budget - spent_before)) as m:
+            try:
+                out = _run(agent, spec, task, ctx, dep_results, m, spent_before)
+            except BudgetStop as e:
+                if e.scope != "agent":             # the month or the whole job: not this agent's to absorb
+                    raise
+                ctx.log(f"💰 budget reached - {e}")
+                out = _result(task, ctx, "failed", f"Stopped at its budget (${budget:.2f}). {e}", "", [],
+                              f"budget of ${budget:.2f} reached", "raise the budget or split the task")
+                out["budget_stop"] = True
         out["usd"] = round(m.usd, 4)
         return out
     finally:

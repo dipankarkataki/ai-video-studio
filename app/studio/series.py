@@ -16,6 +16,8 @@ import time
 from pathlib import Path
 from typing import List, Optional
 
+from app.core import costs
+from app.core.errors import BudgetStop
 from app.studio import branding
 from app.studio import genres
 from app.ai import llm
@@ -85,7 +87,8 @@ def is_episodes(s: Optional[dict]) -> bool:
     return (s or {}).get("publish_as", "one") == "episodes"
 
 
-def create(base: dict, minutes: float, own_text: Optional[str], do_research: bool, publish_as: str = "episodes") -> str:
+def create(base: dict, minutes: float, own_text: Optional[str], do_research: bool, publish_as: str = "episodes",
+           approve_usd: Optional[float] = None) -> str:
     """Create the main project and start part 1. `base` = the normal project settings and topic."""
     n = parts_needed(minutes)
     topic = base["topic"]
@@ -101,13 +104,23 @@ def create(base: dict, minutes: float, own_text: Optional[str], do_research: boo
                                   "settings": {**base["settings"], "duration_min": round(minutes, 1)},
                                   "series": series, "approvals": {}, "job": {"state": "idle"},
                                   **({"episode": base["episode"]} if base.get("episode") else {})})
+    if approve_usd is not None:                  # before the first paid call, the outline
+        from app.studio import spend_approval
+        spend_approval.approve(slug, approve_usd, confirm=True)
     if own_text:
         (storage.project_dir(slug) / "script" / "source-script.md").write_text(own_text, encoding="utf-8")
     else:
         from app.pipeline import _channel_brief
-        series["outline"] = outline(topic, minutes, n, base["settings"].get("genre", ""),
-                                    base["settings"].get("notes", ""), _channel_brief({"settings": base["settings"]}),
-                                    episodes=is_episodes(series))
+        billed = costs.project.set(slug)         # the outline belongs to this video
+        try:
+            series["outline"] = outline(topic, minutes, n, base["settings"].get("genre", ""),
+                                        base["settings"].get("notes", ""), _channel_brief({"settings": base["settings"]}),
+                                        episodes=is_episodes(series))
+        except BudgetStop:
+            shutil.rmtree(storage.project_dir(slug), ignore_errors=True)    # created a moment ago, nothing in it yet
+            raise
+        finally:
+            costs.project.reset(billed)
         storage.update(slug, lambda x: x["series"].__setitem__("outline", series["outline"]))
     storage.log(slug, f"Long video ({minutes:.0f} min) - made in {n} parts of ≤ {PART_TARGET_MIN:.0f} min, "
                       + ("each published as its own episode" if is_episodes(series) else "then joined into one video")

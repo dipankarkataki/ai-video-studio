@@ -125,7 +125,8 @@ def test_confirmed_rejection_costs_nothing_and_may_be_asked_again(net, picture, 
 def test_429_is_retried_a_bounded_number_of_times(net, picture, tmp_path):
     net.answers = [429, "ok"]
     ask(picture, tmp_path)
-    assert len(net.sent) == 2 and states() == ["confirmed_failure", "success"] and total() == PRICE
+    # nothing documents that a 429 is free, so the refused attempt stays counted beside the clip that was made
+    assert len(net.sent) == 2 and states() == ["confirmed_failure", "success"] and total() == 2 * PRICE
     assert [r["attempt"] for r in costs.video_requests("p1").values()] == [1, 2]
 
 
@@ -133,7 +134,7 @@ def test_429_that_persists_pauses(net, picture, tmp_path):
     net.answers = [429] * 9
     with pytest.raises(QuotaExhausted):
         ask(picture, tmp_path)
-    assert len(net.sent) == gemini.VIDEO_429_ATTEMPTS and total() == 0
+    assert len(net.sent) == gemini.VIDEO_429_ATTEMPTS and total() == pytest.approx(gemini.VIDEO_429_ATTEMPTS * PRICE)
 
 
 def test_a_request_that_never_left_is_retried(net, picture, tmp_path):

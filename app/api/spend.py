@@ -8,6 +8,8 @@ from pydantic import BaseModel
 from app.api.deps import _load
 from app.core import costs
 from app.studio import cost_review as cost_review_mod
+from app.studio import preflight
+from app.studio import series, spend_approval
 from app.studio import prefs
 
 router = APIRouter()
@@ -18,6 +20,7 @@ def spend(month: Optional[str] = None):
     if month and not re.fullmatch(r"\d{4}-\d{2}", month):
         raise HTTPException(400, "month must look like 2026-11")
     out = costs.summary(month, budget=prefs.budget())
+    out["enforced"] = costs.enforced()         # "Stop at the budget": the page must not call it a reminder then
     out["months"] = sorted((p.stem for p in costs.DIR.glob("*.jsonl")), reverse=True) if costs.DIR.exists() else []
     return out
 
@@ -50,6 +53,13 @@ def cost_fix_undo(slug: str):
     return cost_review_mod.review(slug)
 
 
+@router.get("/api/projects/{slug}/estimate")
+def project_estimate(slug: str):
+    """What the video is likely to cost (minimum, expected, maximum). Reads only: nothing is sent, held or changed."""
+    _load(slug)
+    return preflight.estimate(slug)
+
+
 @router.get("/api/projects/{slug}/spend")
 def project_spend(slug: str):
     d = _load(slug)
@@ -61,6 +71,63 @@ def project_spend(slug: str):
             by_step[k] = round(by_step.get(k, 0) + v, 4)
     return {"usd": round(sum(p["usd"] for p in parts), 4), "calls": sum(p["calls"] for p in parts),
             "by_step": dict(sorted(by_step.items(), key=lambda x: -x[1]))}
+
+
+class Approval(BaseModel):
+    max_usd: Optional[float] = None      # the video's total ceiling; null = cancel the approval
+    confirm: bool = False
+
+
+class Billed(BaseModel):
+    charged_usd: float                   # what Google's billing shows; 0 = not charged
+    confirm: bool = False
+    note: str = ""
+
+
+def _only_you(fn):
+    try:
+        return fn()
+    except PermissionError as e:
+        raise HTTPException(403, str(e)) from e
+    except (KeyError, FileNotFoundError) as e:
+        raise HTTPException(404, "Not found") from e
+    except ValueError as e:
+        raise HTTPException(409, str(e)) from e
+
+
+@router.get("/api/projects/{slug}/budget")
+def budget_status(slug: str):
+    _load(slug)
+    return spend_approval.status(slug)
+
+
+@router.post("/api/projects/{slug}/budget")
+def budget_approve(slug: str, body: Approval):
+    """Approve, change or cancel the most a video may cost. Only the creator's own click comes here."""
+    _load(slug)
+    return _only_you(lambda: spend_approval.approve(slug, body.max_usd, body.confirm))
+
+
+@router.get("/api/estimate/new")
+def estimate_new(minutes: float = 3, genre: str = "", research: bool = False):
+    if not 0.5 <= minutes <= series.MAX_TOTAL_MIN:
+        raise HTTPException(400, f"A video is 0.5 to {series.MAX_TOTAL_MIN:g} minutes")
+    out = preflight.new_video(minutes, genre, research)
+    out["suggested"] = spend_approval.suggestion(0.0, out["remaining"][1], out["remaining"][2], out["largest_hold"])
+    return out
+
+
+@router.get("/api/uncertain")
+def uncertain_charges():
+    return costs.uncertain()
+
+
+@router.post("/api/uncertain/{entry_id}/reconcile")
+def reconcile_charge(entry_id: str, body: Billed):
+    """Record what Google's billing showed for one uncertain charge. Sends nothing."""
+    if not body.confirm:
+        raise HTTPException(409, "Confirm that you checked Google's billing")
+    return _only_you(lambda: costs.reconcile_charge(entry_id, body.charged_usd, body.note))
 
 
 class Checked(BaseModel):

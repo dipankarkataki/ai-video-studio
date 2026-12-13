@@ -17,3 +17,13 @@ class QuotaExhausted(Exception):
 class VideoOutcomeUnknown(RuntimeError):
     """A paid video request whose outcome is not known: it may have been charged. Never sent again by itself - the
     creator checks and unlocks it first."""
+
+
+class BudgetStop(BaseException):
+    """A spending limit would be passed, so nothing was sent. A BaseException on purpose, like cancel.Stopped: the
+    many best-effort `except Exception` blocks must not swallow it and carry on spending.
+    scope = which limit: month, job, agent or ledger (the record itself can't be read)."""
+
+    def __init__(self, scope: str, message: str):
+        super().__init__(message)
+        self.scope = scope

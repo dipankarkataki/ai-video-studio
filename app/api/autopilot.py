@@ -37,6 +37,9 @@ def blocker(d: dict) -> Optional[str]:
     budget = prefs.budget()
     if budget and costs.month_total() >= budget:
         return f"This month's spending has passed your ${budget:g} budget."
+    stop = costs.video_blocker(d.get("slug"))        # with "Stop at the budget" on: your approval for this video
+    if stop:
+        return stop
     if stage in ("script", "review") and part_labels.problem(d):
         return part_labels.problem(d)
     if stage == "research":

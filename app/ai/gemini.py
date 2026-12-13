@@ -63,6 +63,22 @@ def _keepalive() -> list:
     return out
 
 
+_wire = threading.local()        # sent = this thread's request reached the network layer
+
+
+def _mark_sent(request) -> None:
+    _wire.sent = True
+
+
+def _counting_http():
+    """The HTTP client, noting when a request really goes out."""
+    http = _http_client()
+    hooks = http.event_hooks
+    hooks["request"] = [*hooks.get("request", []), _mark_sent]     # after the key guard: blocked = not sent
+    http.event_hooks = hooks
+    return http
+
+
 def client() -> genai.Client:
     global _client
     if not GEMINI_API_KEY:
@@ -71,20 +87,15 @@ def client() -> genai.Client:
         # v1beta: TTS (speech_config), Veo and the -latest aliases are only served on v1beta
         from app.core.config import GEMINI_ENDPOINT
         c = genai.Client(api_key=GEMINI_API_KEY, vertexai=False, http_options=types.HttpOptions(
-            api_version="v1beta", base_url=GEMINI_ENDPOINT, httpx_client=_http_client()))
-        costs.wrap_client(c)  # every call's tokens → the spend ledger
+            api_version="v1beta", base_url=GEMINI_ENDPOINT, httpx_client=_counting_http(),
+            retry_options=types.HttpRetryOptions(attempts=1)))     # one hold, one request: only _retry repeats
+        costs.wrap_client(c, refused=not_charged,       # every call is held in the spend ledger before it is sent
+                          starting=lambda: setattr(_wire, "sent", False))
         _client = c
     return _client
 
 
 _video_client: Optional[genai.Client] = None
-_wire = threading.local()        # sent = this thread's video request reached the network layer
-
-
-def _mark_sent(request) -> None:
-    _wire.sent = True
-
-
 def video_client() -> genai.Client:
     """A client that sends each request exactly once, used only to CREATE paid videos. The library otherwise repeats
     an interactions call up to four more times on dropped connections, timeouts, 429 and 5xx - each possibly billed."""
@@ -93,10 +104,7 @@ def video_client() -> genai.Client:
         raise RuntimeError("GEMINI_API_KEY is missing in .env")
     if _video_client is None:
         from app.core.config import GEMINI_ENDPOINT
-        http = _http_client()
-        hooks = http.event_hooks
-        hooks["request"] = [*hooks.get("request", []), _mark_sent]     # after the key guard: blocked = not sent
-        http.event_hooks = hooks
+        http = _counting_http()
         _video_client = genai.Client(api_key=GEMINI_API_KEY, vertexai=False, http_options=types.HttpOptions(
             api_version="v1beta", base_url=GEMINI_ENDPOINT, httpx_client=http,
             retry_options=types.HttpRetryOptions(attempts=1)))
@@ -344,13 +352,26 @@ def _status(e: BaseException) -> Optional[int]:
     return code if isinstance(code, int) else None
 
 
-def _rejection(e: BaseException) -> str:
-    """'retry' = certainly not accepted and safe to send again, 'final' = refused, 'unknown' = could have been made."""
+def _never_connected(e: BaseException) -> bool:
     import httpx2 as httpx
     cause, seen = e, 0                                          # the library wraps transport errors in its own types
     while cause is not None and not isinstance(cause, httpx.TransportError) and seen < 5:
         cause, seen = cause.__cause__ or cause.__context__, seen + 1
-    if isinstance(cause, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)):
+    return isinstance(cause, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout))
+
+
+def not_charged(e: BaseException) -> bool:
+    """True only when a failed call surely cost nothing: it never left this computer, or Google refused it. A rate
+    limit (429) is NOT here - no billing rule for it is documented - and neither is anything else."""
+    if _never_connected(e) or isinstance(e, KeyLeakBlocked) or _status(e) in REFUSED_STATUS:
+        return True
+    # raised while the request was still being built
+    return isinstance(e, (ValueError, TypeError)) and not getattr(_wire, "sent", True)
+
+
+def _rejection(e: BaseException) -> str:
+    """'retry' = not accepted and safe to send again, 'final' = refused, 'unknown' = could have been made."""
+    if _never_connected(e):
         return "retry"                                          # it never reached the provider
     if isinstance(e, KeyLeakBlocked):
         return "final"                                          # stopped before it was sent
@@ -390,7 +411,8 @@ def _submit(send, *, request_type: str, seconds: int, shot_id: Optional[str], fi
                 kind = "final" if local else _rejection(e)
                 if kind == "unknown":
                     raise _unknown(req, f"{type(e).__name__}: {e}") from e
-                costs.settle(req, "confirmed_failure", False, detail=f"{type(e).__name__}: {e}")
+                # a 429 is sent again, but its price stays counted: nothing documents that it is free
+                costs.settle(req, "confirmed_failure", _status(e) == 429, detail=f"{type(e).__name__}: {e}")
                 error = e
         if local:
             raise RuntimeError("The AI video request could not be made, so nothing was sent or charged: "

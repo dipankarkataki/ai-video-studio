@@ -15,7 +15,7 @@ from app.studio import series
 from app.studio import storage
 from app.ai import voices
 from fastapi import APIRouter
-from app.studio import advisor, episodes, policy, prefs, trash
+from app.studio import advisor, episodes, policy, preflight, prefs, spend_approval, trash
 from app.api.deps import _load, _require_idle, _require_stage, _confirm_replace
 from app.api.schemas import NewProject, PlanRequest, Settings
 
@@ -43,6 +43,11 @@ def plan_video(body: PlanRequest):
 
 @router.post("/api/projects")
 def create(body: NewProject):
+    if body.approve_usd is not None:
+        try:
+            spend_approval.check_amount(body.approve_usd)
+        except PermissionError as e:
+            raise HTTPException(403, str(e)) from e
     fixes = []  # mistakes the studio corrects on its own (shown to the creator by the Advisor)
     ch = channels.get(body.channel_id) if body.channel_id else None
     if body.channel_id and not ch:
@@ -107,7 +112,13 @@ def create(body: NewProject):
             "still_seconds": body.still_seconds or _learned_picture_s(body.genre, ch)}}
         if episode:
             base["episode"] = episode["record"]
-        main_slug = series.create(base, body.duration_min, own or None, do_research, body.parts_mode)
+        if costs.enforced() and not own:          # the outline is paid at once, so the amount must be there first
+            need = preflight.Prices().hold("outline")
+            if body.approve_usd is None or body.approve_usd < need:
+                raise HTTPException(409, "A long video starts with a paid outline. Set the most this video may spend "
+                                         f"(at least ${need:.2f}) before creating it.")
+        main_slug = series.create(base, body.duration_min, own or None, do_research, body.parts_mode,
+                                  approve_usd=body.approve_usd)
         _record_fixes(main_slug, fixes)
         return {"slug": main_slug, "series": True}
     slug = storage.unique_slug(body.topic)
@@ -126,6 +137,8 @@ def create(body: NewProject):
         "job": {"state": "idle"},
         **({"episode": episode["record"]} if episode else {}),
     })
+    if body.approve_usd is not None:              # before any step is queued: research can't start ahead of it
+        spend_approval.approve(slug, body.approve_usd, confirm=True)
     _record_fixes(slug, fixes)
     if isinstance(body.brief, dict) and body.brief.get("promise") and len(str(body.brief)) < 60_000:
         storage.update(slug, lambda x: x.__setitem__("brief", body.brief))   # planned on the New video page
@@ -182,6 +195,7 @@ def get(slug: str):
     if storage.all_shots(d) and not d.get("cleaned"):
         d["cost"] = pipeline.cost_estimate(d)
     d["branding"] = branding.project_status(d)
+    d["spend_gate"] = spend_approval.brief(slug)
     d["advice"] = advisor.review(d)
     return d
 
@@ -369,9 +383,24 @@ def resume(slug: str, paid: bool = False):
     return {"resumed": pipeline.resume(slug, paid=paid)}
 
 
+def _clip_price(slug: str, d: dict) -> str:
+    cost = pipeline.cost_estimate(d) if storage.all_shots(d) else {"usd": 0, "clips_to_make": 0}
+    text = (f"Resume makes paid AI video: {cost['clips_to_make']} clip(s), about ${cost['usd']:.2f} "
+            "(more if a clip has to be made again).")
+    brief = spend_approval.brief(slug)
+    if brief:
+        text += (" You have not approved an amount for this video." if brief["approved_usd"] is None else
+                 f" Approved for this video: ${brief['approved_usd']:.2f}, of which ${costs.video_counted(costs.video_of(slug)):.2f} "
+                 "is counted.")
+    return text
+
+
 @router.post("/api/projects/{slug}/resume")
-def resume_button(slug: str):
-    """The Resume button: the creator's own click, so it may continue a paid step."""
+def resume_button(slug: str, confirm: bool = False):
+    """Your own Resume. Where the next step buys AI video, the price is shown first and nothing starts until you agree."""
+    d = _load(slug)
+    if d.get("stage") in ("test_video", "clips") and not config.STILLS_MODE and not confirm:
+        raise HTTPException(409, _clip_price(slug, d))
     return resume(slug, paid=True)
 
 

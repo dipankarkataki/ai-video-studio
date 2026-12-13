@@ -24,12 +24,13 @@ async function renderSpendPage(month) {
       <select id="spendMonth" class="small">${(s.months.length ? s.months : [s.month]).map((m) => `<option ${m === s.month ? "selected" : ""}>${m}</option>`).join("")}</select></div>
     <div class="card ${s.over_budget ? "warn" : ""}">
       <div class="big">${money(s.usd)}</div>
-      <div class="meta">${s.calls} AI calls in ${esc(s.month)}${s.budget_usd ? ` · budget ${money(s.budget_usd)}${s.over_budget ? " - over budget (a reminder only; nothing is stopped)" : ""}` : ""}.
+      <div class="meta">${s.calls} AI calls in ${esc(s.month)}${s.budget_usd ? ` · budget ${money(s.budget_usd)}${s.over_budget ? (s.enforced ? " - over budget (paid work is stopped until you raise it or turn off 'Stop at the budget')" : " - over budget (a reminder only; nothing is stopped)") : ""}` : ""}.
         Estimated from token counts and the prices in .env - your Google AI Studio bill is the exact figure.</div></div>
     <div class="grid2">
       <div class="card"><h3>By type</h3>${barList(s.by_kind, (k) => kinds[k] || k)}</div>
       <div class="card"><h3>By step</h3>${barList(s.by_step)}</div>
     </div>
+    <div class="card" id="uncertain">Loading…</div>
     <div class="card"><h3>By video</h3>${barList(s.by_project, name)}</div>
     <div class="card"><h3>By day</h3>${barList(s.by_day)}</div>
     <div class="card"><h3>How the studio keeps costs down</h3><ul class="meta">
@@ -39,6 +40,7 @@ async function renderSpendPage(month) {
       <li>Light tasks can use a cheaper model: set <code>GEMINI_FAST_MODEL</code> in .env.</li>
       <li>Long videos reuse part 1's characters, style and voices instead of designing them again.</li></ul></div>`;
   $("#spendMonth").onchange = (e) => renderSpendPage(e.target.value);
+  renderUncertain();
 }
 
 // ---- shared: selection, Select all and bulk Restore / Delete forever for a trash list

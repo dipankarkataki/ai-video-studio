@@ -16,6 +16,7 @@ When the exact sound isn't available, a SIMILAR one is used instead (never silen
 ('footsteps on mud and bamboo snapping' → 'footsteps on mud'), then searches its bare words ('footsteps mud').
 Similar sounds are marked "≈ similar" in the scene editor; the effect is skipped only if nothing is even close.
 """
+import contextvars
 import hashlib
 import html
 import json
@@ -306,8 +307,9 @@ def resolve_many(descs: List[str], log=lambda s: None, similar_first: bool = Fal
             + ("" if FREESOUND_API_KEY else " (a free FREESOUND_API_KEY gives many more options)"))
         return d, None
 
+    ctx = contextvars.copy_context()      # each thread bills the same video, counts to the same job and hears Stop
     with ThreadPoolExecutor(3) as ex:
-        for d, e in ex.map(work, todo):
+        for d, e in ex.map(lambda item: ctx.copy().run(work, item), todo):
             out[d] = e
     return out
 

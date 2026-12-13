@@ -7,6 +7,8 @@ submit()  writes one JSONL request per shot (prompt + reference images, downscal
           uploads it and starts the batch job; returns the job name (kept on the project so a restart resumes it).
 status()  the job's state and progress.
 results() {shot id: PNG bytes | error} once the job has finished; usage is recorded at the batch price.
+The whole batch is held in the spend ledger before it is sent. A picture with no usage figures keeps its share of
+the hold, and so does a batch that was cancelled, failed or expired.
 """
 import base64
 import io
@@ -43,6 +45,18 @@ def _request(prompt: str, refs: List[Tuple[str, Path]], aspect: str, size: str =
             "generation_config": {"response_modalities": ["TEXT", "IMAGE"], "image_config": {"aspect_ratio": aspect, **({"image_size": size} if size else {})}}}
 
 
+def _bound(items: List[dict]) -> float:
+    """The most the batch can cost."""
+    total = 0.0
+    for it in items:
+        req = _request(it["prompt"], [], it.get("aspect", "16:9"), it.get("size", ""))
+        chars = sum(len(p.get("text", "")) for p in req["contents"][0]["parts"]) + len(gemini.REF_INTRO)
+        tokens = chars + costs.IMAGE_IN_TOKENS * len(it.get("refs") or [])
+        out = costs.IMAGE_OUT_TOKENS.get(it.get("size", ""), costs.IMAGE_OUT_TOKENS["4K"])
+        total += costs.price("image", tokens, out) * BATCH_DISCOUNT
+    return total
+
+
 def submit(items: List[dict], label: str) -> str:
     """items: [{key, prompt, refs: [(label, path)], aspect}] → the batch job name."""
     from google.genai import types
@@ -53,8 +67,20 @@ def submit(items: List[dict], label: str) -> str:
     try:
         up = gemini._retry(lambda: gemini.client().files.upload(
             file=path, config=types.UploadFileConfig(display_name=f"{label}.jsonl", mime_type="jsonl")))
-        job = gemini._retry(lambda: gemini.client().batches.create(
-            model=GEMINI_IMAGE_MODEL, src=up.name, config={"display_name": label[:120]}), idempotent=False)   # never two batches
+        most = _bound(items)
+
+        def create():
+            hold = costs.reserve(GEMINI_IMAGE_MODEL, most, note="batch (half price)", extra={"items": len(items)})
+            gemini._wire.sent = False
+            try:
+                job = gemini.client().batches.create(model=GEMINI_IMAGE_MODEL, src=up.name,
+                                                     config={"display_name": label[:120]})
+            except BaseException as e:
+                costs._settle_quietly(hold, "released" if gemini.not_charged(e) else "uncertain")
+                raise
+            costs._settle_quietly(hold, "batch-open", extra={"batch": job.name})
+            return job
+        job = gemini._retry(create, idempotent=False)   # never two batches
     finally:
         Path(path).unlink(missing_ok=True)
     return job.name
@@ -78,6 +104,8 @@ def results(name: str) -> Dict[str, object]:
         raise RuntimeError(f"The batch didn't finish ({st['state']}): {st['error']}")
     raw = gemini._retry(lambda: gemini.client().files.download(file=st["file"]), stoppable=False)
     out: Dict[str, object] = {}
+    hold = costs.batch_hold(name)        # None for a batch sent before batches were held
+    spent, tokens_in, tokens_out, priced = 0.0, 0, 0, 0
     for line in raw.decode("utf-8").splitlines():
         if not line.strip():
             continue
@@ -90,7 +118,11 @@ def results(name: str) -> Dict[str, object]:
         u = resp.get("usageMetadata") or resp.get("usage_metadata") or {}
         tin = int(u.get("promptTokenCount") or u.get("prompt_token_count") or 0)
         tout = int(u.get("candidatesTokenCount") or u.get("candidates_token_count") or 0)
-        costs.record(GEMINI_IMAGE_MODEL, tin, tout, usd=costs.price("image", tin, tout) * BATCH_DISCOUNT, note="batch (half price)")
+        usd = costs.price("image", tin, tout) * BATCH_DISCOUNT
+        if not hold:
+            costs.record(GEMINI_IMAGE_MODEL, tin, tout, usd=usd, note="batch (half price)")
+        elif tin or tout:
+            spent, tokens_in, tokens_out, priced = spent + usd, tokens_in + tin, tokens_out + tout, priced + 1
         data = None
         for cand in resp.get("candidates") or []:
             for part in (cand.get("content") or {}).get("parts") or []:
@@ -101,6 +133,10 @@ def results(name: str) -> Dict[str, object]:
             if data:
                 break
         out[key] = data if data else f"error: no picture returned ({(resp.get('candidates') or [{}])[0].get('finishReason', 'blocked')})"
+    if hold:
+        items = hold["items"] or len(out) or 1
+        unpriced = max(0, items - priced)       # no usage figures for these: their share of the hold stays
+        costs.close_batch(name, spent + hold["usd"] * unpriced / items, tokens_in, tokens_out)
     return out
 
 
@@ -114,6 +150,7 @@ def save_png(data: bytes, out: Path, aspect: str = "16:9") -> None:
 
 def cancel(name: Optional[str]) -> None:
     if name:
+        costs.close_batch(name)          # Google may still bill what it had made: the whole hold stays counted
         try:
             gemini.client().batches.cancel(name=name)
         except Exception:  # noqa: BLE001

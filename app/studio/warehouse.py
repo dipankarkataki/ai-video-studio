@@ -147,8 +147,10 @@ def ingest_costs() -> int:
     if not db.enabled():
         return 0
     last = (db.query("SELECT extract(epoch FROM max(at)) AS t FROM ai_costs") or [{}])[0].get("t") or 0
+    stop = costs.open_since() or float("inf")      # a call with no outcome yet is copied once it has one
     rows = [(time.strftime("%Y-%m-%d %H:%M:%S+00", time.gmtime(e["at"])), e.get("project"), e.get("step"), e.get("model"),
-             e.get("kind"), e.get("in"), e.get("out"), e.get("usd"), e.get("note")) for e in costs.entries() if e["at"] > float(last)]
+             e.get("kind"), e.get("in"), e.get("out"), e.get("usd"), e.get("note")) for e in costs.entries()
+            if float(last) < e["at"] < stop]
     return db.executemany(
         """INSERT INTO ai_costs (at, project, step, model, kind, tokens_in, tokens_out, usd, note)
            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""", rows)

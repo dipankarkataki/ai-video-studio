@@ -70,7 +70,16 @@ SPEC: List[Dict[str, Any]] = [
      "help": "Pre-selected when you upload (you always confirm).", "apply": "live"},
     # ---------------- cost & budget
     {"key": "MONTHLY_BUDGET_USD", "group": "cost", "label": "Monthly budget (US$)", "type": "number", "min": 0, "max": 100000, "step": 1,
-     "help": "A reminder when you pass it - work is never stopped. 0 = no budget.", "apply": "live"},
+     "help": "A reminder when you pass it. Work is stopped only if 'Stop at the budget' is on. 0 = no budget.", "apply": "live"},
+    {"key": "BUDGET_STOP", "group": "cost", "label": "Stop at the budget", "type": "bool", "default": False,
+     "help": "Off: budgets only warn. On: every video needs a spending amount you approve on its page, and a paid call "
+             "is not sent if it could pass that amount, the monthly budget, the job limit or an agent's budget. Spending "
+             "is recorded either way. Limits are on the studio's estimate, not Google's bill.",
+     "apply": "live"},
+    {"key": "MAX_JOB_USD", "group": "cost", "label": "Most one job may spend (US$)", "type": "number", "min": 0, "max": 100000,
+     "step": 1, "default": 25.0,
+     "help": "One video step, one BHIM request or one background task. Used only when 'Stop at the budget' is on. 0 = no "
+             "job limit.", "apply": "live"},
     {"key": "RESEARCH_MAX_SOURCES", "group": "cost", "label": "Stop researching after this many sources", "type": "number",
      "min": 5, "max": 100, "step": 1, "default": 15,
      "help": "Per request in a BHIM chat. Counts different sources that actually back a fact, not pages merely visited. "

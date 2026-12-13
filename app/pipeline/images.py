@@ -451,7 +451,15 @@ def _generate_batch(slug: str, shot_ids: List[str]) -> None:
         batch_images.cancel(name)
         storage.update(slug, _drop_batch)
         raise
+    if not st["ok"]:
+        from app.core import costs
+        costs.close_batch(name)            # failed or expired: what it cost isn't known
     got = batch_images.results(name) if st["ok"] else {}
+    for sid, data in got.items():          # keep every paid picture before anything else can stop the step
+        if isinstance(data, (bytes, bytearray)) and sid in shot_ids:
+            out = storage.image_file(slug, storage.find_shot(storage.load(slug), sid))
+            batch_images.save_png(data, out)
+            picture_memory.remember(memo[sid], out)
     storage.update(slug, _drop_batch)
     fallback = []
     for i, sid in enumerate(shot_ids):
@@ -460,10 +468,6 @@ def _generate_batch(slug: str, shot_ids: List[str]) -> None:
         if not isinstance(data, (bytes, bytearray)):
             fallback.append(sid)
             continue
-        shot = storage.find_shot(storage.load(slug), sid)
-        out = storage.image_file(slug, shot)
-        batch_images.save_png(data, out)
-        picture_memory.remember(memo[sid], out)
         _finish_shot(slug, sid)
     if fallback:
         _log(slug, f"Economy batch: {len(fallback)} picture(s) not returned ({st['state']}) - drawing them the normal way")

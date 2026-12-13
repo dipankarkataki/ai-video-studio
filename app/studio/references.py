@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from app.core import cancel, config, costs, tasks
+from app.core.errors import BudgetStop
 from app.media import ffmpeg as media
 from app.studio import genres, growth, guidelines, policy
 
@@ -259,6 +260,9 @@ def start(rid: str) -> dict:
                 study(rid, say)
         except cancel.Stopped:
             _save({**get(rid), "state": "error", "message": "Stopped by you before the study finished."})
+            raise
+        except BudgetStop as e:
+            _save({**get(rid), "state": "error", "message": str(e)})
             raise
         except Exception as e:  # noqa: BLE001
             _save({**get(rid), "state": "error", "message": str(e)[:300]})

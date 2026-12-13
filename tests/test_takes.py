@@ -461,6 +461,8 @@ studio/channels:remove_media unlink 1
 studio/channels:save_media rename 1
 studio/channels:save_media unlink 1
 studio/channels:save_media write_bytes 1
+studio/characters:_write rename 1
+studio/characters:remove rename 1
 studio/doctor:_write rename 1
 studio/growth:_write rename 1
 studio/growth:link unlink 1

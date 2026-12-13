@@ -12,7 +12,7 @@ from app.core import config, costs
 from app.studio import genres
 from app import pipeline
 from app.studio import series
-from app.studio import assets, storage
+from app.studio import assets, characters, storage
 from app.ai import voices
 from fastapi import APIRouter
 from app.studio import advisor, episodes, policy, preflight, prefs, spend_approval, trash
@@ -101,6 +101,12 @@ def create(body: NewProject):
             raise HTTPException(400, "That video has no script yet - continue from a video that has one")
         episode = episodes.start(prev)
         body.notes = (body.notes.strip() + "\n\n" + episode["notes"]).strip()
+    try:                     # checked before anything is created or paid
+        cast = characters.chosen(ch["id"] if ch else None, body.character_ids)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if cast:
+        body.notes = (body.notes.strip() + "\n\n" + characters.brief(cast)).strip()
     if body.duration_min > config.VIDEO_TARGET_MIN:  # over 15 min: made in parts of ≤ 15 min
         base = {"topic": body.topic.strip(), "settings": {
             "language_style": body.language_style, "audience": body.audience, "notes": body.notes, "voice": body.voice,
@@ -118,7 +124,7 @@ def create(body: NewProject):
                 raise HTTPException(409, "A long video starts with a paid outline. Set the most this video may spend "
                                          f"(at least ${need:.2f}) before creating it.")
         main_slug = series.create(base, body.duration_min, own or None, do_research, body.parts_mode,
-                                  approve_usd=body.approve_usd)
+                                  approve_usd=body.approve_usd, cast=cast)
         _record_fixes(main_slug, fixes)
         return {"slug": main_slug, "series": True}
     slug = storage.unique_slug(body.topic)
@@ -137,6 +143,7 @@ def create(body: NewProject):
         "job": {"state": "idle"},
         **({"episode": episode["record"]} if episode else {}),
     })
+    characters.place(slug, cast)                  # this video's own copy, before any step is queued
     if body.approve_usd is not None:              # before any step is queued: research can't start ahead of it
         spend_approval.approve(slug, body.approve_usd, confirm=True)
     _record_fixes(slug, fixes)

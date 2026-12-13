@@ -58,6 +58,7 @@ function renderNewVideo(tplId, fromSlug) {
           <label class="check"><input type="radio" name="partsMode" value="episodes" ${SYS.prefs?.LONG_VIDEO_MODE === "one" ? "" : "checked"}> <span><b>Separate episodes</b> <span class="meta">(recommended) - each part is its own video of ≤ 15 min with the channel's intro and ending, a recap and a cliffhanger</span></span></label>
           <label class="check"><input type="radio" name="partsMode" value="one" ${SYS.prefs?.LONG_VIDEO_MODE === "one" ? "checked" : ""}> <span><b>One long video</b> <span class="meta">- the parts are joined at the end</span></span></label></div>
         <div id="channelInfo" class="meta" style="margin-top:6px"></div>
+        <div id="castPick" hidden></div>
       </div>
 
       <div class="card flush"><div class="card-head">Style &amp; format<span class="grow"></span><span class="meta" id="fromCh"></span></div>
@@ -237,9 +238,28 @@ function renderNewVideo(tplId, fromSlug) {
     + channelChoices().map((c) => `<option value="${esc(c.id)}">📺 ${esc(c.name)}${c.handle ? " · " + esc(c.handle) : ""}</option>`).join("");
   const last = ACTIVE_CH || localStorage.getItem("lastChannel");   // the switcher's channel first
   if (last && CHANNELS.some((c) => c.id === last)) chSel.value = last;
+  // characters from this channel's library (none ticked = the script writer invents them, as before)
+  const pickCast = async (cid) => {
+    const box = $("#castPick");
+    st.cast = []; box.hidden = true; box.innerHTML = "";
+    if (!cid) return;
+    let got;
+    try { got = await api("GET", `/api/channels/${cid}/characters`); } catch { return; }
+    if (chSel.value !== cid || !got.characters.length) return;      // the channel changed while this loaded
+    box.hidden = false;
+    box.innerHTML = `<label>🎭 Characters from your library <span class="meta">(same look and voice, nothing redrawn)</span></label>
+      <div class="cast-pick">${got.characters.map((c) => `<label class="check"><input type="checkbox" data-cast="${esc(c.id)}">
+        ${c.sheet_url ? `<img src="${esc(c.sheet_url)}" alt="">` : ""}<span>${esc(c.name)}</span></label>`).join("")}</div>`;
+    $$("[data-cast]", box).forEach((x) => (x.onchange = () => {
+      const ticked = $$("[data-cast]:checked", box).map((y) => y.dataset.cast);
+      if (ticked.length > 6) { x.checked = false; return toast("A video can use up to 6 library characters"); }
+      st.cast = ticked;
+    }));
+  };
   const applyChannel = () => {
     const c = CHANNELS.find((x) => x.id === chSel.value);
     localStorage.setItem("lastChannel", chSel.value);
+    pickCast(chSel.value);
     $("#fromCh").textContent = c ? `From ${c.name}` : "";
     if (!c) { $("#channelInfo").textContent = "No channel: the script, title and thumbnail are written for anyone interested in the topic."; return update(); }
     if (c.genre) setGenre(c.genre);
@@ -343,7 +363,7 @@ function renderNewVideo(tplId, fromSlug) {
         continue_from: st.tpl === "episode" && st.prev ? st.prev.slug : null,
         still_seconds: $("#nStill") ? +$("#nStill").value : null,
         story_mode: $("#nMode").value, disclaimer: $("#nDisc").checked,
-        parts_mode: $("[name=partsMode]:checked")?.value || "episodes",
+        parts_mode: $("[name=partsMode]:checked")?.value || "episodes", character_ids: st.cast || [],
         brief: st.brief || null, autopilot: $("#nAuto").checked, approve_usd: approval.value,
       });
       await loadOverview();

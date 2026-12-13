@@ -6,7 +6,7 @@ from app.studio import dialogue
 from app.studio import part_labels
 from app.studio import genres
 from app.ai import llm
-from app.studio import series
+from app.studio import characters, series
 from app.studio import lessons
 from app.studio import storage
 from app.core.errors import QuotaExhausted
@@ -95,6 +95,7 @@ def write_script(slug: str, feedback: str = "", scenes: Optional[list] = None) -
             calibration.record_length(s.get("genre", ""), asked,           # correction never cancels itself out)
                                       sum(len((sc.get("narration_hi") or "").split()) for sc in script.get("scenes", [])))
     script = series.inherit_script(d, script)  # a later part of a long video: same look, same characters
+    script = characters.apply(d, script)       # characters you chose from the channel's library
     char_ids = [c["id"] for c in script.get("characters", [])]
     g = genres.get(s.get("genre"))
     for i, sc in enumerate(script["scenes"], 1):

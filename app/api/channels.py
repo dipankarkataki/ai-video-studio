@@ -1,9 +1,10 @@
 """Channel profiles."""
+from typing import Dict
 
 from fastapi import File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
-from app.studio import channels
+from app.studio import channels, characters
 from app.studio import genres
 from app.ai import voices
 from fastapi import APIRouter
@@ -93,3 +94,62 @@ def draft_channel(body: ChannelDraft):
         return channels.draft_with_ai(body.name, body.handle, body.notes)
     except Exception as e:  # noqa: BLE001
         raise HTTPException(502, f"Couldn't draft the profile: {str(e)[:200]}")
+
+
+# ------------------------------------------------------------------ the channel's character library (PE3.1)
+
+class CharacterBody(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    description_en: str = Field("", max_length=2000)
+    personality: str = Field("", max_length=300)
+    avoid: str = Field("", max_length=600)
+    gender: str = ""
+    age: str = ""
+    voice: str = ""
+    appearance: Dict[str, str] = Field(default_factory=dict)
+
+
+class ImportCharacter(BaseModel):
+    project: str = Field(max_length=200)
+    character: str = Field(max_length=80)
+    replace: bool = False
+
+
+def _character(fn):
+    try:
+        return fn()
+    except FileNotFoundError as e:
+        raise HTTPException(404, str(e) or "Not found")
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+
+
+@router.get("/api/channels/{cid}/characters")
+def list_characters(cid: str):
+    _ch(cid)
+    return {"characters": characters.list_all(cid), "fields": characters.APPEARANCE}
+
+
+@router.get("/api/channels/{cid}/character-sources")
+def character_sources(cid: str):
+    _ch(cid)
+    return {"videos": characters.sources(cid)}
+
+
+@router.post("/api/channels/{cid}/characters/import")
+def import_character(cid: str, body: ImportCharacter):
+    _ch(cid)
+    return _character(lambda: characters.import_from(cid, body.project, body.character, body.replace))
+
+
+@router.put("/api/channels/{cid}/characters/{eid}")
+def edit_character(cid: str, eid: str, body: CharacterBody):
+    _ch(cid)
+    return _character(lambda: characters.edit(cid, eid, body.model_dump()))
+
+
+@router.delete("/api/channels/{cid}/characters/{eid}")
+def remove_character(cid: str, eid: str):
+    _ch(cid)
+    _character(lambda: characters.remove(cid, eid))
+    return {"ok": True}

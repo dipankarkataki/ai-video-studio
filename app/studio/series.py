@@ -22,7 +22,7 @@ from app.studio import branding
 from app.studio import genres
 from app.ai import llm
 from app.media import ffmpeg as media
-from app.studio import assets, episodes, storage
+from app.studio import assets, characters, episodes, storage
 from app.core.config import MAX_VIDEO_MIN, STILLS_MODE, VIDEO_TARGET_MIN
 
 PART_TARGET_MIN = VIDEO_TARGET_MIN       # every part ≤ 15 min (split at natural breaks), never over MAX_VIDEO_MIN
@@ -88,7 +88,7 @@ def is_episodes(s: Optional[dict]) -> bool:
 
 
 def create(base: dict, minutes: float, own_text: Optional[str], do_research: bool, publish_as: str = "episodes",
-           approve_usd: Optional[float] = None) -> str:
+           approve_usd: Optional[float] = None, cast: Optional[list] = None) -> str:
     """Create the main project and start part 1. `base` = the normal project settings and topic."""
     n = parts_needed(minutes)
     topic = base["topic"]
@@ -104,6 +104,7 @@ def create(base: dict, minutes: float, own_text: Optional[str], do_research: boo
                                   "settings": {**base["settings"], "duration_min": round(minutes, 1)},
                                   "series": series, "approvals": {}, "job": {"state": "idle"},
                                   **({"episode": base["episode"]} if base.get("episode") else {})})
+    characters.place(slug, cast or [])
     if approve_usd is not None:                  # before the first paid call, the outline
         from app.studio import spend_approval
         spend_approval.approve(slug, approve_usd, confirm=True)
@@ -193,6 +194,7 @@ def start_part(series_slug: str, k: int) -> Optional[str]:
         "settings": {**settings, "notes": notes, "duration_min": round(max(0.5, min(MAX_VIDEO_MIN, minutes)), 1),
                      **({"own_script": True} if own else {})},
         "part_of": {"id": series_slug, "k": k, "n": s["n"]}, "approvals": {}, "job": {"state": "idle"}})
+    characters.hand_down(series_slug, slug)
     if own:
         (storage.project_dir(slug) / "script" / "source-script.md").write_text(own[k - 1], encoding="utf-8")
 
@@ -293,7 +295,7 @@ def inherit_script(d: dict, script: dict) -> dict:
         old = known.get(c["id"]) or by_name.get(c["name"].strip())
         if old:
             remap[c["id"]] = old["id"]
-            for k in ("id", "name", "description_en", "gender", "age", "personality", "voice", "voice_why"):
+            for k in ("id", "name", "description_en", "gender", "age", "personality", "voice", "voice_why", "avoid"):
                 if old.get(k):
                     c[k] = old[k]
     if remap:

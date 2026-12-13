@@ -27,6 +27,7 @@ class NewProject(BaseModel):
     autopilot: bool = False   # approve every step by itself (app/api/autopilot.py)
     approve_usd: Optional[float] = Field(None, ge=0, le=100000)   # your ceiling for this video; never filled in for you
     parts_mode: str = "episodes"   # over 15 min: "episodes" (each part its own video) | "one" (joined into one)
+    character_ids: List[str] = Field(default_factory=list, max_length=6)   # from the channel's character library
 
 
 class PlanRequest(BaseModel):

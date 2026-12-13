@@ -30,6 +30,7 @@ async function renderChannelsPage() {
   const add = $("#addChannel");
   if (add) add.onclick = () => { editing = {}; renderChannelsPage(); };
   renderChannelForm(editing);
+  if (editing.id) renderCharacters(editing);
 }
 
 function renderChannelForm(c) {
@@ -58,6 +59,7 @@ function renderChannelForm(c) {
         ${field(CH_FIELDS[2])}
         <div class="row" style="align-items:flex-start"><div class="grow">${field(CH_FIELDS[3])}</div><div class="grow">${field(CH_FIELDS[4])}</div></div>
         ${field(CH_FIELDS[5])}</div>
+      ${isNew ? "" : `<div class="card" id="chCast"><h3>🎭 Characters</h3><div class="meta">Loading…</div></div>`}
       <div class="card"><h3>Every video</h3>${CH_FIELDS.slice(6).map(field).join("")}</div>
       <div class="row"><span class="grow"></span>${isNew ? "" : `<button class="danger ghost" id="chDel">Delete channel</button>`}
         <button class="primary" id="chSave">${isNew ? "Create channel" : "Save"}</button></div></div>
@@ -121,7 +123,7 @@ function renderChannelForm(c) {
   };
   const del = $("#chDel");
   if (del) del.onclick = async () => {
-    if (!confirm(`Delete the channel "${c.name}" with its logo, intro and ending? Videos already made are not affected.`)) return;
+    if (!confirm(`Delete the channel "${c.name}" with its logo, intro, ending and character library? Videos already made are not affected.`)) return;
     await api("DELETE", `/api/channels/${c.id}`); editing = null; renderChannelsPage();
   };
   $$("[data-chmedia]").forEach((inp) => (inp.onchange = async () => {
@@ -133,5 +135,73 @@ function renderChannelForm(c) {
     toast("Uploaded"); editing = j; renderChannelsPage();
   }));
   $$("[data-chrm]").forEach((b) => (b.onclick = async () => { editing = await api("DELETE", `/api/channels/${c.id}/media/${b.dataset.chrm}`); renderChannelsPage(); }));
+}
+// ---------------- the channel's character library: save a video's character once, use it in any new video
+let chEditingChar = null;
+
+async function renderCharacters(channel) {
+  const base = `/api/channels/${channel.id}`;
+  let lib, src;
+  try { [lib, src] = await Promise.all([api("GET", `${base}/characters`), api("GET", `${base}/character-sources`)]); }
+  catch (e) { toast("⚠️ " + e.message); return; }
+  const box = $("#chCast");
+  if (!box || editing?.id !== channel.id) return;
+  const videos = src.videos;
+  const picked = $("#ccVideo")?.value;
+  const options = (list, now, blank) => list.map((v) => `<option value="${v}" ${v === now ? "selected" : ""}>${v || blank}</option>`).join("");
+  const form = (c) => `<div class="cast-form">
+      <label>Name</label><input data-c="name" value="${esc(c.name)}">
+      <label>Description (English, used to draw)</label><textarea data-c="description_en" rows="3">${esc(c.description_en || "")}</textarea>
+      ${Object.entries(lib.fields).map(([k, label]) => `<label>${esc(label)}</label><input data-look="${esc(k)}" value="${esc(c.appearance?.[k] || "")}">`).join("")}
+      <label>Never draw with</label><input data-c="avoid" value="${esc(c.avoid || "")}" placeholder="e.g. glasses, a beard, modern clothes">
+      <label>Personality (how they sound)</label><input data-c="personality" value="${esc(c.personality || "")}">
+      <div class="row"><div class="grow"><label>Gender</label><select data-c="gender">${options(["", "male", "female"], c.gender, "-")}</select></div>
+        <div class="grow"><label>Age</label><select data-c="age">${options(["", "child", "young", "adult", "old"], c.age, "-")}</select></div></div>
+      <label>Voice</label><select data-c="voice"><option value="">Cast when recording</option>${voiceOptions(c.voice || "", channel.genre || SYS.genres[0].id)}</select>
+      <div class="meta" style="margin-top:6px">Changes apply to new videos only. The sheet is not redrawn.</div>
+      <div class="row" style="margin-top:8px"><button class="small primary cc-save">Save character</button><button class="small ghost cc-cancel">Cancel</button></div></div>`;
+  const card = (c) => `<div class="cast-card" data-eid="${esc(c.id)}">
+      <div class="cast-sheet">${c.sheet_url ? `<a href="${esc(c.sheet_url)}" target="_blank" rel="noopener"><img src="${esc(c.sheet_url)}" alt="Turnaround sheet of ${esc(c.name)}" loading="lazy"></a>` : `<span class="meta">No sheet yet</span>`}</div>
+      <div class="cast-body"><b>${esc(c.name)}</b>
+        <div class="meta">${esc([c.gender, c.age, c.voice ? "voice " + c.voice : "voice chosen when recording", c.face_url ? "expression sheet" : "no expression sheet"].filter(Boolean).join(" · "))}</div>
+        <div class="row" style="margin-top:6px"><button class="small cc-edit">Edit</button><button class="small danger ghost cc-del">Remove</button></div></div>
+      ${chEditingChar === c.id ? form(c) : ""}</div>`;
+  box.innerHTML = `<h3>🎭 Characters</h3>
+    <div class="meta">Save characters from your videos, then pick them on New video: same look, same voice, nothing redrawn or re-cast.</div>
+    <div class="cast-grid">${lib.characters.map(card).join("") || `<div class="meta">No characters saved yet.</div>`}</div>
+    ${videos.length ? `<label>Add from a video</label>
+      <select id="ccVideo">${videos.map((v) => `<option value="${esc(v.slug)}" ${v.slug === picked ? "selected" : ""}>${v.this_channel ? "" : "(another channel) "}${esc(v.title || v.slug)}</option>`).join("")}</select>
+      <div id="ccList"></div>` : `<div class="meta">No video has characters yet.</div>`}`;
+  const again = () => renderCharacters(channel);
+  const listFrom = () => {
+    const v = videos.find((x) => x.slug === $("#ccVideo").value);
+    $("#ccList").innerHTML = v.characters.map((c) => `<div class="row cc-row" data-cid="${esc(c.id)}"><span class="grow">${esc(c.name)} <span class="meta">${c.has_sheet ? "" : "no sheet in this video"}</span></span>
+      <button class="small cc-add">${c.saved ? "Update from this video" : "Save to library"}</button></div>`).join("");
+    $$("#ccList .cc-row").forEach((row) => (row.querySelector(".cc-add").onclick = async () => {
+      const c = v.characters.find((x) => x.id === row.dataset.cid);
+      if (c.saved && !confirm(`Replace the library's ${c.name} with this video's version?`)) return;
+      try { await api("POST", `${base}/characters/import`, { project: v.slug, character: c.id, replace: c.saved }); toast(`${c.name} saved to the library`); }
+      catch (e) { toast("⚠️ " + e.message); }
+      again();
+    }));
+  };
+  if (videos.length) { $("#ccVideo").onchange = listFrom; listFrom(); }
+  $$("#chCast .cast-card").forEach((el) => {
+    const c = lib.characters.find((x) => x.id === el.dataset.eid);
+    $(".cc-edit", el).onclick = () => { chEditingChar = chEditingChar === c.id ? null : c.id; again(); };
+    $(".cc-del", el).onclick = async () => {
+      if (!confirm(`Remove ${c.name} from the library? Videos already made keep their own copy.`)) return;
+      try { await api("DELETE", `${base}/characters/${c.id}`); } catch (e) { toast("⚠️ " + e.message); }
+      again();
+    };
+    const save = $(".cc-save", el), cancel = $(".cc-cancel", el);
+    if (cancel) cancel.onclick = () => { chEditingChar = null; again(); };
+    if (save) save.onclick = async () => {
+      const body = Object.fromEntries($$("[data-c]", el).map((x) => [x.dataset.c, x.value]));
+      body.appearance = Object.fromEntries($$("[data-look]", el).map((x) => [x.dataset.look, x.value]));
+      try { await api("PUT", `${base}/characters/${c.id}`, body); chEditingChar = null; toast("Character saved"); again(); }
+      catch (e) { toast("⚠️ " + e.message); }
+    };
+  });
 }
 window.renderChannelsPage = renderChannelsPage;

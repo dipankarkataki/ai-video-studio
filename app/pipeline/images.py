@@ -5,7 +5,7 @@ from typing import List, Optional
 from app.ai import gemini, inspect
 from app.ai import llm
 from app.studio import lessons
-from app.studio import series
+from app.studio import characters, series
 from app.studio import storage
 from app.studio import assets, takes
 from app.core import config
@@ -167,6 +167,9 @@ def _shot_prompt(d: dict, shot: dict, body: str, avoid: str = "") -> str:
             n = len(people)
             lines.append(f"\nMain {'character' if n == 1 else 'characters'} in the picture: {who}. Each appears exactly once "
                          "and looks exactly like their character sheet (face, hair, build, wardrobe, colours).")
+        never = "; ".join(f"{c['name']}: {c['avoid']}" for c in people if c.get("avoid"))
+        if never:
+            lines.append(f"Never show these - {never}.")
         if extra:
             lines.append(("Background people only for atmosphere (any number, " if people else
                           "Only unnamed people for atmosphere (any number, ")
@@ -556,11 +559,14 @@ def _draw_character(slug: str, d: dict, ch: dict) -> None:
     pdir = _p(slug)
     style = d["script"]["style_bible"]
     out = pdir / "images" / f"char-{ch['id']}.png"
-    sheet = series.asset(d, f"char-{ch['id']}")
-    if sheet:  # drawn in an earlier part - reuse it so the character looks the same
+    own = characters.project_sheet(d, ch, "sheet")          # chosen from the library: its sheet, nothing drawn
+    sheet = own or series.asset(d, f"char-{ch['id']}")
+    if sheet:  # from the library or an earlier part - reuse it so the character looks the same
         assets.put(sheet, out)
         with assets.about(character=ch["id"], purpose="character sheet"):
-            assets.reused("picture", out, "an earlier part or episode")
+            assets.reused("picture", out, "your character library" if own else "an earlier part or episode")
+        if own:
+            series.save_asset(d, f"char-{ch['id']}", out)
     else:
         with assets.about(character=ch["id"], purpose="character sheet"):
             image_or_reword(slug, f"Character {ch['name']}", SHEET_PROMPT.format(style=style, who=ch["description_en"]), out)
@@ -568,11 +574,16 @@ def _draw_character(slug: str, d: dict, ch: dict) -> None:
     face = None
     if prefs.for_video(d, "EXPRESSION_SHEETS"):
         face = pdir / "images" / f"face-{ch['id']}.png"
-        kept = series.asset(d, f"face-{ch['id']}")
+        mine = characters.project_sheet(d, ch, "face")
+        kept = mine or (None if own else series.asset(d, f"face-{ch['id']}"))
         if kept:
             assets.put(kept, face)
             with assets.about(character=ch["id"], purpose="expression sheet"):
-                assets.reused("picture", face, "an earlier part or episode")
+                assets.reused("picture", face, "your character library" if mine else "an earlier part or episode")
+            if mine:
+                series.save_asset(d, f"face-{ch['id']}", face)
+        elif own:                       # reusing a saved character never costs a new drawing
+            face = None
         else:
             try:
                 with assets.about(character=ch["id"], purpose="expression sheet"):

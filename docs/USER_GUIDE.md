@@ -120,6 +120,14 @@ Pick a genre when you create a video: 🙏 Devotional, 📚 Educational, 🏛️
 - **BHIM** knows your channels too, e.g. "make a video for Gyaan Yatra about Hanuman".
 - **Storage:** `workspace/channels/`.
 
+### 🎭 Characters you can use again
+Each channel keeps a library of characters.
+- **Save one:** on the Channels page, under **Characters**, pick a video and press **Save to library**. Its turnaround sheet, expression sheet, voice and description come with it.
+- **Refine it:** **Edit** lets you change the description and voice, note details (build, face, hair, eyes, skin, distinctive features, outfit) and list things never to draw them with.
+- **Use it:** on **New video**, choose the channel and tick the characters. The video is written for them, their sheets are used as they are and their voices are kept, with no extra AI call. Each video can use up to six.
+- **Changing the library** never changes a video you have already made or started. **Remove** takes a character out of the library; videos keep their copy.
+- A sheet keeps the style it was drawn in, so it looks most at home in videos of the same style. Backups keep the details, not the sheet pictures.
+
 ## Voices
 
 The voice dropdown has **114 native Hindi voices** from Google's voice library (57 female, 53 male, 4 neutral, with regional accents: Awadhi, Bhojpuri, Haryanvi, Bundeli, Urdu) plus the 30 classic Gemini voices.

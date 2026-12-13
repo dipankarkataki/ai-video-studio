@@ -2,7 +2,7 @@
 
 13 December 2026, at commit `124fea6`. **The authoritative completion plan. It authorizes nothing by itself.** Each milestone needs its own authorization under [the engineering protocol](BHIM_AEP.md).
 
-**Status:** decisions D1 to D6 approved. **F1 is accepted and closed**, verified with fakes only ([report](#f1-verification)). **F2 is accepted and closed** (commit `1bcf72e`, [report](#f2-verification)). **PE2.1 is accepted and closed** (commit `a7ec890`, [report](#pe21-verification)). **PE2.2 is accepted and closed** (commit `e5c77df`, verified with fakes only, [report](#pe22-verification)). **PE2.3 is accepted and closed** (commit `ecea5a2`), verified with fakes only ([report](#pe23-verification)). **PE2.4 is accepted and closed**, verified with fakes only ([report](#pe24-verification)). **PE3 is not started.** Economy stays switched off until separately authorized.
+**Status:** decisions D1 to D6 approved. **F1 is accepted and closed**, verified with fakes only ([report](#f1-verification)). **F2 is accepted and closed** (commit `1bcf72e`, [report](#f2-verification)). **PE2.1 is accepted and closed** (commit `a7ec890`, [report](#pe21-verification)). **PE2.2 is accepted and closed** (commit `e5c77df`, verified with fakes only, [report](#pe22-verification)). **PE2.3 is accepted and closed** (commit `ecea5a2`), verified with fakes only ([report](#pe23-verification)). **PE2.4 is accepted and closed**, verified with fakes only ([report](#pe24-verification)). **PE3.1 is accepted and closed**, verified with fakes only ([report](#pe31-verification)). **PE3.2 and PE3.3 are not started.** Economy stays switched off until separately authorized.
 
 This is the one place for what remains. It replaces the PE2–PE8 outline in [the production engine roadmap](BHIM_PRODUCTION_ENGINE_ROADMAP.md), which stays as the record of PE0 and PE1. It does not change [the master implementation roadmap](BHIM_IMPLEMENTATION_ROADMAP.md), which is on hold.
 
@@ -69,7 +69,7 @@ Last full run: 675 passed, 0 failed, 0 skipped. Commits are local; the GitHub CI
 **Outstanding limitations and unverified areas (after PE2.3):**
 - **Unverified against live providers & CI:** all verification from PE0 through PE2.3 used fake providers locally on macOS; live Google billing (including cancelled batches, 429s, and estimate shortfalls) and Linux GitHub Actions CI remain unverified.
 - **Take deletion & disk growth (D4):** individual takes cannot yet be deleted through the Library, and `takes/` disk usage is not reported separately from working files.
-- **Concurrency & crash recovery (PE2.4):** implemented, awaiting acceptance; its limits are in [the PE2.4 report](#pe24-verification).
+- **Concurrency & crash recovery (PE2.4):** accepted; its limits are in [the PE2.4 report](#pe24-verification).
 - **PE2.3 scope limits:** voice locks cover the scene recording and `-sfx.wav` track (not background-sound settings, subtitles, or assembly); voice takes are per scene rather than per dialogue line (`PE5.1`); pre-PE2.3 voice recordings restored from `takes/` lose saved line timings; replanned shots reusing shot numbers share a slot's take list; locks stop studio actions only, not external tools or whole-project deletion; previously lost assets cannot be recovered.
 - **Separate open issues:** `U4` (studio-wide default intro/ending/logo overwrite) and `youtube._write` concurrent temp-file collision ([M1 report](BHIM_M1_REPORT.md)).
 
@@ -298,6 +298,43 @@ The record is written before the provider is asked; if it cannot be written, not
 | PE3.3 (M) | Continuity check across scenes and episodes: inspector results recorded per character and location | A report lists mismatches by shot; it never changes a picture by itself |
 
 Needs PE2. New sheets are paid.
+
+#### PE3.1 verification
+
+**What exists now.** Each channel has a character library (`app/studio/characters.py`, on the Channels page). It is files under `workspace/channels/<channel>/characters/`; there is no database, migration or second store.
+
+| In an entry | |
+|---|---|
+| Who | Name, description, gender, age, personality |
+| Look | Turnaround and expression sheets (named by content, never written over); structured appearance: build, face, hair, eyes, skin, distinctive features, outfit |
+| Sound | Voice |
+| Rules | Things never to draw them with |
+| Origin | The video, character and visual style it was saved from |
+
+| Action | What happens |
+|---|---|
+| Save from a video | Sheets are found in the video, its episode kit or its long video. No AI call. An entry with the same name is replaced only when you say so |
+| Pick on New video (up to 6) | The new video takes its own copy. The script writer is told about them in the one call it already makes; the result is held to the library's id, name, description and voice |
+| Drawing and casting | A library sheet is used as is, and a voiced character is not cast. An entry with no expression sheet gets none |
+| Edit or remove | Affects new videos only. A removed entry's folder is moved aside, not deleted |
+
+Long videos hand the copies to each part.
+
+**Results.** Full suite from a fresh copy of the code: 890 passed (873 before PE3.1 and 17 new tests in `tests/test_pe31.py`), no failures, no skips, no outside network calls. `ruff` and JavaScript syntax checks pass. Browser checks on an isolated copy with a fake provider, desktop and 390 px: 15 of 15, no page errors. Breakage checks: 18 protections removed one at a time. The first pass caught 15; tests were added for the other three (six-character limit, renaming onto a taken name, an id pointing outside the library), and all 18 are now caught. Real projects, settings, database, earlier backups, memory, channels and 178 paid media files are unchanged.
+
+**Behaviour changes to accept.**
+- A picture of a character with "never draw" entries carries that rule in its prompt.
+- Deleting a channel now also deletes its character library. Videos keep their copies.
+- "Things to avoid" now carries over to later parts and episodes.
+
+**Limits.**
+- Verified with fakes only. Whether pictures and voices actually stay consistent across real videos is not proven; that needs a paid sample.
+- A sheet keeps the visual style it was drawn in. Using it in a video with a different style can mix looks.
+- The structured fields are filled by you: importing does not split the description into them, because that would need an AI call.
+- Backups keep the character details but not the sheet pictures, as for all pictures.
+- Only videos made for a channel can use a library. Characters are picked on the New video page, not through the BHIM chat.
+- The cost estimate before a video starts does not yet subtract the sheets you will not pay for.
+- "Re-cast all with AI" in a video still changes a library character's voice in that video.
 
 ### PE4: saved queue and Monitor
 

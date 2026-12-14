@@ -93,10 +93,11 @@ def videos() -> List[str]:
                 continue
             storage.update(slug, lambda x: x.__setitem__("revived", {"step": job.get("name"), "n": n + 1}))
             storage.log(slug, f"Resuming '{job.get('name')}' by itself after an interruption (try {n + 1} of {MAX_TRIES})")
+            behind = {e["id"] for e in waiting}       # noted first: the resumed step is waiting too until it starts
             with _by_itself():
                 pipeline.resume(slug)                  # the cut step first, from its checkpoint…
-                if not d.get("queue_paused"):
-                    jobs.requeue(slug)                 # …then what was waiting behind it
+                if behind:
+                    jobs.requeue(slug, behind)         # …then what was waiting behind it
             done.append(slug)
         except Exception as e:  # noqa: BLE001 - one video must not stop the others
             log.warning("[%s] could not resume: %s", slug, e)

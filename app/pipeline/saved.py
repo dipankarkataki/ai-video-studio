@@ -99,14 +99,15 @@ def cancel(slug: str, entry_id: str) -> Optional[dict]:
     return gone[0] if gone else None
 
 
-def take_waiting(slug: str) -> List[dict]:
-    """The steps that never started, removed from the saved queue for the caller to queue again (once)."""
+def take_waiting(slug: str, only: Optional[set] = None) -> List[dict]:
+    """The steps that never started, removed from the saved queue for the caller to queue again (once).
+    `only`: just these entries - not one queued a moment ago, which has not started either."""
     taken: List[dict] = []
 
     def fn(d):
         rows = d.get("saved_queue") or []
-        taken.extend(e for e in rows if e["state"] in WAITING)
-        d["saved_queue"] = [e for e in rows if e["state"] not in WAITING]
+        taken.extend(e for e in rows if e["state"] in WAITING and (only is None or e["id"] in only))
+        d["saved_queue"] = [e for e in rows if e not in taken]
     storage.update(slug, fn)
     return sorted(taken, key=lambda e: (e.get("priority", 0), e["at"]))
 

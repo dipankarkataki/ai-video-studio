@@ -99,7 +99,8 @@ def test_after_a_kill_each_waiting_step_runs_once_in_order(studio, home):
 def test_the_step_that_was_cut_off_resumes_from_its_checkpoint_first(studio, home, monkeypatch):
     order = []
     monkeypatch.setattr(pipeline, "resume", lambda slug: order.append("resume"))
-    monkeypatch.setattr(jobs, "requeue", lambda slug, real=jobs.requeue: order.append("requeue") or real(slug))
+    real = jobs.requeue
+    monkeypatch.setattr(jobs, "requeue", lambda *a: order.append("requeue") or real(*a))
     killed(home, "images,two")
     restart(studio)
     assert order == ["resume", "requeue"] and ran(home) == ["first", "waiting-1"]

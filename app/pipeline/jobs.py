@@ -232,11 +232,11 @@ def queue_of(slug: str) -> dict:
             "steps": [{k: e.get(k) for k in ("id", "name", "state", "attempts", "priority", "at")} for e in d.get("saved_queue") or []]}
 
 
-def requeue(slug: str) -> List[str]:
+def requeue(slug: str, only: Optional[set] = None) -> List[str]:
     """After a restart: queue the saved steps that never started. Each is taken out of the saved queue first, so it
     runs once. A step that could not be saved as data (or an upload) is dropped, and said so."""
     done = []
-    for e in saved.take_waiting(slug):
+    for e in saved.take_waiting(slug, only):
         call = saved.rebuild(e)
         if not call:
             storage.log(slug, f"'{e['name']}' was waiting when the studio stopped and is not repeated by itself")

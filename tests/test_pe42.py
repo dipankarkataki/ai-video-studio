@@ -1,4 +1,5 @@
 """PE4.2: pause, continue, cancel one step, no step queued twice, and no paid work repeated across a kill."""
+import contextvars
 import threading
 import time
 
@@ -150,3 +151,19 @@ def test_a_cut_step_and_the_same_step_waiting_behind_it_run_once(studio, home, m
     killed(home, "images,two")
     restart(studio)
     assert calls == ["resumed"] and ran(home) == ["first", "waiting-1"]
+
+
+def test_queueing_the_waiting_steps_again_never_takes_the_step_just_resumed(studio, home, monkeypatch):
+    """Under load the resumed step had not started yet when the waiting ones were queued again: it was swept up with
+    them and dropped, so the interrupted work silently never ran."""
+    held_back = []
+    monkeypatch.setattr(jobs.QUEUE, "submit", lambda key, fn: held_back.append(fn))      # nothing starts until we say
+    monkeypatch.setattr(pipeline, "resume", lambda slug: pipeline.submit(slug, "assemble", lambda: (home / "resumed").touch()))
+    storage.create_project("v", {"topic": "x", "stage": "review", "settings": {},
+                                 "job": {"state": "error", "interrupted": True, "name": "assemble", "updated_at": time.time()}})
+    saved.add("v", "two", saved.Call("mark", "v", "waiting"), 0)
+    assert revive.videos() == ["v"]
+    for step in held_back:
+        contextvars.copy_context().run(step)      # as the pool does: a step's Stop token never leaks out of it
+    assert (home / "resumed").exists() and ran(home) == ["waiting"] and saved.entries("v") == []
+    assert storage.load("v")["queue"] == []

@@ -469,6 +469,7 @@ studio/growth:link unlink 1
 studio/guidelines:_save rename 1
 studio/lessons:_load rename 1
 studio/lessons:_save rename 1
+studio/music:set_info rename 1
 studio/playbook:_save rename 1
 studio/prefs:_write_file rename 1
 studio/references:_save rename 1

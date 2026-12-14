@@ -20,6 +20,7 @@ function bindTab() {
   loadStructure();
   bindLines();
   loadSpeech();
+  loadMusic();
   bindSceneEditor();
   if (TAB === "scenes") bindBoard();
   if (TAB === "takes") { bindTakeButtons(); loadTakes(); }
@@ -257,6 +258,7 @@ function tabVoice() {
       <span class="meta">${s.audio_duration ? s.audio_duration.toFixed(1) + "s" : ""}</span>
       ${isLocked(voiceFile(s.id)) ? `<span class="badge running">🔒 Locked</span>` : ""}
       ${d.stage !== "done" ? `<button class="small rerec" data-scene="${s.id}" ${busy() || isLocked(voiceFile(s.id)) ? "disabled" : ""}>🎙 Re-record</button>` : ""}
+      <span class="scene-music" data-music="${s.id}"></span>
       ${d.stage !== "done" ? linesBlock(s) : ""}</div>`).join("")}`;
 }
 

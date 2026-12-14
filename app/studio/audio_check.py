@@ -7,8 +7,9 @@ import re
 from pathlib import Path
 from typing import List
 
+from app.core import config
 from app.media import ffmpeg as media
-from app.studio import dialogue, storage
+from app.studio import dialogue, music as cues, storage
 
 GAP_S = 3.0             # silence between two sounds longer than this is listed
 DEAD_S = 2.5            # silence inside one spoken line longer than this: words may be missing
@@ -89,8 +90,9 @@ def _scene(pdir: Path, sc: dict, found: dict) -> None:
             found["clipping"].append(f"scene {n}: the {name} track is clipped")
 
 
-def run(slug: str, d: dict, music: Path = None, music_wanted: str = "") -> List[dict]:
-    """music: the file that will be mixed in (None: none). music_wanted: the name chosen, when one was chosen."""
+def run(slug: str, d: dict, music: Path = None, music_wanted: str = "", tracks: list = None) -> List[dict]:
+    """music: the video's usual music (None: none). music_wanted: the name chosen, when one was chosen.
+    tracks: every file mixed in, when scenes have their own music."""
     pdir = storage.project_dir(slug)
     found: dict = {"lines": [], "gaps": [], "clipping": [], "effects": []}
     for sc in (d.get("script") or {}).get("scenes", []):
@@ -98,11 +100,16 @@ def run(slug: str, d: dict, music: Path = None, music_wanted: str = "") -> List[
     tunes = []
     if music_wanted and music_wanted != "none" and (not music or music.name != music_wanted):
         tunes.append(f"the chosen music “{music_wanted}” was not found")
-    if music:
+    tracks = ([music] if music else []) if tracks is None else tracks
+    known = {r["file"]: r for r in cues.library()}
+    for track in tracks:
         try:
-            media.duration(music)
+            media.duration(track)
         except Exception:  # noqa: BLE001 - unreadable is what is being checked
-            tunes.append(f"the music file “{music.name}” can't be read")
+            tunes.append(f"the music file “{track.name}” can't be read")
+        if track.is_relative_to(config.MUSIC_DIR) and not known.get(track.relative_to(config.MUSIC_DIR).as_posix(), {}).get("licensed"):
+            tunes.append(f"no source and licence are recorded for “{track.name}” (Library → Music & sounds)")
+    if tracks:
         volume = float((d.get("settings") or {}).get("music_volume", 0.18))
         if volume > MUSIC_LOUD:
             tunes.append(f"music volume {volume:.0%} is likely to cover the voices")
@@ -114,4 +121,4 @@ def run(slug: str, d: dict, music: Path = None, music_wanted: str = "") -> List[
             item("No long silences", found["gaps"], "none found"),
             item("Voice and effect tracks not clipped", found["clipping"], "none found"),
             item("Sound effects in place", found["effects"], "all found and timed inside their scenes"),
-            item("Music", tunes, f"{music.name}" if music else "no background music")]
+            item("Music", tunes, ", ".join(t.name for t in tracks) or "no background music")]

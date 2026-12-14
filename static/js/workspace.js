@@ -519,7 +519,8 @@ async function renderSoundsTab(body) {
             ${d.music_default === x.path || (!d.music_default && x === items[0]) ? "checked" : ""}>` : ""}
           <div class="grow"><b>${esc(x.name)}</b><span class="meta">${esc(x.path)} · ${fmtMB(x.size)}</span></div>
           <audio controls preload="none" src="${esc(x.url)}" style="height:32px;width:260px"></audio>
-          <button class="small danger" data-sdel="${esc(area)}|${esc(x.path)}">Delete</button></div>`).join("")
+          <button class="small danger" data-sdel="${esc(area)}|${esc(x.path)}">Delete</button>
+          ${music ? `<div class="music-info" data-minfo="${esc(x.path)}"></div>` : ""}</div>`).join("")
         : `<div class="meta" style="padding:14px 20px">None yet - add some above.</div>`}</div>`;
   };
   body.innerHTML = `
@@ -544,6 +545,7 @@ async function renderSoundsTab(body) {
   $("#sArea").onchange = syncArea;
   syncArea();
   bindMissingSounds(body);
+  loadMusicInfo();
   $("#sFiles").onchange = async (e) => {
     const files = [...e.target.files];
     e.target.value = "";

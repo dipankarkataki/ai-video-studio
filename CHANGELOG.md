@@ -2,6 +2,7 @@
 
 ## Unreleased — Tracking, failure reasons and agent memory
 
+- **Music per scene** from your own files, chosen by you or matched by mood, with the source and licence noted for each file.
 - **Voice against captions** (off until you add the speech model): lines that don't sound like their caption are listed.
 - **Audio checks on every review copy:** missing or changed lines, long silences, clipping, effects and music. Free, run on your computer.
 - **Takes for single dialogue lines.** Delivery, pace and pronunciation per line; compare, use and approve takes. Approved lines survive a re-record; unchanged lines cost nothing (they are no longer listened to again either).

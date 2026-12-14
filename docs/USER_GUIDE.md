@@ -142,6 +142,9 @@ Each planned shot notes its size (wide to extreme close-up), camera angle and pl
 ### 🔎 Continuity report
 Each video has a **Continuity** tab: pictures where the inspector found a character, or something in the place, not matching (by shot, character and place), and outfits that change between scenes or earlier episodes without a saved variant. It only reads: nothing is redrawn, and it costs nothing. Pictures the inspector did not look at are counted, not assumed fine.
 
+## Music per scene
+In **Library → Music & sounds**, note for each music file where it came from, its licence and the moods it suits. On **Voice & audio**, each scene can then have its own file or none. A scene you don't set takes a file with a recorded licence whose moods match the scene's mood, otherwise the usual music. Cues fade in and out and dip under speech. Re-make the video to hear a change. The studio never downloads or generates music.
+
 ## Audio checks
 When the review copy is put together, the quality checks now also go through each scene's sound: lines missing or changed since recording, long silences, clipped voice or effect tracks, effects missing or starting after their scene, and music that is missing, unreadable or too loud. They report only; re-record or change what they name, then re-make the video.
 

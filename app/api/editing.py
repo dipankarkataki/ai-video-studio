@@ -9,6 +9,7 @@ from app.studio import dialogue
 from app import pipeline
 from app.studio import assets, lines, speech_check, storage, takes
 from app.media import transcribe
+from app.studio import music
 from app.media import titlecard
 from app.ai import voices
 from fastapi import APIRouter
@@ -317,5 +318,30 @@ def run_speech_check(slug: str):
     if not any(sc.get("audio") for sc in (d.get("script") or {}).get("scenes", [])):
         raise HTTPException(409, "Record the voice first")
     pipeline.submit(slug, "speech check", lambda: speech_check.run(slug, lambda m: pipeline._set_job(slug, message=m)))
+    return {"ok": True}
+
+
+class SceneMusic(BaseModel):
+    file: Optional[str] = Field(None, max_length=300)   # a file in assets/music, "none", or null = by mood / the usual
+
+
+@router.patch("/api/projects/{slug}/scenes/{scene_id}/music")
+def scene_music(slug: str, scene_id: int, body: SceneMusic):
+    """The music of one scene. Takes effect when the video is put together again."""
+    d = _load(slug)
+    _require_idle(d)
+    _scene(d, scene_id)
+    if body.file not in (None, "none") and body.file not in {r["file"] for r in music.library()}:
+        raise HTTPException(404, "No such music file")
+
+    def fn(x):
+        sc = _scene(x, scene_id)
+        if body.file is None:
+            sc.pop("music", None)
+        else:
+            sc["music"] = body.file
+        if x.get("final"):
+            x["final"]["stale"] = True
+    storage.update(slug, fn)
     return {"ok": True}
 

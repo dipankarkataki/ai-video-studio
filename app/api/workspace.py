@@ -13,6 +13,7 @@ from app.api.deps import _load, _require_idle
 from app.bhim import store as bstore
 from app.core import config, costs
 from app.core.errors import QuotaExhausted
+from app.studio import music
 from app.studio import channels, growth, overview, prefs, storage
 
 router = APIRouter()
@@ -418,6 +419,27 @@ def delete_sound(body: SoundRef):
 
 class MusicDefault(BaseModel):
     file: Optional[str] = Field(None, max_length=300)   # a file in assets/music, "none", or null = first file
+
+
+class MusicInfo(BaseModel):
+    file: str = Field(max_length=300)
+    source: str = Field("", max_length=300)
+    licence: str = Field("", max_length=200)
+    moods: str = Field("", max_length=200)
+
+
+@router.get("/api/library/music")
+def my_music():
+    """Your music files with where each came from, its licence and the moods it suits."""
+    return {"files": music.library()}
+
+
+@router.put("/api/library/music-info")
+def set_music_info(body: MusicInfo):
+    try:
+        return music.set_info(body.file, body.source, body.licence, body.moods)
+    except FileNotFoundError as e:
+        raise HTTPException(404, str(e))
 
 
 @router.put("/api/library/music-default")

@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from app.studio import audio_check
+from app.studio import music as music_cues
 from app.studio import branding
 from app.studio import genres
 from app.ai import llm
@@ -183,7 +184,10 @@ def assemble(slug: str, preview: bool = False, replace: bool = False) -> None:
     joined = work / f"joined{suffix}.mp4"
     media.concat_scenes(scene_files, joined)
 
-    music = _pick_music(pdir)
+    usual = _pick_music(pdir)
+    cues = music_cues.plan(d, usual)          # scenes with their own music; None = one track for the whole video
+    music = music_cues.bed(cues, work / f"music_bed{suffix}.wav") if cues else usual
+    tracks = list(dict.fromkeys(t for _, t in cues if t)) if cues else [usual] if usual else []
     current = joined
     if music:
         _progress(slug, total, total, "Mixing background music…")
@@ -238,7 +242,7 @@ def assemble(slug: str, preview: bool = False, replace: bool = False) -> None:
 
     result = {"video": storage.rel(final, slug), "srt": storage.rel(srt, slug, bust=False),
               "duration": round(media.duration(final), 1), "subtitles_burned": burned,
-              "music": music.name if music else None, "fallback_shots": fallbacks,
+              "music": ", ".join(t.name for t in tracks) or None, "fallback_shots": fallbacks,
               "intro": intro.name if intro else None, "intro_seconds": intro_s, "cold_open_seconds": cold,
               "outro": outro.name if outro else None, "outro_seconds": outro_s}
 
@@ -247,7 +251,7 @@ def assemble(slug: str, preview: bool = False, replace: bool = False) -> None:
         checks = media.quality_check(final, t + intro_s + outro_s, d["settings"]["duration_min"] * 60 + intro_s + outro_s,
                                      stills=STILLS_MODE)
         from app.studio import prefs as audio_prefs      # scene by scene: missing lines, silences, clipping, effects, music
-        checks += audio_check.run(slug, d, music, audio_prefs.load().get("music_file") or "")
+        checks += audio_check.run(slug, d, usual, audio_prefs.load().get("music_file") or "", tracks)
         if STILLS_MODE:
             checks.insert(0, {"name": "All scenes present, in order", "ok": True,
                               "detail": f"{len(scenes)} scenes, {len(storage.all_shots(d)) - len(reused)} images with zoom/pan"

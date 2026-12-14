@@ -62,6 +62,7 @@ def test_small_differences_of_spelling_are_not_flags():
 
 
 def test_without_the_program_or_the_model_it_says_so_and_does_nothing(studio, voiced, web, monkeypatch, tmp_path):
+    monkeypatch.setattr(transcribe, "CLI", sys.executable)              # a program that is there on any computer
     monkeypatch.setattr(transcribe, "MODEL", tmp_path / "ggml-none.bin")
     got = web.get(f"/api/projects/{voiced}/speech-check").json()
     assert not got["available"] and "never downloaded by the studio" in got["note"] and got["voiced"] and got["result"] is None

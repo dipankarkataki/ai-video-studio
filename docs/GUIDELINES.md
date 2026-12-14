@@ -73,7 +73,7 @@ Each finding says what was checked, what it costs the creator, and the proposed 
    blocked or silently reshaped. Now: two tiers. **Never** (illegal, or YouTube policy violations: refused).
    **Take care** (legal but sensitive: allowed, with a plain warning, the safe way to handle it, and the creator's
    choice to continue). The "never" list stays exactly as strict as now.
-2. **Length limits disagree.** The Video Assistant says a video is 0.5 to 30 minutes, BHIM and the studio make videos of
+2. **Length limits disagree** (as found on 2 December; the rule today: a part aims at 15 minutes and never passes 20, longer videos are made in parts up to 120). The Video Assistant says a video is 0.5 to 30 minutes, BHIM and the studio make videos of
    0.5 to 120 minutes in parts, the *Never longer than* setting caps a single part at 5 to 30 minutes (default 20), and the
    attention model says "capped at the studio's 15-minute rule". Proposal: one statement of the limits, read from the
    settings, used by every prompt.

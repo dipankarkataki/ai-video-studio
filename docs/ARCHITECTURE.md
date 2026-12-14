@@ -14,9 +14,12 @@ app/
     costs.py         spend ledger (every Gemini call), summaries, soft budget
     instance.py      one running studio per projects folder (file lock)
     errors.py        QuotaExhausted, GenerationBlocked
+  intelligence/    reasoning in code over what the studio already stores (no second store): context for AI calls,
+                   predictions, production learning, topic scores, evidence per genre, evaluation
   ai/              Google Gemini
     gemini.py        client (key guard, spend recording, global call limit, retries), TTS, images, video
     llm.py           structured text calls: research, script, adaptation, shot plans, sound, YouTube kit, review
+    shape.py         answers checked against the schema they were asked for
     voices.py        the voice library
   media/           local audio/video work
     ffmpeg.py        mixing, encoding, concatenation, quality checks, thumbnails
@@ -27,6 +30,10 @@ app/
     storage.py       projects on disk (project.json with per-project locks, atomic writes)
     genres.py, dialogue.py, channels.py, branding.py, progress.py
     series.py        long videos: parts, inheritance between parts, merging
+    assets.py, takes.py, lines.py          every generated file: records, takes, locks, approval
+    characters.py, world.py, continuity.py library, outfits/places/props, mismatch report
+    structure.py, framing.py, readiness.py, monitor.py   checks and views before and during production
+    guidelines.py    every instruction given to an AI, versioned
     advisor.py       suggestions, one-click fixes, automatic fixes
     assistant.py     the Video Assistant (chat with tools)
     trash.py, backup.py
@@ -45,7 +52,7 @@ static/
 tests/             pytest; every AI call faked (conftest.py), FFmpeg and files real
 ```
 
-**Dependency direction:** `api` → `pipeline` → `studio` / `ai` / `media` → `core`. `core` imports nothing from the studio. Imports are absolute (`from app.studio import storage`); a test enforces it.
+**Dependency direction:** `api` → `bhim` / `pipeline` → `studio` / `ai` / `media` / `intelligence` → `core`. `core` imports nothing from the studio. Imports are absolute (`from app.studio import storage`); a test enforces it.
 
 ## How a step runs
 

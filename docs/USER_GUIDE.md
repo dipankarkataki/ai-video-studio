@@ -163,6 +163,12 @@ Every paid call's line in the spending ledger also notes which instructions (and
 ## How your videos are made
 **Grow** has a card that counts, for each finished video: pictures redrawn and passed by the inspector, takes, time to approval, cost by the ledger and, once linked, what YouTube measured. It compares your later videos with your earlier ones, but only with five or more that have the figure; under that it says *not enough data*.
 
+## Ideas, genres and the script check
+- Each found story on **Grow** shows an **opportunity score** and what it is made of; anything not measured is said to be missing.
+- **By genre and length** shows your own videos, with subscribers per 1,000 views; under 5 videos is marked low confidence.
+- The script check can suggest a better line for a weak scene; **Use this line** swaps it, free. Your own scripts are never changed for you.
+- Researched facts are labelled verified, interpretation, tradition, folklore or unverified.
+
 ## Audio checks
 When the review copy is put together, the quality checks now also go through each scene's sound: lines missing or changed since recording, long silences, clipped voice or effect tracks, effects missing or starting after their scene, and music that is missing, unreadable or too loud. They report only; re-record or change what they name, then re-make the video.
 
@@ -390,11 +396,11 @@ What carries over:
 - **Look:** the same visual style. When a video is approved, its style reference and character sheets are kept in `publish/continuity/` for the next episode. Videos approved before this feature use their clean thumbnail as the style reference, and their characters are redrawn from the same descriptions.
 - **Settings:** genre, channel, narrator, language and length, all still changeable.
 
-An episode can itself be a long video (over 30 minutes); its parts inherit from the previous episode.
+An episode can itself be a long video (over 15 minutes); its parts inherit from the previous episode.
 
-## Long videos (over 30 minutes)
+## Long videos (over 15 minutes)
 
-One project makes a video of up to 30 minutes. Longer videos, up to 120 minutes, are made **in parts and joined into one video**. Choose a longer length, or paste a longer script; the New video form shows how many parts it will use.
+One project makes a video of up to 15 minutes. Longer videos, up to 120 minutes in all, are made **in parts and joined into one video** (or published as separate episodes). Choose a longer length, or paste a longer script; the New video form shows how many parts it will use.
 
 - A **🧩 main project** holds the whole video's settings: intro and ending, title card, channel and genre.
   - With your own script, it's split at paragraph breaks into balanced parts, words unchanged.
@@ -420,7 +426,7 @@ Tick **📝 I have my own script** on the New video form and paste it. BHIM also
 
 If a part can't be adapted without losing words, that part is narrated exactly as written.
 
-**Length and limits:** the length is measured from your script at the genre's speaking pace. Over 30 minutes, it's made in parts and joined into one video (see *Long videos* above), up to 120 minutes. Research is off by default, since your text isn't rewritten.
+**Length and limits:** the length is measured from your script at the genre's speaking pace. Over 15 minutes, it's made in parts (see *Long videos* above), up to 120 minutes. Research is off by default, since your text isn't rewritten.
 
 **Your original:** it's kept in `script/source-script.md`. **🔁 Re-adapt** applies your feedback (e.g. "more sound effects", "give the guard's lines to a separate voice") without changing your words.
 

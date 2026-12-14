@@ -54,6 +54,7 @@ function growRender() {
     ${yt.connected ? growVideos(g) : ""}
     ${growAttention()}
     ${growSmarter()}
+    ${evidenceCard(g)}
     ${productionCard()}
     <div class="two-col"><div>${growPlaybook(g)}${yt.connected ? growMarket(g) : ""}</div><div class="side-col">${growReport(g)}${growTrends(ins)}</div></div>`;
   growBind();
@@ -146,6 +147,26 @@ function growHealth(ins) {
     <div class="meta" style="margin-top:6px">Analysed ${ins.at ? new Date(ins.at * 1000).toLocaleDateString() : ""} · ${ins.videos_analyzed || 0} videos</div></div>`;
 }
 
+function scoreLine(o) {
+  if (!o) return "";
+  if (o.score == null) return `<div class="meta">No score: nothing to measure it by yet.</div>`;
+  const parts = o.inputs.map((i) => `${i.label}: ${i.value == null ? "missing" : Math.round(i.value * 100)}`).join(" · ");
+  const why = o.inputs.map((i) => `${i.label} - ${i.source}`).join("\n");
+  return `<div class="meta" title="${esc(why)}"><b>Opportunity ${o.score}/100</b> (${esc(o.confidence)} confidence) · ${esc(parts)}</div>`;
+}
+
+function evidenceCard(g) {
+  const e = g.evidence;
+  if (!e || !e.genres.length) return "";
+  const row = (name, x) => `<tr><td>${esc(name)}</td><td>${x.videos}</td><td>${x.views ? fmtN(x.views) : "-"}</td><td>${pct(x.avg_pct)}</td><td>${x.subs_per_1000 ?? "-"}</td><td>${x.usd == null ? "-" : money(x.usd)}</td><td class="meta">${x.confidence === "low" ? "low" : "fair"}</td></tr>`;
+  const table = (head, rows) => `<div class="tscroll"><table class="grid"><tr><th>${head}</th><th>Videos</th><th>Views</th><th>Watched</th><th>Subs / 1k</th><th>Cost</th><th>Confidence</th></tr>${rows}</table></div>`;
+  return `<div class="card"><h3>📊 By genre and length</h3>
+    <div class="meta">Your own videos. Under ${e.enough} videos on YouTube a row is marked low confidence.</div>
+    ${table("Genre", e.genres.map((x) => row(genreInfo(x.genre).label, x)).join(""))}
+    ${table("Length", e.lengths.map((x) => row(x.length, x)).join(""))}
+    ${e.videos.length ? `<details><summary class="meta">Subscribers per 1,000 views, each video</summary>${e.videos.map((v) => `<div class="row"><a class="grow" href="#p/${esc(v.slug)}">${esc(v.title || v.slug)}</a><span class="meta">${v.subs_per_1000 == null ? "not measured" : `${v.subs_per_1000} (${v.subs} of ${fmtN(v.views)} views)`}</span></div>`).join("")}</details>` : ""}</div>`;
+}
+
 function growNext(ins) {
   const stories = (GROW.stories || {}).ideas || [];
   const busyJob = GROW.job.state === "running";
@@ -153,7 +174,7 @@ function growNext(ins) {
     return `<div class="card"><h3>🎯 Make next <span class="meta">unique stories, researched</span></h3>
       ${stories.map((s) => `<a class="story-row" href="#story/${esc(s.id)}"><div class="grow"><b class="hi">${esc(s.title_hi)}</b>
           <div class="meta">${storyBadge(s.crowding?.level)} · ${esc(genreInfo(s.genre).label)}${s.region ? " · 📍 " + esc(s.region) : ""}</div>
-          <div class="meta">${esc(cut(s.logline, 140))}</div></div><span class="story-go">Read the brief ›</span></a>`).join("")}
+          <div class="meta">${esc(cut(s.logline, 140))}</div>${scoreLine(s.opportunity)}</div><span class="story-go">Read the brief ›</span></a>`).join("")}
       <div class="row" style="margin-top:8px"><button class="small" id="growStories" ${busyJob ? "disabled" : ""}>🔎 Find more unique stories</button>
         <span class="meta">${GROW.stories.at ? "found " + new Date(GROW.stories.at * 1000).toLocaleDateString() : ""}</span></div></div>`;
   }

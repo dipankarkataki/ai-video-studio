@@ -17,7 +17,7 @@ function renderResearch() {
     </div>
     <div class="card"><h3 style="margin-top:0">Fact brief</h3><div class="md">${esc(r.summary_md)}</div></div>
     <div class="card"><h3 style="margin-top:0">Facts</h3>
-      ${r.facts.map((f) => `<div class="fact"><b>${esc(f.id)}</b> ${badge(f.status)} ${esc(f.claim)} <span class="meta">(${esc(f.source_ids.join(", "))})</span></div>`).join("")}
+      ${r.facts.map((f) => `<div class="fact"><b>${esc(f.id)}</b> ${badge(f.status)} ${f.reliability ? `<span class="tag" title="What kind of claim this is">${esc(f.reliability)}</span> ` : ""}${esc(f.claim)} <span class="meta">(${esc(f.source_ids.join(", "))})</span></div>`).join("")}
       ${list("Caveats", r.caveats)}${list("Conflicting evidence", r.conflicts)}${list("Could not be verified (will not be stated as fact)", r.unverified)}
     </div>
     <div class="card"><h3 style="margin-top:0">Sources</h3>

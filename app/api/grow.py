@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
+from app.intelligence import evidence, topics
 from app.core import logs, tasks
 from app.studio import channels, growth, playbook, storage, youtube
 from app.studio import ideas as story_ideas
@@ -102,6 +103,12 @@ def overview():
         return _overview(cid)
 
 
+def _scored_stories(cid) -> dict:
+    """The found stories with their opportunity score, best first (counted now, nothing stored)."""
+    data = story_ideas.load(cid)
+    return {**data, "ideas": topics.scored(data.get("ideas") or [], cid)}
+
+
 def _overview(cid):
     if not growth.fixes() and growth.insights().get("fixes"):   # fixes from before they were kept: import once
         growth.merge_fixes(growth.insights()["fixes"])
@@ -119,7 +126,8 @@ def _overview(cid):
             "channels": [{"id": c["id"], "name": c["name"]} for c in channels.list_all()],
             "playbook": playbook.load(cid)["lessons"], "studio_rules": playbook.load(None)["lessons"],
             "lesson_use": _lesson_use(cid),
-            "stories": story_ideas.load(cid),
+            "stories": _scored_stories(cid),
+            "evidence": evidence.by_genre(cid),
             "fixes": [{**f, "plan": _plan_flags(f)} for f in growth.fixes() if f["status"] == "open"],
             "fixed_recent": [f for f in growth.fixes() if f["status"] == "fixed" and f.get("applied")][:8],
             "demand": _demand_summary(),

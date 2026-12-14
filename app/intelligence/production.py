@@ -69,7 +69,7 @@ def _results(cid: Optional[str], rows: List[dict]) -> None:
     for r in rows:
         v = measured.get(r.pop("youtube_id", None)) or {}
         a = v.get("a") or {}
-        r["avg_pct"], r["views"] = a.get("avg_pct"), a.get("views", v.get("views"))
+        r["avg_pct"], r["views"], r["subs"] = a.get("avg_pct"), a.get("views", v.get("views")), a.get("subs")
 
 
 def rows(cid: Optional[str] = None) -> List[dict]:

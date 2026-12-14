@@ -17,6 +17,14 @@ function planCard() {
       <dt>Next video</dt><dd>${esc(b.next_video || "")}</dd></dl></details>`;
 }
 
+function sceneStart(id) {
+  const scenes = data.script?.scenes || [];
+  const at = scenes.findIndex((s) => s.id === id);
+  if (at < 0) return "";
+  const secs = Math.round(scenes.slice(0, at).reduce((n, s) => n + (s.est_seconds || 0), 0));
+  return ` <span class="meta">at about ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}</span>`;
+}
+
 function impactCard() {
   const im = data.review?.impact;
   if (!im || im.overall == null || !data.script) return "";
@@ -33,8 +41,10 @@ function impactCard() {
     ${risks.length ? `<div class="meta" style="margin:8px 0 4px">${optional
         ? "Optional ideas - the check found no real problems. There are always some; you don't need to apply them."
         : "Where viewers may leave:"}</div>
-      ${risks.slice(0, 5).map((r, i) => `<div class="tip ${optional ? "info" : "warn"}"><span class="tip-icon">↘</span><div class="grow"><b>Scene ${r.scene_id || "-"}</b> ${esc(r.why)}
-        <div class="meta">Fix: ${esc(r.fix)}</div></div>${draft && current_ && (r.scene_id || !data.settings.own_script)
+      ${risks.slice(0, 5).map((r, i) => `<div class="tip ${optional ? "info" : "warn"}"><span class="tip-icon">↘</span><div class="grow"><b>Scene ${r.scene_id || "-"}</b>${sceneStart(r.scene_id)} ${esc(r.why)}
+        <div class="meta">Fix: ${esc(r.fix)}</div>
+        ${r.line_hi && r.rewrite_hi ? `<div class="rewrite"><div class="meta">Now: <span class="hi">${esc(r.line_hi)}</span></div><div>Instead: <span class="hi">${esc(r.rewrite_hi)}</span></div>
+          ${draft && current_ && !data.settings.own_script ? `<button class="small primary" data-rewrite="${i}" ${busy() ? "disabled" : ""}>Use this line</button>` : ""}</div>` : ""}</div>${draft && current_ && (r.scene_id || !data.settings.own_script)
           ? `<button class="small" data-fixrisk="${i}" ${busy() ? "disabled" : ""}>${optional ? "Try it" : "Fix it"}</button>` : ""}</div>`).join("")}
       ${draft && current_ && !optional && risks.length > 1 ? `<button class="small primary" id="fixAllRisks" ${busy() ? "disabled" : ""}>✨ Fix all of these</button>` : ""}` : ""}
     ${(im.strengths || []).length ? `<div class="meta" style="margin-top:8px">Strong: ${esc(im.strengths.slice(0, 3).join(" · "))}</div>` : ""}
@@ -55,6 +65,8 @@ function bindImpact() {
       feedback: "Improve viewer retention. " + items.map((r) => `Scene ${r.scene_id}: ${r.why} → ${r.fix}`).join(" | ") }),
     scenes.length ? "Rewriting only those scenes…" : "Rewriting the draft to hold viewers…");
   };
+  $$("[data-rewrite]").forEach((b) => (b.onclick = () => act(() => api("POST", `/api/projects/${current}/review/rewrite`,
+    { index: +b.dataset.rewrite }), "Line replaced - nothing was sent to the AI")));
   $$("[data-fixrisk]").forEach((b) => (b.onclick = () => revise([risks[+b.dataset.fixrisk]])));
   const all = $("#fixAllRisks");
   if (all) all.onclick = () => revise(risks.slice(0, 5));

@@ -75,7 +75,7 @@ function growNext2(ins) {
   const body = stories.length
     ? stories.map((s) => `<a class="story-row" href="#story/${esc(s.id)}"><div class="grow"><b>${esc(s.title_hinglish || s.title_hi)}</b>
         <div class="meta">${storyBadge(s.crowding?.level)} · ${esc(genreInfo(s.genre).label)}${s.region ? " · 📍 " + esc(s.region) : ""}</div>
-        <div class="meta">${esc(cut(s.logline, 140))}</div></div><span class="story-go">Read the brief ›</span></a>`).join("")
+        <div class="meta">${esc(cut(s.logline, 140))}</div>${scoreLine(s.opportunity)}</div><span class="story-go">Read the brief ›</span></a>`).join("")
     : `<div class="meta">No researched stories yet.</div>`;
   return acc("next", "🎯 Make next", stories.length, body + `<div class="row" style="margin-top:8px">
     <button class="small ${stories.length ? "" : "primary"}" id="growStories" ${busyJob ? "disabled" : ""}>🔎 ${stories.length ? "Find more" : "Find"} unique stories</button>

@@ -2,7 +2,7 @@
 import time
 from typing import Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from fastapi import HTTPException
 
@@ -479,3 +479,40 @@ def approve_final(slug: str):
     pipeline.approve(slug, "final", f"(publish/{d['final']['video'].split('?')[0].split('/')[-1]})")
     pipeline.submit(slug, "finalize", pipeline.Call("finalize", slug))
     return {"ok": True}
+
+
+class Rewrite(BaseModel):
+    index: int = Field(ge=0, le=20)
+
+
+@router.post("/api/projects/{slug}/review/rewrite")
+def use_rewrite(slug: str, body: Rewrite):
+    """Put one rewrite the script check suggested in place of its line. Only on your click; no AI call."""
+    d = _load(slug)
+    _require_idle(d)
+    _require_stage(d, "script")
+    if (d.get("settings") or {}).get("own_script"):
+        raise HTTPException(409, "This is your own script - its words are only changed by you")
+    review = d.get("review") or {}
+    risks = (review.get("impact") or {}).get("drop_risks") or []
+    if review.get("version") != d.get("script_version") or body.index >= len(risks):
+        raise HTTPException(409, "That suggestion is for an earlier draft - run the check again")
+    r = risks[body.index]
+    old, new = str(r.get("line_hi") or "").strip(), str(r.get("rewrite_hi") or "").strip()
+    scene = next((s for s in d["script"]["scenes"] if s["id"] == r.get("scene_id")), None)
+    hits = [i for i, b in enumerate(dialogue.beats_of(scene or {"beats": []})) if b["kind"] == "line" and b["text_hi"].strip() == old]
+    if not scene or not new or len(hits) != 1:
+        raise HTTPException(409, "That line is no longer in the scene as it was - edit it yourself")
+
+    def fn(x):
+        sc = next(s for s in x["script"]["scenes"] if s["id"] == scene["id"])
+        sc["beats"] = sc.get("beats") or dialogue.beats_of(sc)
+        words = dialogue.clean([{**sc["beats"][hits[0]], "text_hi": new}], [c["id"] for c in x["script"].get("characters", [])])
+        if not words:
+            raise HTTPException(409, "The suggested line is empty")
+        sc["beats"][hits[0]]["text_hi"] = words[0]["text_hi"]
+        dialogue.sync(sc, genres.get(x["settings"].get("genre"))["wpm"])
+    storage.update(slug, fn)
+    storage.log(slug, f"Scene {scene['id']}: a suggested line was used (your click)")
+    return {"ok": True}
+

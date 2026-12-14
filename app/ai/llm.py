@@ -121,8 +121,13 @@ RESEARCH_SCHEMA = {
                     "claim": {"type": "string"},
                     "source_ids": {"type": "array", "items": {"type": "string"}},
                     "status": {"type": "string", "enum": ["verified_multiple_sources", "single_source", "disputed"]},
+                    "reliability": {"type": "string", "enum": ["verified", "interpretation", "tradition", "folklore", "unverified"],
+                                    "description": "What kind of thing this is: verified = established by reliable evidence; "
+                                                   "interpretation = a scholar's or source's reading; tradition = religious or "
+                                                   "cultural tradition; folklore = local legend or story; unverified = no good "
+                                                   "evidence. Say it in the script accordingly, never as proven fact."},
                 },
-                "required": ["id", "claim", "source_ids", "status"],
+                "required": ["id", "claim", "source_ids", "status", "reliability"],
             },
         },
         "sources": {
@@ -1043,7 +1048,9 @@ REVIEW_SCHEMA = {
             "retention_30s": {"type": "integer", "description": "Predicted % of viewers still watching at 30 s."},
             "avg_view_percent": {"type": "integer", "description": "Predicted average % of the video watched."},
             "drop_risks": {"type": "array", "items": {"type": "object", "properties": {
-                "scene_id": {"type": "integer"}, "why": {"type": "string"}, "fix": {"type": "string"}},
+                "scene_id": {"type": "integer"}, "why": {"type": "string"}, "fix": {"type": "string"},
+                "line_hi": {"type": "string", "description": "The one weakest spoken line of that scene, copied exactly (else empty)"},
+                "rewrite_hi": {"type": "string", "description": "A stronger line to replace it, same speaker and voice (else empty)"}},
                 "required": ["scene_id", "why", "fix"]}},
             "strengths": {"type": "array", "items": {"type": "string"}}},
             "required": ["overall", "hook", "pacing", "curiosity", "clarity", "emotion", "retention_30s",

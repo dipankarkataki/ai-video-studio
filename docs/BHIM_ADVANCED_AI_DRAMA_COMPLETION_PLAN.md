@@ -2,7 +2,7 @@
 
 13 December 2026, at commit `124fea6`. **The authoritative completion plan. It authorizes nothing by itself.** Each milestone needs its own authorization under [the engineering protocol](BHIM_AEP.md).
 
-**Status:** decisions D1 to D6 approved. **F1 is accepted and closed**, verified with fakes only ([report](#f1-verification)). **F2 is accepted and closed** (commit `1bcf72e`, [report](#f2-verification)). **PE2.1 is accepted and closed** (commit `a7ec890`, [report](#pe21-verification)). **PE2.2 is accepted and closed** (commit `e5c77df`, verified with fakes only, [report](#pe22-verification)). **PE2.3 is accepted and closed** (commit `ecea5a2`), verified with fakes only ([report](#pe23-verification)). **PE2.4 is accepted and closed**, verified with fakes only ([report](#pe24-verification)). **PE3.1 is accepted and closed**, verified with fakes only ([report](#pe31-verification)). **PE3.2 is complete**, verified with fakes only ([report](#pe32-verification)), self-accepted under the owner's directive of 14 December. **PE3.3 is complete**, verified with fakes only ([report](#pe33-verification)), self-accepted. **DQ.1 is complete**, verified with fakes only ([report](#dq1-verification)), self-accepted. **DQ.2 is complete**, verified with fakes only ([report](#dq2-verification)), self-accepted. **PE5.1 is complete**, verified with fakes only ([report](#pe51-verification)), self-accepted. **PE5.2 is complete**, verified with fakes only ([report](#pe52-verification)), self-accepted. **PE5.3 is built** and verified with a stand-in program only ([report](#pe53-verification)); it waits for your approval of the model download and a trial on your recordings. **DQ.3 is complete**, verified with test tones ([report](#dq3-verification)), self-accepted. **DQ.4 is complete**, verified with fakes only ([report](#dq4-verification)), self-accepted. **PE4.1 is complete**, verified with fakes only ([report](#pe41-verification)), self-accepted. **PE4.2 is complete**, verified with fakes only ([report](#pe42-verification)), self-accepted. **PE4.3 is complete**, verified with fakes only ([report](#pe43-verification)), self-accepted. **The open items (D4 remainder, U4, the YouTube temp file) are closed** ([report](#open-fixes-verification)). **A1, the rehearsal, passed with a fake provider** ([report](#a1-verification)). **A2, the paid production, waits for your approval.** **PE6 is complete**, verified with fakes only ([report](#pe6-verification)), self-accepted. Economy stays switched off until separately authorized.
+**Status:** decisions D1 to D6 approved. **F1 is accepted and closed**, verified with fakes only ([report](#f1-verification)). **F2 is accepted and closed** (commit `1bcf72e`, [report](#f2-verification)). **PE2.1 is accepted and closed** (commit `a7ec890`, [report](#pe21-verification)). **PE2.2 is accepted and closed** (commit `e5c77df`, verified with fakes only, [report](#pe22-verification)). **PE2.3 is accepted and closed** (commit `ecea5a2`), verified with fakes only ([report](#pe23-verification)). **PE2.4 is accepted and closed**, verified with fakes only ([report](#pe24-verification)). **PE3.1 is accepted and closed**, verified with fakes only ([report](#pe31-verification)). **PE3.2 is complete**, verified with fakes only ([report](#pe32-verification)), self-accepted under the owner's directive of 14 December. **PE3.3 is complete**, verified with fakes only ([report](#pe33-verification)), self-accepted. **DQ.1 is complete**, verified with fakes only ([report](#dq1-verification)), self-accepted. **DQ.2 is complete**, verified with fakes only ([report](#dq2-verification)), self-accepted. **PE5.1 is complete**, verified with fakes only ([report](#pe51-verification)), self-accepted. **PE5.2 is complete**, verified with fakes only ([report](#pe52-verification)), self-accepted. **PE5.3 is built and measured on real recordings** with the approved model ([report](#pe53-verification)); it waits for your acceptance. **DQ.3 is complete**, verified with test tones ([report](#dq3-verification)), self-accepted. **DQ.4 is complete**, verified with fakes only ([report](#dq4-verification)), self-accepted. **PE4.1 is complete**, verified with fakes only ([report](#pe41-verification)), self-accepted. **PE4.2 is complete**, verified with fakes only ([report](#pe42-verification)), self-accepted. **PE4.3 is complete**, verified with fakes only ([report](#pe43-verification)), self-accepted. **The open items (D4 remainder, U4, the YouTube temp file) are closed** ([report](#open-fixes-verification)). **A1, the rehearsal, passed with a fake provider** ([report](#a1-verification)). **A2, the paid production, waits for your approval.** **PE6 is complete**, verified with fakes only ([report](#pe6-verification)), self-accepted. Economy stays switched off until separately authorized.
 
 This is the one place for what remains. It replaces the PE2–PE8 outline in [the production engine roadmap](BHIM_PRODUCTION_ENGINE_ROADMAP.md), which stays as the record of PE0 and PE1. It does not change [the master implementation roadmap](BHIM_IMPLEMENTATION_ROADMAP.md), which is on hold.
 
@@ -86,7 +86,7 @@ All approved on 13 December 2026.
 | D5 | Music comes from your licensed files in `assets/music`, selectable per scene, with source and licence recorded. No generated music. Nothing is bought or downloaded without separate authorization |
 | D6 | A local speech model may be evaluated. **Download needs your approval of the exact model** |
 
-### D6: proposed speech model (not downloaded)
+### D6: speech model (approved, downloaded and checksum-verified on 14 December)
 
 | Item | Finding |
 |---|---|
@@ -507,9 +507,35 @@ Needs PE2.
 
 **Results.** Full suite from a fresh copy: 938 passed (933 before and 5 new in `tests/test_pe53.py`), no failures or skips, no outside network calls; `ruff` and JavaScript syntax clean. The first run failed the file-operation guard until the check's own temporary folder was added to the reviewed list. Browser with a stand-in program: 6 of 6 at 1280 and 390 px. 10 protections were broken on purpose; two first went uncaught or unapplied, were corrected and are caught.
 
-**Not verified, and not accepted yet.** The real model has never run. Its Hindi accuracy, speed, memory use, the 0.65 threshold and the false-alarm rate are unknown. D6 requires measuring on your recordings and shipping only if the false alarms are acceptable to you. It is unavailable until the model file is there.
+**Measured on 14 December** with `ggml-large-v3-turbo-q5_0.bin` (574,041,195 bytes, SHA-1 `e050f7970618a659205450ad97eb95a18d69c9ee`, as listed), whisper.cpp 1.9.6, on an Apple M4 Pro with 24 GB. The app's own `speech_check.run` ran on copies of the voice recordings of 12 projects, with no network and no write access to `projects/` (the 201 source files are unchanged).
 
-**To try it (needs your approval):** download `ggml-large-v3-turbo-q5_0.bin` (547 MiB, free) from the whisper.cpp repository on Hugging Face into `models/`.
+The first run found two faults that the stand-in could not show. Both are fixed, with regression tests:
+
+| Fault | Effect | Fix |
+|---|---|---|
+| The program can print half a Devanagari character | The check stopped with a decoding error | Its printout is read as bytes |
+| With `-nt`, and on long audio, the model drops the rest of the clip | 17 of 18 lines over 28 s were flagged | No `-nt`; lines over 15 s are cut at pauses, then joined |
+
+Longest piece, compared on all 388 lines: 28 s flagged 7, 20 s flagged 5, **15 s flagged 2**, 10 s flagged 1 (with three cuts in the middle of speech and about 40% more pieces).
+
+| Figure (15 s, all 12 projects) | Observed |
+|---|---|
+| Lines and audio | 388 lines, 4706 s (78 min) |
+| Time | about 600 s, 7.8 times faster than real time; 28 to 68 s a project |
+| Peak memory | 926 MB (peak footprint of `whisper-cli`) |
+| Likeness to the caption | median 0.940, 5th percentile 0.830; 14 lines under 0.8 |
+| Character difference from the script | 10.1% (spelling, digits, English words and recognition errors together) |
+| Flagged at 0.65 | 2 of 388 (0.5%) |
+
+Of the two flags, one is a false alarm: the model skipped the rest of a 14.7 s line that it heard in full with 10 s pieces. The other (a 5.6 s exclamation) is unclear from the text and needs your ear. So false alarms are 1 or 2 in 388.
+
+**What it can catch,** simulated on the heard text, not on altered audio: the wrong line, 388 of 388; the second half missing, 304 of 387; the last third missing, only 22 of 380. It finds gross errors. It is not a proofreader, and a line that passes may still have a wrong word.
+
+**Threshold and spelling rules: unchanged.** `ALIKE = 0.65` and `_plain()` caused no clear false alarm, and raising the threshold would mostly add flags for spelling. A larger model is not needed for this purpose.
+
+**Not verified:** nobody listened to the recordings, so there is no true accuracy figure and no count of faults the check missed. One machine, one voice source.
+
+**Recommendation:** accept PE5.3 as a free check for gross errors.
 
 ### DQ: drama quality (proposed, D3)
 

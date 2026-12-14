@@ -30,12 +30,12 @@ def transcribe(files: List[Path], language: str = "hi", timeout: int = 3600) -> 
         raise RuntimeError(why)
     if not files:
         return []
-    args = [CLI, "-m", str(MODEL), "-l", language, "-nt", "-np", "-otxt"]
+    args = [CLI, "-m", str(MODEL), "-l", language, "-np", "-otxt"]     # not -nt: it drops the rest of longer audio
     for f in files:
         args += ["-f", str(f)]
-    done = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+    done = subprocess.run(args, capture_output=True, timeout=timeout)        # bytes: it can print half a character
     if done.returncode != 0:
-        raise RuntimeError(f"The speech model could not run: {done.stderr.strip()[-300:]}")
+        raise RuntimeError(f"The speech model could not run: {done.stderr.decode(errors='replace').strip()[-300:]}")
     heard = []
     for f in files:
         out = Path(f"{f}.txt")

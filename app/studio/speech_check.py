@@ -13,7 +13,8 @@ from app.media import ffmpeg as media
 from app.media import transcribe
 from app.studio import storage
 
-ALIKE = 0.65        # below this likeness a line is flagged; to be tuned on real recordings
+ALIKE = 0.65        # below this likeness a line is flagged; measured on real Hindi recordings (completion plan, PE5.3)
+LONGEST = 15.0      # seconds heard at once: the recogniser skips words in longer audio
 
 
 def _plain(text: str) -> str:
@@ -28,6 +29,26 @@ def likeness(written: str, heard: str) -> float:
     if not a and not b:
         return 1.0
     return difflib.SequenceMatcher(None, a, b, autojunk=False).ratio()
+
+
+def _pieces(wav, seconds: float) -> list:
+    """(start, end) stretches no longer than LONGEST, cut in the middle of a pause where there is one."""
+    if seconds <= LONGEST:
+        return [(0.0, seconds)]
+    log = media._analyse(wav, ["-af", "silencedetect=n=-35dB:d=0.25", "-vn"])
+    starts = [float(x) for x in re.findall(r"silence_start: (-?[\d.]+)", log)]
+    ends = [float(x) for x in re.findall(r"silence_end: ([\d.]+)", log)]
+    pauses = [(a + b) / 2 for a, b in zip(starts, ends, strict=False)]
+    at = [0.0]
+    while seconds - at[-1] > LONGEST:
+        fits = [p for p in pauses if at[-1] + LONGEST / 3 < p <= at[-1] + LONGEST]
+        at.append(max(fits) if fits else at[-1] + LONGEST)
+    return list(zip(at, at[1:] + [seconds], strict=True))
+
+
+def _cut(src, start: float, seconds: float, dst) -> None:
+    media.run(["-ss", f"{start:.3f}", "-i", str(src), "-t", f"{max(0.1, seconds):.3f}",
+               "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", str(dst)])
 
 
 def _lines(d: dict) -> list:
@@ -55,15 +76,23 @@ def run(slug: str, progress=None) -> dict:
     work = pdir / "work" / "speech-check"
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
-    cuts = []
+    cuts, owner = [], []                # a long line is heard in pieces; owner says whose each piece is
     for n, r in enumerate(rows):
         cut = work / f"{n:04}.wav"
-        media.run(["-ss", f"{r['start']:.3f}", "-i", str(pdir / r["audio"]), "-t", f"{max(0.1, r['end'] - r['start']):.3f}",
-                   "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", str(cut)])
-        cuts.append(cut)
+        _cut(pdir / r["audio"], r["start"], r["end"] - r["start"], cut)
+        pieces = _pieces(cut, r["end"] - r["start"])
+        for k, (start, end) in enumerate(pieces):
+            piece = cut
+            if len(pieces) > 1:
+                piece = work / f"{n:04}-{k:02}.wav"
+                _cut(cut, start, end - start, piece)
+            cuts.append(piece)
+            owner.append(n)
     if progress:
-        progress(f"Listening to {len(cuts)} line(s) on this computer…")
-    heard = transcribe.transcribe(cuts)
+        progress(f"Listening to {len(rows)} line(s) on this computer…")
+    heard = [""] * len(rows)
+    for n, text in zip(owner, transcribe.transcribe(cuts), strict=True):
+        heard[n] = f"{heard[n]} {text}".strip()
     flagged = []
     for r, text in zip(rows, heard, strict=True):
         score = likeness(r["written"], re.sub(r"\[[^\]]*\]|\([^)]*\)", " ", text))        # "[music]" and the like

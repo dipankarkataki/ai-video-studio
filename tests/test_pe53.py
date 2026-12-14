@@ -6,6 +6,7 @@ import sys
 
 import pytest
 
+from app.media import ffmpeg as media
 from app.media import transcribe
 from app.studio import speech_check, storage
 from conftest import TTS_CALLS
@@ -25,6 +26,8 @@ with open(home / "asked.json", "a") as f:
         with wave.open(p) as w:
             shapes.append([w.getframerate(), w.getnchannels(), round(w.getnframes() / w.getframerate(), 2)])
     f.write(json.dumps({{"args": args, "shapes": shapes}}) + "\\n")
+sys.stdout.buffer.write("क".encode()[:2])          # the real program can print half a character
+sys.stdout.flush()
 if (home / "broken").exists():
     sys.exit("model file is damaged")
 heard = json.loads((home / "heard.json").read_text(encoding="utf-8"))
@@ -99,3 +102,35 @@ def test_a_video_without_a_voice_is_refused(studio, web, whisper):
     storage.create_project("silent", {"topic": "x"})
     r = web.post("/api/projects/silent/speech-check")
     assert r.status_code == 409 and "Record the voice" in r.json()["detail"]
+
+
+def _spoken(path, *parts):
+    """A recording of tones (speech) and silences: parts are (seconds, tone)."""
+    args, labels = [], ""
+    for i, (seconds, tone) in enumerate(parts):
+        source = f"sine=frequency=300:sample_rate=16000:duration={seconds}" if tone else f"anullsrc=r=16000:cl=mono:d={seconds}"
+        args += ["-f", "lavfi", "-t", str(seconds), "-i", source]
+        labels += f"[{i}:a]"
+    media.run([*args, "-filter_complex", f"{labels}concat=n={len(parts)}:v=0:a=1", str(path)])
+
+
+def test_a_long_line_is_cut_at_its_pauses(tmp_path):
+    wav = tmp_path / "line.wav"
+    _spoken(wav, (11, True), (1, False), (9, True), (1, False), (6, True))
+    got = speech_check._pieces(wav, 28.0)
+    assert [a for a, _ in got] == pytest.approx([0, 11.5, 21.5], abs=0.2) and got[-1][1] == 28.0
+    assert all(end - start <= speech_check.LONGEST for start, end in got)
+    assert [a for a, _ in got[1:]] == [b for _, b in got[:-1]]                               # nothing left out
+    _spoken(wav, (32, True))                                                                 # no pause to cut at
+    assert speech_check._pieces(wav, 32.0) == [(0.0, 15.0), (15.0, 30.0), (30.0, 32.0)]
+    assert speech_check._pieces(wav, 15.0) == [(0.0, 15.0)]
+
+
+def test_the_pieces_of_a_line_are_put_back_together(studio, voiced, whisper, monkeypatch):
+    whisper("अ")
+    monkeypatch.setattr(speech_check, "LONGEST", 0.4)
+    got = speech_check.run(voiced)
+    asked = json.loads((whisper.home / "asked.json").read_text().splitlines()[0])
+    assert "-nt" not in asked["args"]                                        # -nt loses the rest of longer audio
+    assert len(asked["shapes"]) > got["lines"] and all(seconds <= 0.45 for _, _, seconds in asked["shapes"])
+    assert sum(len(f["heard"].split()) for f in got["flagged"]) == len(asked["shapes"])

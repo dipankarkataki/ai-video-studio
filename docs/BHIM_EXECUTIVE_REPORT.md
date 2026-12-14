@@ -4,7 +4,8 @@
 
 ## Before you next start the app
 
-- **Your database will be migrated.** Migrations 004, 005 and 006 run by themselves at start-up. They only add tables and columns, and ran twice on a throwaway Postgres 18; they have never run on yours. Back it up first if you want a way back.
+- **Your database will be migrated.** Migrations 004, 005 and 006 run by themselves at start-up. They only add tables and columns.
+- **There is a backup to go back to:** `backups/pre-migrations-004-006-20261214-143943.sql`, SHA-256 `74bc7a3f91db94072c14f54883b1bc91716e95eca0e9b26cb07b4e4254cd7f67`. Restored into a throwaway Postgres 18, all 15 tables had the same row counts as the live database; the three migrations then applied to that copy, a second run did nothing, and no row count changed except the migration list. Your live database was only read.
 - **The publishing kit call now asks for more** (three thumbnail ideas, series ideas, an ending line). Same single call, slightly more output.
 - **Opening Grow can add a concern** about the script reviewer if its predictions are 5 or more points off over 10 or more videos. It changes no instruction.
 
@@ -67,7 +68,7 @@ Improvements: the full suite went from about 28 minutes to about 5 (four paralle
 
 | Gate | What it needs |
 |---|---|
-| D6: voice against captions (PE5.3) | Download `ggml-large-v3-turbo-q5_0.bin` (about 547 MiB), then measure it on Hindi. Not accepted until then |
+| D6: voice against captions (PE5.3) | Your acceptance. The model is downloaded and measured: 2 of 388 real lines flagged ([figures](BHIM_ADVANCED_AI_DRAMA_COMPLETION_PLAN.md#pe53-verification)) |
 | D5: music | Licensed tracks in `assets/music/`; it is empty |
 | A2: one real production | About $13 likely at 15 minutes, $17 at 20; ceilings $85 and $113. Past estimates ran about 22% low |
 | Optional | M1 T03 catch-up reviews, M2 T12 live evaluation, PE7 local or cloud picture comparison, billing reconciliation |
@@ -81,5 +82,11 @@ Improvements: the full suite went from about 28 minutes to about 5 (four paralle
 - YouTube guidance was read on 14 December 2026 and is marked due after 90 days.
 - Two differences from YouTube's pages, not changed: it recommends 3840×2160 thumbnails (the studio makes 1280×720), and it does not require the "altered content" label for clearly unrealistic content (the studio says to mark it).
 - Do not turn on Economy batches: resume can still bill twice, and that fix is not authorized yet.
+
+## Added after the milestones (14 December)
+
+- **Speech model:** downloaded to `models/` and checksum-verified. Measured on copies of 12 projects: 388 lines in about 600 s, 926 MB peak memory, 2 flagged (1 a false alarm, 1 unclear).
+- **Two faults it exposed, fixed:** the check crashed on a half-printed character, and long lines lost most of their text (17 of 18 lines over 28 s were wrongly flagged).
+- **Limit:** it catches a wrong line or often a missing half, but usually not a missing last third.
 
 No blocker stops the work that was authorized; what remains is the list under "Waiting on you".

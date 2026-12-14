@@ -67,14 +67,46 @@ def finished(slug: str, entry_id: str) -> None:
     storage.update(slug, fn)
 
 
+WAITING = ("queued", "held")          # held: its turn came while the queue was paused
+
+
+def has(slug: str, entry_id: str) -> bool:
+    return any(e["id"] == entry_id for e in entries(slug))
+
+
+def duplicate(slug: str, call: Call) -> Optional[dict]:
+    """An identical step already waiting or running."""
+    return next((e for e in entries(slug) if call.same(e)), None)
+
+
+def hold(slug: str, entry_id: str) -> None:
+    def fn(d):
+        for e in d.get("saved_queue") or []:
+            if e["id"] == entry_id:
+                e["state"] = "held"
+    storage.update(slug, fn)
+
+
+def cancel(slug: str, entry_id: str) -> Optional[dict]:
+    """Take one waiting step out. None if it is not there or has already started."""
+    gone: List[dict] = []
+
+    def fn(d):
+        rows = d.get("saved_queue") or []
+        gone.extend(e for e in rows if e["id"] == entry_id and e["state"] in WAITING)
+        d["saved_queue"] = [e for e in rows if e not in gone]
+    storage.update(slug, fn)
+    return gone[0] if gone else None
+
+
 def take_waiting(slug: str) -> List[dict]:
     """The steps that never started, removed from the saved queue for the caller to queue again (once)."""
     taken: List[dict] = []
 
     def fn(d):
         rows = d.get("saved_queue") or []
-        taken.extend(e for e in rows if e["state"] == "queued")
-        d["saved_queue"] = [e for e in rows if e["state"] != "queued"]
+        taken.extend(e for e in rows if e["state"] in WAITING)
+        d["saved_queue"] = [e for e in rows if e["state"] not in WAITING]
     storage.update(slug, fn)
     return sorted(taken, key=lambda e: (e.get("priority", 0), e["at"]))
 

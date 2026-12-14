@@ -72,7 +72,8 @@ def videos() -> List[str]:
             d = storage.load(slug)
             job = d.get("job") or {}
             cut = job.get("state") == "error" and job.get("interrupted") and _fresh(job.get("updated_at"))
-            waiting = [e for e in d.get("saved_queue") or [] if e.get("state") == "queued" and _fresh(e.get("at"))]
+            waiting = [] if d.get("queue_paused") else [
+                e for e in d.get("saved_queue") or [] if e.get("state") in ("queued", "held") and _fresh(e.get("at"))]
             if waiting and not jobs.busy(slug) and not cut:
                 with _by_itself():
                     if jobs.requeue(slug):
@@ -94,7 +95,8 @@ def videos() -> List[str]:
             storage.log(slug, f"Resuming '{job.get('name')}' by itself after an interruption (try {n + 1} of {MAX_TRIES})")
             with _by_itself():
                 pipeline.resume(slug)                  # the cut step first, from its checkpoint…
-                jobs.requeue(slug)                     # …then what was waiting behind it
+                if not d.get("queue_paused"):
+                    jobs.requeue(slug)                 # …then what was waiting behind it
             done.append(slug)
         except Exception as e:  # noqa: BLE001 - one video must not stop the others
             log.warning("[%s] could not resume: %s", slug, e)

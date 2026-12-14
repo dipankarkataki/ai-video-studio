@@ -2,6 +2,7 @@
 
 ## Unreleased — Tracking, failure reasons and agent memory
 
+- **Pause and tidy the queue.** Hold what is waiting, remove one waiting step, and an identical step is never queued twice. A picture step that waited through a restart draws only what is still missing.
 - **Queued steps survive a restart** and run once; stopped ones stay stopped.
 - **Production report before final approval:** one verdict and every open point on the review step.
 - **Music per scene** from your own files, chosen by you or matched by mood, with the source and licence noted for each file.

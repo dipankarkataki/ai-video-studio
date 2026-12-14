@@ -239,6 +239,33 @@ def production_report(slug: str):
     return readiness.report(_load(slug))
 
 
+@router.get("/api/projects/{slug}/queue")
+def queue(slug: str):
+    _load(slug)
+    return pipeline.queue_of(slug)
+
+
+@router.post("/api/projects/{slug}/queue/pause")
+def pause_queue(slug: str):
+    _load(slug)
+    pipeline.pause_queue(slug)
+    return pipeline.queue_of(slug)
+
+
+@router.post("/api/projects/{slug}/queue/continue")
+def continue_queue(slug: str):
+    _load(slug)
+    return {"queued": pipeline.continue_queue(slug), **pipeline.queue_of(slug)}
+
+
+@router.delete("/api/projects/{slug}/queue/{entry_id}")
+def cancel_queued(slug: str, entry_id: str):
+    _load(slug)
+    if not pipeline.cancel_queued(slug, entry_id):
+        raise HTTPException(409, "That step has already started, or is no longer waiting")
+    return pipeline.queue_of(slug)
+
+
 @router.get("/api/projects/{slug}/advice")
 def advice(slug: str):
     return {"tips": advisor.review(_load(slug))}

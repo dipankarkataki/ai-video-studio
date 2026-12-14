@@ -3,7 +3,11 @@
 Callers use `pipeline.<name>`; the names are re-exported here."""
 from app.pipeline.saved import Call
 from app.pipeline.jobs import (
-    requeue,  # noqa: F401
+    requeue,
+    pause_queue,
+    continue_queue,
+    cancel_queued,
+    queue_of,  # noqa: F401
     _channel_brief,
     _log,
     _p,

@@ -84,7 +84,15 @@ def _after_stop(d: dict, why: str = "Stopped by you") -> None:
             t["error"] = why
 
 
-def submit(slug: str, name: str, fn: Callable[[], None]) -> None:
+def submit(slug: str, name: str, fn: Callable[[], None]) -> bool:
+    """Queue a step. False: the very same step is already waiting or running, so it is not queued twice."""
+    if isinstance(fn, saved.Call):
+        same = saved.duplicate(slug, fn)
+        if same and busy(slug):
+            storage.log(slug, f"'{name}' is already waiting or running - not queued a second time")
+            return False
+        if same:                                  # left over from before a restart: this request replaces it
+            saved.cancel(slug, same["id"])
     storage.update(slug, lambda d: d.setdefault("queue", []).append(name))
     entry = saved.add(slug, name, fn, priority=1 if costs.automatic.get() or BY.get() else 0)     # kept across a restart
     import uuid
@@ -93,6 +101,8 @@ def submit(slug: str, name: str, fn: Callable[[], None]) -> None:
     run_id = "v" + uuid.uuid4().hex[:11]
     tracking.run(run_id, "queued", source="video-step", kind=name, name=f"{name} · {slug[:40]}", project=slug)
     tok = (slug, cancel.epoch(slug))   # stopping the project before this job starts cancels it too
+
+    held: list = []
 
     def wrapper():
         try:
@@ -105,14 +115,19 @@ def submit(slug: str, name: str, fn: Callable[[], None]) -> None:
             logs.get(f"job.{name}").info("[%s] project removed while '%s' was running - step ended", slug, name)
         finally:
             _active.pop(slug, None)
-            if not _gone(slug):
+            if not _gone(slug) and not held:
                 saved.finished(slug, entry)          # ended, however it ended (a kill never gets here)
 
     def _run():
         costs.project.set(slug)  # spend made by this job is recorded against this project
         costs.step.set(name)
-        if cancel.stale(tok) or _gone(slug):
-            return                # stopped (or removed) while it was waiting in the queue
+        if cancel.stale(tok) or _gone(slug) or not saved.has(slug, entry):
+            return                # stopped, removed or cancelled while it was waiting in the queue
+        if storage.load(slug).get("queue_paused"):       # kept, and queued again when you continue
+            held.append(True)
+            saved.hold(slug, entry)
+            _unlist(slug, name)
+            return
         cancel.token.set(tok)
         BY.set("")
 
@@ -138,6 +153,7 @@ def submit(slug: str, name: str, fn: Callable[[], None]) -> None:
             fn()
             cancel.check()        # stopped during the last call: report it as stopped, not finished
             _set_job(slug, state="done", message="Finished")
+            saved.finished(slug, entry)          # before the follow-ups, which may rightly queue the same step again
             tracking.run(run_id, "done", source="video-step", kind=name, project=slug)
             _active.pop(slug, None)
             for hook in AFTER_STEP:
@@ -178,6 +194,42 @@ def submit(slug: str, name: str, fn: Callable[[], None]) -> None:
             _log(slug, f"FAILED during '{name}': {str(e)[:200]} (error {eid})")
 
     QUEUE.submit(slug, wrapper)
+    return True
+
+
+def _unlist(slug: str, name: str) -> None:
+    def fn(d):
+        rows = d.get("queue") or []
+        if name in rows:
+            rows.remove(name)
+    storage.update(slug, fn)
+
+
+def pause_queue(slug: str) -> None:
+    """The running step finishes; what waits behind it is held until you continue."""
+    storage.update(slug, lambda d: d.__setitem__("queue_paused", True))
+    _log(slug, "Queue paused")
+
+
+def continue_queue(slug: str) -> List[str]:
+    storage.update(slug, lambda d: d.__setitem__("queue_paused", False))
+    _log(slug, "Queue continued")
+    return [] if busy(slug) else requeue(slug)          # still busy: nothing was held yet, it runs in its turn
+
+
+def cancel_queued(slug: str, entry_id: str) -> bool:
+    """Take one waiting step out of the queue. The running step is stopped with Stop, not here."""
+    got = saved.cancel(slug, entry_id)
+    if got:
+        _unlist(slug, got["name"])
+        _log(slug, f"You removed '{got['name']}' from the queue")
+    return bool(got)
+
+
+def queue_of(slug: str) -> dict:
+    d = storage.load(slug)
+    return {"paused": bool(d.get("queue_paused")),
+            "steps": [{k: e.get(k) for k in ("id", "name", "state", "attempts", "priority", "at")} for e in d.get("saved_queue") or []]}
 
 
 def requeue(slug: str) -> List[str]:
@@ -189,11 +241,27 @@ def requeue(slug: str) -> List[str]:
         if not call:
             storage.log(slug, f"'{e['name']}' was waiting when the studio stopped and is not repeated by itself")
             continue
+        if not _still_needed(slug, call):
+            storage.log(slug, f"'{e['name']}' has nothing left to do - its work is already there")
+            continue
         submit(slug, e["name"], call)
         done.append(e["name"])
     if done:
         storage.log(slug, f"Queued again after the restart: {', '.join(done)}")
     return done
+
+
+DRAWING = {"app.pipeline:generate_images": "image_status", "app.pipeline:generate_clips": "clip_status"}
+
+
+def _still_needed(slug: str, call) -> bool:
+    """A picture or clip step that waited is narrowed to the shots still missing: finished ones are never paid again."""
+    key = DRAWING.get(call.op)
+    if not key or len(call.args) < 2:
+        return True
+    missing = {s["id"] for s in storage.all_shots(storage.load(slug)) if s.get(key) != "done"}
+    call.args[1] = [i for i in call.args[1] if i in missing]
+    return bool(call.args[1])
 
 
 def _gone(slug: str) -> bool:
@@ -212,7 +280,7 @@ def stop(slug: str) -> dict:
     job, queued = d.get("job") or {}, list(d.get("queue") or [])
     running = job.get("state") == "running"
     cancel.stop(slug)
-    storage.update(slug, lambda x: x.update(queue=[], saved_queue=[]))      # stopped stays stopped
+    storage.update(slug, lambda x: x.update(queue=[], saved_queue=[], queue_paused=False))      # stopped stays stopped
     if running and slug in _active:
         _set_job(slug, message="Stopping… (the call already in progress finishes and is kept)")
     elif running:   # the record says running but no worker is alive (e.g. left over) - stopped at once

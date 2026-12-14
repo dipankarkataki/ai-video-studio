@@ -160,6 +160,9 @@ On a video's **Takes** tab, a take that is not in use can be deleted (not while 
 ## What the studio records about its AI calls
 Every paid call's line in the spending ledger also notes which instructions (and which version) it used, what the context was built from, its size and a fingerprint, never the text itself. A video's prediction from the script check is kept as it was when you published it. **Guidelines** now lists every instruction the studio sends.
 
+## How your videos are made
+**Grow** has a card that counts, for each finished video: pictures redrawn and passed by the inspector, takes, time to approval, cost by the ledger and, once linked, what YouTube measured. It compares your later videos with your earlier ones, but only with five or more that have the figure; under that it says *not enough data*.
+
 ## Audio checks
 When the review copy is put together, the quality checks now also go through each scene's sound: lines missing or changed since recording, long silences, clipped voice or effect tracks, effects missing or starting after their scene, and music that is missing, unreadable or too loud. They report only; re-record or change what they name, then re-make the video.
 

@@ -524,3 +524,11 @@ def selfcheck_get():
 @router.post("/api/selfcheck/run")
 def selfcheck_run():
     return _run("selfcheck")
+
+
+@router.get("/api/production")
+def production_learning():
+    """How finished videos were made and how they did. Counted from what the studio holds; no AI."""
+    from app.intelligence import production
+    return production.report(growth.active())
+

@@ -2,6 +2,7 @@
 
 ## Unreleased — Tracking, failure reasons and agent memory
 
+- **Production learning on Grow:** how each video was made and whether that is improving, only when there are enough videos to say.
 - **Every AI call can be traced** to its instructions and versions, context, tokens and cost; predictions are kept as published; all prompts are on the Guidelines page; BHIM's agents now know the channel they work for.
 - **Resume never buys what you turned off.** Fixed: resuming before the first script ran web research on a video made without it, and resuming an interrupted merge wrote a script for the long video itself.
 - **A whole 18-minute production is rehearsed** with a fake Google and five forced stops (`scripts/rehearsal.py`).

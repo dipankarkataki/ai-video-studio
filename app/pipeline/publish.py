@@ -15,6 +15,7 @@ from app.studio import series
 from app.media import sfx
 from app.studio import episodes, part_labels, storage
 from app.pipeline.images import image_or_reword
+from app.core import logs
 from app.pipeline.jobs import _channel_brief, _log, _p, _progress
 
 
@@ -91,6 +92,11 @@ def finalize(slug: str) -> None:
         x.setdefault("log", []).append({"at": time.time(), "event": "Video complete. Working files kept - "
                                         "re-open it to edit; they are deleted only when the project is deleted."})
     storage.update(slug, fn)
+    try:
+        from app.intelligence import production
+        production.keep(slug)            # how it was made, kept for later comparison
+    except Exception as e:  # noqa: BLE001 - counting never matters more than the finished video
+        logs.record("production", e)
     if part_of:
         series.on_part_done(slug)        # an episode of a long story: the series moves on
 

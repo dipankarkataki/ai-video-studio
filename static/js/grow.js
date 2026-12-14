@@ -54,10 +54,12 @@ function growRender() {
     ${yt.connected ? growVideos(g) : ""}
     ${growAttention()}
     ${growSmarter()}
+    ${productionCard()}
     <div class="two-col"><div>${growPlaybook(g)}${yt.connected ? growMarket(g) : ""}</div><div class="side-col">${growReport(g)}${growTrends(ins)}</div></div>`;
   growBind();
   bindInsight();
   loadSmarter();
+  loadProduction();
   loadAttention();
 }
 

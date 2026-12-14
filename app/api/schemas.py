@@ -8,10 +8,15 @@ from app.studio import genres
 from app.studio import series
 
 
+class ArtStyle(BaseModel):
+    art_style: str = Field("", max_length=40)
+
+
 class NewProject(BaseModel):
     topic: str = Field(min_length=3)
     channel_id: Optional[str] = None
     genre: str = genres.DEFAULT_GENRE
+    art_style: str = Field("", max_length=40)  # picture style; "" = the genre's own look
     research: Optional[bool] = None  # None = genre default (facts: yes, fiction: no)
     duration_min: Optional[float] = Field(None, ge=0.5, le=series.MAX_TOTAL_MIN)  # over 30 min → made in parts   # not needed with script_text (measured from it)
     script_text: Optional[str] = Field(None, max_length=300_000)  # the creator's own finished script

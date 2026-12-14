@@ -18,9 +18,9 @@ from app.studio import structure
 from app.studio import readiness
 from app.ai import voices
 from fastapi import APIRouter
-from app.studio import advisor, episodes, policy, preflight, prefs, spend_approval, trash
+from app.studio import advisor, art_styles, episodes, policy, preflight, prefs, spend_approval, trash
 from app.api.deps import _load, _require_idle, _require_stage, _confirm_replace
-from app.api.schemas import NewProject, PlanRequest, Settings
+from app.api.schemas import ArtStyle, NewProject, PlanRequest, Settings
 
 router = APIRouter()
 
@@ -117,7 +117,7 @@ def create(body: NewProject):
             "studio": prefs.snapshot(), "story_mode": mode, "disclaimer": disclaimer, "autopilot": body.autopilot,
             "intro_mode": "channel" if ch and ch.get("intro") else "default",
             "outro_mode": "channel" if ch and ch.get("outro") else "default",
-            "genre": body.genre, "ambience_volume": g["bed"], "channel_id": ch["id"] if ch else None,
+            "genre": body.genre, "art_style": art_styles.known(body.art_style), "ambience_volume": g["bed"], "channel_id": ch["id"] if ch else None,
             "still_seconds": body.still_seconds or _learned_picture_s(body.genre, ch)}}
         if episode:
             base["episode"] = episode["record"]
@@ -140,7 +140,7 @@ def create(body: NewProject):
                      "studio": prefs.snapshot(), "story_mode": mode, "disclaimer": disclaimer, "autopilot": body.autopilot,
                      "intro_mode": "channel" if ch and ch.get("intro") else "default",
                      "outro_mode": "channel" if ch and ch.get("outro") else "default",
-                     "genre": body.genre, "ambience_volume": g["bed"], "channel_id": ch["id"] if ch else None,
+                     "genre": body.genre, "art_style": art_styles.known(body.art_style), "ambience_volume": g["bed"], "channel_id": ch["id"] if ch else None,
                      "still_seconds": body.still_seconds or _learned_picture_s(body.genre, ch)},
         "approvals": {},
         "job": {"state": "idle"},
@@ -316,6 +316,25 @@ def trash_purge(tid: str):
     except FileNotFoundError:
         raise HTTPException(404, "Not in the trash")
     return {"ok": True}
+
+
+@router.post("/api/projects/{slug}/art-style")
+def choose_art_style(slug: str, body: ArtStyle):
+    """The picture style of this video - of every part, for a long one. Draws nothing; pictures already made stay."""
+    d = _load(slug)
+    if body.art_style and not art_styles.known(body.art_style):
+        raise HTTPException(400, "Unknown picture style")
+    main = d["part_of"]["id"] if d.get("part_of") and storage.project_dir(d["part_of"]["id"]).exists() else slug
+    parts = [p["slug"] for p in (_load(main).get("series") or {}).get("parts", []) if p.get("slug")]
+    slugs = [s for s in [main, *parts] if storage.project_dir(s).exists()]
+    for s in slugs:
+        _require_idle(_load(s))
+    drawn = 0
+    for s in slugs:
+        storage.update(s, lambda x: art_styles.apply(x, body.art_style))
+        drawn += art_styles.drawn(_load(s))
+    storage.log(slug, f"Picture style: {art_styles.STYLES[body.art_style][0] if body.art_style else 'Auto'}")
+    return {"ok": True, "drawn": drawn}
 
 
 @router.patch("/api/projects/{slug}/settings")

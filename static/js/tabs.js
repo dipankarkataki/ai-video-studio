@@ -158,6 +158,8 @@ function detailsCard() {
         `<option value="${k}" ${k === (s.image_mode || SYS.prefs?.IMAGE_MODE_DEFAULT || "economy") ? "selected" : ""}>${l}</option>`).join("")}</select></dd>
     <dt>Disclaimer</dt><dd><label class="check" style="margin:0"><input type="checkbox" id="detailDisc" ${s.disclaimer ? "checked" : ""} ${busy() || d.stage === "done" ? "disabled" : ""}> after the intro</label></dd>
     <dt>Genre</dt><dd>${esc(g.label || "")}</dd>
+    ${(SYS.art_styles || []).length ? `<dt>Picture style${longVideo() ? ` <span class="meta">· all parts</span>` : ""}</dt><dd>${esc(SYS.art_styles.find((x) => x.id === s.art_style)?.label || "Auto")}
+      <button class="small ghost" id="detailArt" ${busy() || d.stage === "done" ? "disabled" : ""}>Change</button></dd>` : ""}
     <dt>Language</dt><dd>${esc(style)}</dd>
     <dt>Narrator</dt><dd>${esc(voiceName(s.voice))}</dd>
     <dt>Visuals</dt><dd>${SYS.stills_mode ? "Free stills · zoom/pan" : "AI video clips"}</dd>

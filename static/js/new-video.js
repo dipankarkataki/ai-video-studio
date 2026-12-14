@@ -24,6 +24,7 @@ function renderNewVideo(tplId, fromSlug) {
   const st = { tpl: TEMPLATES.find((t) => t.id === tplId) ? tplId : "short", minutes: 3, own: "", ideas: [], prev: null, mix: [] };
   const candidates = (OVERVIEW.projects || []).filter((p) => !p.part_of && p.stage !== "research" && (p.title_hi || p.stage !== "script"));
   const genreOpts = SYS.genres.map((g) => `<option value="${g.id}">${esc(g.label)}</option>`).join("");
+  const styles = SYS.art_styles || [];      // none until the studio has been restarted with this version
   $("#main").innerHTML = `
     <div class="nv-grid"><div>
       <div class="ph"><div><h1>New video</h1><div class="sub">Describe it once. Everything below is pre-filled from the channel and can be changed later.</div></div></div>
@@ -67,6 +68,8 @@ function renderNewVideo(tplId, fromSlug) {
             <details class="mix" id="mixBox"><summary>＋ Mix in other genres <span class="meta">(up to 2 - tone, look &amp; sounds)</span></summary>
               <div class="chipset" id="mixChips"></div></details>
             <div class="meta" id="mixInfo"></div></div></div>
+          ${styles.length ? `<div class="frow top"><label>Picture style</label><div><div class="styles" id="styleCards" role="radiogroup" aria-label="Picture style"></div>
+            <div class="meta">Recommendations follow the genre. Auto keeps the genre's own look. A saved library character keeps the look it was drawn in.</div></div></div>` : ""}
           <div class="frow"><label for="nStyle">Language</label><select id="nStyle">
             <option value="conversational">Conversational Hindi</option><option value="hinglish">Hinglish</option><option value="shuddh">Shuddh / formal Hindi</option></select></div>
           <div class="frow"><label for="nVoice">Narrator</label><div class="row" style="flex-wrap:nowrap"><select id="nVoice" class="grow"></select>
@@ -116,10 +119,13 @@ function renderNewVideo(tplId, fromSlug) {
       renderMix(); update();
     }));
   };
+  const renderStyles = () => {
+    if (styles.length) styleCards($("#styleCards"), $("#nGenre").value, st.art || "", (id) => { st.art = id; renderStyles(); });
+  };
   const setGenre = (id) => {
     const ids = genreIds(id);
     if (!ids.length) return false;
-    $("#nGenre").value = ids[0]; st.mix = ids.slice(1); renderMix(); genreChanged();
+    $("#nGenre").value = ids[0]; st.mix = ids.slice(1); renderMix(); renderStyles(); genreChanged();
     return true;
   };
   const minutes = () => (st.own ? st.own.split(/\s+/).length / genre().wpm : parseFloat($("#nDur").value) || st.minutes);
@@ -274,7 +280,7 @@ function renderNewVideo(tplId, fromSlug) {
   $$(".tpl").forEach((b) => (b.onclick = () => pickTpl(b.dataset.tpl)));
   $$("#lenChips [data-len]").forEach((b) => (b.onclick = () => { st.minutes = +b.dataset.len; $("#nDur").value = ""; update(); }));
   $("#nDur").oninput = update;
-  $("#nGenre").onchange = () => { renderMix(); genreChanged(); };
+  $("#nGenre").onchange = () => { renderMix(); renderStyles(); genreChanged(); };
   $("#nVoice").onchange = update;
   $("#nResearch").onchange = update;
   chSel.onchange = applyChannel;
@@ -358,7 +364,7 @@ function renderNewVideo(tplId, fromSlug) {
     try {
       const r = await api("POST", "/api/projects", {
         topic, duration_min: script ? null : dur, script_text: script || null, language_style: $("#nStyle").value,
-        genre: genre().id, research: $("#nResearch").checked, channel_id: chSel.value || null,
+        genre: genre().id, art_style: st.art || "", research: $("#nResearch").checked, channel_id: chSel.value || null,
         audience: $("#nAud").value, notes: $("#nNotes").value, voice: $("#nVoice").value,
         continue_from: st.tpl === "episode" && st.prev ? st.prev.slug : null,
         still_seconds: $("#nStill") ? +$("#nStill").value : null,
@@ -373,8 +379,10 @@ function renderNewVideo(tplId, fromSlug) {
 
   $("#nVoice").innerHTML = voiceOptions(SYS.genres[0].voice, SYS.genres[0].id);
   renderMix();
+  renderStyles();
   genreChanged();
   applyChannel();
+  renderStyles();
   pickTpl(st.tpl);
   if (fromSlug) { $("#epFrom").value = fromSlug; pickPrev(fromSlug); }
   // an idea picked on the Grow page ("Make this video")
@@ -442,3 +450,34 @@ async function loadChannels() {
   return CHANNELS;
 }
 
+
+// ------------------------------------------------------------------ picture styles
+function styleCards(box, genre, chosen, pick) {
+  const g = genreIds(genre)[0] || "", rank = (x) => (x.best.includes(g) ? 0 : x.also.includes(g) ? 1 : 2);
+  const card = (id, label, about, tag, sample) => `<button type="button" class="style-card ${chosen === id ? "on" : ""}" data-art="${id}" role="radio" aria-checked="${chosen === id}">
+    ${sample ? `<img src="${sample}" alt="Example of the ${esc(label)} style" loading="lazy">` : `<span class="no-sample">${id ? "No example yet" : "Genre's own"}</span>`}
+    <b>${esc(label)}</b><span class="meta">${esc(about)}</span>${tag ? `<span class="tag">${tag}</span>` : ""}</button>`;
+  box.innerHTML = card("", "Auto", "The look made for this genre", "", null) + [...SYS.art_styles].sort((a, b) => rank(a) - rank(b))
+    .map((x) => card(x.id, x.label, x.about, ["★ Recommended", "Also suits", ""][rank(x)], x.sample)).join("");
+  $$("[data-art]", box).forEach((b) => (b.onclick = () => pick(b.dataset.art)));
+}
+
+// Asks which style to draw in. Gives back the id ("" = Auto), or null when closed without choosing.
+function askPictureStyle(genre, current, action) {
+  return new Promise((done) => {
+    const box = document.createElement("dialog");
+    box.className = "style-ask";
+    box.innerHTML = `<h3>Choose the picture style</h3>
+      <div class="meta">Characters, scene pictures and the thumbnail are drawn this way. You can see and change it later under Details.</div>
+      <div class="styles" role="radiogroup" aria-label="Picture style"></div>
+      <div class="row style-ask-foot"><span class="grow"></span><button type="button" class="ghost" data-no>Cancel</button><button type="button" class="primary" data-yes>${esc(action)}</button></div>`;
+    document.body.appendChild(box);
+    let chosen = current || "", result = null;
+    const draw = () => styleCards($(".styles", box), genre, chosen, (id) => { chosen = id; draw(); });
+    box.addEventListener("close", () => { box.remove(); done(result); });
+    $("[data-no]", box).onclick = () => box.close();
+    $("[data-yes]", box).onclick = () => { result = chosen; box.close(); };
+    draw();
+    box.showModal();
+  });
+}

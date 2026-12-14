@@ -77,7 +77,28 @@ function bind() {
     && act(() => api("POST", `${P}/back-to-script`)));
   on("#backImages", () => confirm("Go back to the pictures? You can edit scenes there. A new test video (paid) is made when you approve the pictures again.")
     && act(() => api("POST", `${P}/back-to-images`)));
-  on("#approveVoice", () => act(async () => { await saveSettings(); return api("POST", `${P}/voice/approve`); }, "Planning shots & drawing the test image…"));
+  on("#approveVoice", async () => {
+    const s = data.settings, drawn = (data.script?.scenes || []).some((sc) => (sc.shots || []).some((sh) => sh.image));
+    let art = null;     // asked once, before the first picture of a video is drawn
+    if ((SYS.art_styles || []).length && !s.art_asked && !drawn) {
+      art = await askPictureStyle(s.genre, s.art_style, "Draw the test picture");
+      if (art === null) return;
+    }
+    await act(async () => {
+      if (art !== null) await api("POST", `${P}/art-style`, { art_style: art });
+      await saveSettings();
+      return api("POST", `${P}/voice/approve`);
+    }, "Planning shots & drawing the test image…");
+  });
+  on("#detailArt", async () => {
+    const art = await askPictureStyle(data.settings.genre, data.settings.art_style, "Use this style");
+    if (art === null) return;
+    await act(async () => {
+      const r = await api("POST", `${P}/art-style`, { art_style: art });
+      if (r.drawn) toast(`${r.drawn} picture(s) already drawn keep the old look until you redraw them (redrawing is paid).`);
+      return r;
+    });
+  });
   const pr = $("#pronRows");
   if (pr) pr.addEventListener("input", () => {
     const rows = $$(".pron-row", pr);

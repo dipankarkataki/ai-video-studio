@@ -5,7 +5,7 @@ from typing import Optional
 from app.intelligence import predictions
 from app.studio import dialogue
 from app.studio import part_labels
-from app.studio import genres
+from app.studio import art_styles, genres
 from app.ai import llm
 from app.studio import characters, series
 from app.studio import lessons
@@ -54,6 +54,7 @@ def write_script(slug: str, feedback: str = "", scenes: Optional[list] = None) -
     d = storage.load(slug)
     s = d["settings"]
     source = _p(slug) / "script" / "source-script.md"
+    art = art_styles.instruction(s.get("art_style", ""))
     scoped = bool(feedback and scenes and d.get("script")
                   and all(any(sc["id"] == i for sc in d["script"]["scenes"]) for i in scenes))
     if source.exists() and not scoped:  # the creator's own script: keep their words, add the production layer
@@ -66,7 +67,7 @@ def write_script(slug: str, feedback: str = "", scenes: Optional[list] = None) -
             notes = (notes + "\n" + g_line).strip()
         _record_intake(slug, und, notes)
         script = llm.adapt_script(und["text"], s["language_style"], genre=s.get("genre", ""),
-                                  notes=notes, channel_brief=_channel_brief(d), feedback=feedback,
+                                  notes=f"{notes}\n\n{art}".strip(), channel_brief=_channel_brief(d), feedback=feedback,
                                   on_progress=lambda m: _progress(slug, 0, 1, m))
         chk = script.get("source_check") or {}
         _log(slug, f"Your script adapted: {chk.get('words_kept', 0):.1%} of your words kept"
@@ -88,7 +89,7 @@ def write_script(slug: str, feedback: str = "", scenes: Optional[list] = None) -
         asked = calibration.words_to_ask(int(s["duration_min"] * genres.get(s.get("genre"))["wpm"]), s.get("genre", ""))
         script = llm.generate_script(
             topic=d["topic"], duration_min=s["duration_min"], language_style=s["language_style"],
-            audience=s.get("audience", ""), research_brief=research, notes=s.get("notes", ""),
+            audience=s.get("audience", ""), research_brief=research, notes=f'{s.get("notes", "")}\n\n{art}'.strip(),
             previous=_script_for_llm(d.get("script")) if feedback else None, feedback=feedback,
             genre=s.get("genre", ""), channel_brief=_channel_brief(d, "script"),
             **_structure(d),
@@ -98,6 +99,10 @@ def write_script(slug: str, feedback: str = "", scenes: Optional[list] = None) -
                                       sum(len((sc.get("narration_hi") or "").split()) for sc in script.get("scenes", [])))
     script = series.inherit_script(d, script)  # a later part of a long video: same look, same characters
     script = characters.apply(d, script)       # characters you chose from the channel's library
+    if art:     # the chosen picture style; a look you edited on the script step stays through later rewrites
+        script["style_bible"] = (d.get("script") or {}).get("style_bible") or art_styles.bible(s["art_style"])
+    if (d.get("script") or {}).get("style_auto"):       # so that choosing Auto later can still put it back
+        script["style_auto"] = d["script"]["style_auto"]
     char_ids = [c["id"] for c in script.get("characters", [])]
     g = genres.get(s.get("genre"))
     for i, sc in enumerate(script["scenes"], 1):

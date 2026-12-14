@@ -7,7 +7,7 @@ a picture.
 import re
 from typing import List, Optional
 
-from app.studio import storage
+from app.studio import framing, storage
 
 KINDS = {"character_mismatch": "A character does not look like their sheet", "duplicate_person": "A character appears twice",
          "wrong_people_count": "A main character is missing or doubled", "out_of_place": "Something does not belong in the place"}
@@ -150,4 +150,4 @@ def report(d: dict) -> dict:
         first = {c: v for c, v in first.items() if c not in theirs}
     return {"shots": shots, "checked": checked, "not_checked": shots - checked, "findings": findings, "changes": changes,
             "characters": sorted((p for p in people.values() if p["shots"]), key=lambda p: (-p["mismatches"], p["name"])),
-            "places": sorted(places.values(), key=lambda p: (-p["mismatches"], p["name"]))}
+            "places": sorted(places.values(), key=lambda p: (-p["mismatches"], p["name"])), "framing": framing.check(d)}

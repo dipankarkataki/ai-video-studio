@@ -13,6 +13,8 @@ PART_B_MARKER = "=== PART B"
 
 # The camera moves the editor can really perform on a still picture. The planner's `camera` field must be one of these.
 CAMERAS = ("push_in", "pull_out", "pan_left", "pan_right", "tilt_up", "tilt_down", "static")
+SHOT_TYPES = ("wide", "medium", "close_up", "extreme_close_up")          # how a picture is framed (DQ.2)
+ANGLES = ("eye_level", "low", "high", "over_shoulder", "pov", "top_down")
 
 ASSEMBLY_GUIDE = """VIDEO ASSEMBLY AND CINEMATIC MOTION - how still pictures become a film, not a slideshow.
 

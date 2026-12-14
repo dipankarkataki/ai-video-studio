@@ -2,7 +2,7 @@
 
 13 December 2026, at commit `124fea6`. **The authoritative completion plan. It authorizes nothing by itself.** Each milestone needs its own authorization under [the engineering protocol](BHIM_AEP.md).
 
-**Status:** decisions D1 to D6 approved. **F1 is accepted and closed**, verified with fakes only ([report](#f1-verification)). **F2 is accepted and closed** (commit `1bcf72e`, [report](#f2-verification)). **PE2.1 is accepted and closed** (commit `a7ec890`, [report](#pe21-verification)). **PE2.2 is accepted and closed** (commit `e5c77df`, verified with fakes only, [report](#pe22-verification)). **PE2.3 is accepted and closed** (commit `ecea5a2`), verified with fakes only ([report](#pe23-verification)). **PE2.4 is accepted and closed**, verified with fakes only ([report](#pe24-verification)). **PE3.1 is accepted and closed**, verified with fakes only ([report](#pe31-verification)). **PE3.2 is complete**, verified with fakes only ([report](#pe32-verification)), self-accepted under the owner's directive of 14 December. **PE3.3 is complete**, verified with fakes only ([report](#pe33-verification)), self-accepted. **DQ.1 is complete**, verified with fakes only ([report](#dq1-verification)), self-accepted. Economy stays switched off until separately authorized.
+**Status:** decisions D1 to D6 approved. **F1 is accepted and closed**, verified with fakes only ([report](#f1-verification)). **F2 is accepted and closed** (commit `1bcf72e`, [report](#f2-verification)). **PE2.1 is accepted and closed** (commit `a7ec890`, [report](#pe21-verification)). **PE2.2 is accepted and closed** (commit `e5c77df`, verified with fakes only, [report](#pe22-verification)). **PE2.3 is accepted and closed** (commit `ecea5a2`), verified with fakes only ([report](#pe23-verification)). **PE2.4 is accepted and closed**, verified with fakes only ([report](#pe24-verification)). **PE3.1 is accepted and closed**, verified with fakes only ([report](#pe31-verification)). **PE3.2 is complete**, verified with fakes only ([report](#pe32-verification)), self-accepted under the owner's directive of 14 December. **PE3.3 is complete**, verified with fakes only ([report](#pe33-verification)), self-accepted. **DQ.1 is complete**, verified with fakes only ([report](#dq1-verification)), self-accepted. **DQ.2 is complete**, verified with fakes only ([report](#dq2-verification)), self-accepted. Economy stays switched off until separately authorized.
 
 This is the one place for what remains. It replaces the PE2–PE8 outline in [the production engine roadmap](BHIM_PRODUCTION_ENGINE_ROADMAP.md), which stays as the record of PE0 and PE1. It does not change [the master implementation roadmap](BHIM_IMPLEMENTATION_ROADMAP.md), which is on hold.
 
@@ -379,6 +379,17 @@ Long videos hand the copies to each part.
 - Verified with fakes only. Whether the writer follows the structure, and whether the review judges it well, needs a paid sample.
 - The thresholds (35-70% dialogue, two minutes of narrator) are judgement, not measured from your videos.
 - For a video in parts, arcs are not judged across parts.
+
+#### DQ.2 verification
+
+**What exists now.** The shot planner returns `shot_type`, `angle` and `location` for each shot in its one call; they are stored on the shot and shown in the scene plan. `app/studio/framing.py` flags, per scene, neighbouring shots with the same size, angle and people, and scenes of four or more shots where one size is three quarters or more. Older plans are read from the picture descriptions.
+
+**Results.** Full suite from a fresh copy: 916 passed (911 before and 5 new in `tests/test_dq2.py`), no failures or skips, no outside network calls; `ruff` and JavaScript syntax clean. Browser, isolated copy: 11 of 11 at 1280, 1440 and 390 px, no page errors. 11 protections were broken on purpose; the first run missed one, a test was added and all are caught. Real data and paid media unchanged.
+
+**Limits.**
+- Verified with fakes only. It judges the plan, not the drawn picture.
+- Reading older descriptions is by keywords; a shot that says nothing is left unjudged.
+- It reports; it does not replan a scene.
 
 ### PE4: saved queue and Monitor
 

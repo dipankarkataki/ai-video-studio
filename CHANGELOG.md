@@ -2,6 +2,7 @@
 
 ## Unreleased — Tracking, failure reasons and agent memory
 
+- **Shot size, angle and place are planned with each shot,** and repetitive framing is listed per scene on the Continuity tab. No extra AI call.
 - **Screenplay structure for long stories.** Three acts and timed turns are given to the script writer and checked by the script review, in the same two calls. The script step shows the plan and what the draft does before you approve.
 - **Continuity report.** A new tab on each video lists what differs, by shot, character and place. It never changes a picture and costs nothing. The test picture's inspection is now kept (it was dropped).
 - **Saved outfits, places and props.** Name them once per channel; the shot planner picks them by name in its usual call. A named variant is a deliberate change (the picture checker is told, so it doesn't pay for a redraw); anything else uses the usual look. The channel page now fits beside the BHIM panel.

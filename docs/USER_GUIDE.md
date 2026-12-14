@@ -136,6 +136,9 @@ Each channel keeps a library of characters.
 ### 🎬 Screenplay structure (long stories)
 For a story of 10 minutes or more, the script is written to three acts with timed turns, and the script step shows the plan beside what the draft does: how much the characters speak, who drops out, long stretches of narrator alone, and (from the script check) which turns and character arcs it found. It only advises; you still decide. A long video made in parts plans its acts across the parts.
 
+### 🎥 Framing
+Each planned shot notes its size (wide to extreme close-up), camera angle and place. The **Continuity** tab lists scenes where neighbouring shots are framed the same or one size dominates, and the scene plan file shows each shot's framing.
+
 ### 🔎 Continuity report
 Each video has a **Continuity** tab: pictures where the inspector found a character, or something in the place, not matching (by shot, character and place), and outfits that change between scenes or earlier episodes without a saved variant. It only reads: nothing is redrawn, and it costs nothing. Pictures the inspector did not look at are counted, not assumed fine.
 

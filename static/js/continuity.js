@@ -20,8 +20,20 @@ function continuityBody() {
       <div class="meta">${r.checked} of ${r.shots} pictures were looked at by the picture inspector${r.not_checked ? `; ${r.not_checked} were not (not drawn yet, reused, rolled back, or the inspector was off), so problems there would not show here` : ""}. This report never changes a picture.</div></div>
     <div class="card"><h3>In the pictures (${r.findings.length})</h3>${r.findings.map(finding).join("") || `<div class="meta">No mismatch was found in the pictures looked at.</div>`}</div>
     <div class="card"><h3>In the plan's wording (${r.changes.length})</h3>${r.changes.map(change).join("") || `<div class="meta">No unexplained change between scenes or earlier videos.</div>`}</div>
+    ${framingCard(r.framing)}
     ${r.characters.length ? `<div class="card"><h3>By character</h3>${tally(r.characters)}</div>` : ""}
     ${r.places.length ? `<div class="card"><h3>By place</h3>${tally(r.places, (x) => ` · scene${x.scenes.length === 1 ? "" : "s"} ${x.scenes.join(", ")}`)}</div>` : ""}`;
+}
+
+function framingCard(f) {
+  if (!f || !f.shots) return "";
+  const nice = (s) => s.replaceAll("_", " ");
+  const row = (s) => `<div class="cont-row"><div><b>Scene ${s.scene}</b> <span class="meta">${esc(Object.entries(s.types).map(([k, n]) => `${n} ${nice(k)}`).join(", "))}</span>
+      <div class="meta">${s.notes.map(esc).join("<br>")}</div></div></div>`;
+  const flagged = f.scenes.filter((s) => s.notes.length);
+  return `<div class="card"><h3>Framing (${flagged.length} scene${flagged.length === 1 ? "" : "s"} to look at)</h3>
+    <div class="meta">${f.known} of ${f.shots} shots say or show how they are framed. Judged from the plan, not the pictures.</div>
+    ${flagged.map(row).join("") || `<div class="meta">No repetitive framing found.</div>`}</div>`;
 }
 
 async function loadContinuity() {

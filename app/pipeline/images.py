@@ -4,7 +4,7 @@ from typing import List, Optional
 
 from app.ai import gemini, inspect
 from app.ai import llm
-from app.studio import lessons, world
+from app.studio import framing, lessons, world
 from app.studio import characters, series
 from app.studio import storage
 from app.studio import assets, takes
@@ -82,8 +82,12 @@ def framing_fields(sh: dict, script: dict) -> dict:
     """Who is in the picture (known character ids, each once), unnamed extras and the real setting."""
     known = {c["id"] for c in script.get("characters", [])}
     people = list(dict.fromkeys(c for c in (sh.get("people_in_frame") or []) if c in known))
-    from app.studio.assembly_guide import CAMERAS
-    return {"people_in_frame": people, "extra_people": max(0, int(sh.get("extra_people") or 0)),
+    from app.studio.assembly_guide import ANGLES, CAMERAS, SHOT_TYPES
+    where = sh.get("location") or (sh.get("ledger") or {}).get("location")
+    return {"shot_type": sh.get("shot_type") if sh.get("shot_type") in SHOT_TYPES else None,
+            "angle": sh.get("angle") if sh.get("angle") in ANGLES else None,
+            "location": str(where or "")[:120],
+            "people_in_frame": people, "extra_people": max(0, int(sh.get("extra_people") or 0)),
             "setting": str(sh.get("setting") or "")[:300],
             "camera": sh.get("camera") if sh.get("camera") in CAMERAS else None}      # the planner's camera move (None = the editor decides)
 
@@ -106,6 +110,7 @@ def write_scene_plan(slug: str, d: dict) -> None:
             out += [f"### {storage.shot_stem(sh)} (shot {sh['id']}, {sh['duration']}s clip) - still image + generated video",
                     f"- Narration covered: {sh.get('narration_part', '')}",
                     f"- First frame: {sh['image_prompt_en']}", f"- Motion / camera: {sh['motion_prompt_en']}",
+                    f"- Framing: {framing.describe(sh)}",
                     f"- Continuity: {sh.get('continuity', '')}",
                     *(f"- {line}" for line in world.notes(sh.get("ledger"), {c["id"]: c["name"] for c in chars.values()})), ""]
     (_p(slug) / "production" / "scene-plan.md").write_text("\n".join(out), encoding="utf-8")

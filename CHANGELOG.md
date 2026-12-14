@@ -2,6 +2,7 @@
 
 ## Unreleased — Tracking, failure reasons and agent memory
 
+- **Audio checks on every review copy:** missing or changed lines, long silences, clipping, effects and music. Free, run on your computer.
 - **Takes for single dialogue lines.** Delivery, pace and pronunciation per line; compare, use and approve takes. Approved lines survive a re-record; unchanged lines cost nothing (they are no longer listened to again either).
 - **Shot size, angle and place are planned with each shot,** and repetitive framing is listed per scene on the Continuity tab. No extra AI call.
 - **Screenplay structure for long stories.** Three acts and timed turns are given to the script writer and checked by the script review, in the same two calls. The script step shows the plan and what the draft does before you approve.

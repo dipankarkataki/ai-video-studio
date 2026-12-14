@@ -4,6 +4,7 @@ import time
 from pathlib import Path
 from typing import List, Optional
 
+from app.studio import audio_check
 from app.studio import branding
 from app.studio import genres
 from app.ai import llm
@@ -245,6 +246,8 @@ def assemble(slug: str, preview: bool = False, replace: bool = False) -> None:
         _progress(slug, total, total, "Running quality checks…")
         checks = media.quality_check(final, t + intro_s + outro_s, d["settings"]["duration_min"] * 60 + intro_s + outro_s,
                                      stills=STILLS_MODE)
+        from app.studio import prefs as audio_prefs      # scene by scene: missing lines, silences, clipping, effects, music
+        checks += audio_check.run(slug, d, music, audio_prefs.load().get("music_file") or "")
         if STILLS_MODE:
             checks.insert(0, {"name": "All scenes present, in order", "ok": True,
                               "detail": f"{len(scenes)} scenes, {len(storage.all_shots(d)) - len(reused)} images with zoom/pan"

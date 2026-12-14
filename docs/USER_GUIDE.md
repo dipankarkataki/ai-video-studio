@@ -142,6 +142,9 @@ Each planned shot notes its size (wide to extreme close-up), camera angle and pl
 ### 🔎 Continuity report
 Each video has a **Continuity** tab: pictures where the inspector found a character, or something in the place, not matching (by shot, character and place), and outfits that change between scenes or earlier episodes without a saved variant. It only reads: nothing is redrawn, and it costs nothing. Pictures the inspector did not look at are counted, not assumed fine.
 
+## Audio checks
+When the review copy is put together, the quality checks now also go through each scene's sound: lines missing or changed since recording, long silences, clipped voice or effect tracks, effects missing or starting after their scene, and music that is missing, unreadable or too loud. They report only; re-record or change what they name, then re-make the video.
+
 ## Voices
 
 ### 🎚 Single lines and takes

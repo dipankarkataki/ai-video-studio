@@ -144,6 +144,12 @@ Each video has a **Continuity** tab: pictures where the inspector found a charac
 
 ## Voices
 
+### 🎚 Single lines and takes
+Under each scene on the voice step (and the **Voice & audio** tab), **Lines and takes** lists every spoken line.
+- Change its **delivery** or **pace**, or write **Say it as** when the voice gets a word wrong. Captions keep your line. Pace costs nothing.
+- **New take of this line** records only that line; the others are reused at no cost.
+- Play the takes, **Use** an earlier one, and **Approve** the one you want: an approved line stays through every re-record of the scene. Editing the line's words, voice or delivery releases the approval.
+
 The voice dropdown has **114 native Hindi voices** from Google's voice library (57 female, 53 male, 4 neutral, with regional accents: Awadhi, Bhojpuri, Haryanvi, Bundeli, Urdu) plus the 30 classic Gemini voices.
 - **Grouping:** voices are grouped by **genre → gender**. Your video's genre comes first (⭐), then the other genres, then all Hindi voices by gender, then the classic voices.
 - **Labels** show gender, age, accent and how the voice sounds, e.g. "♀ 54 · Awadhi — Mature, deep, velvety unhurried".

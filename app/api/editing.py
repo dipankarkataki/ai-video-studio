@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 from app.studio import dialogue
 from app import pipeline
-from app.studio import assets, storage, takes
+from app.studio import assets, lines, storage, takes
 from app.media import titlecard
 from app.ai import voices
 from fastapi import APIRouter
@@ -196,3 +196,104 @@ def new_titles(slug: str, body: TitlesBody):
         storage.update(slug, fn)
     storage.log(slug, f"New title options written ({body.target}): {len(titles)}")
     return {"titles": titles}
+
+
+# ------------------------------------------------------------------ single dialogue lines (PE5.1)
+
+class LineEdit(BaseModel):
+    emotion: Optional[str] = Field(None, max_length=40)
+    pace: Optional[float] = Field(None, ge=lines.PACE[0], le=lines.PACE[1])
+    say: Optional[str] = Field(None, max_length=3000)
+    new_take: bool = False
+
+
+class LineTake(BaseModel):
+    sha: Optional[str] = Field(None, pattern="^[0-9a-f]{64}$")
+
+
+def _scene(d: dict, scene_id: int) -> dict:
+    sc = next((s for s in (d.get("script") or {}).get("scenes", []) if s["id"] == scene_id), None)
+    if not sc:
+        raise HTTPException(404, "Scene not found")
+    return sc
+
+
+def _line(slug: str, scene_id: int, i: int) -> tuple:
+    """The line, ready to be changed: the video is idle, voiced, and its voice-over is not locked or approved unasked."""
+    d = _load(slug)
+    _require_idle(d)
+    _require_stage(d, "voice", "test_image", "images", "test_video", "clips", "review")
+    rows = lines.view(slug, d, _scene(d, scene_id))
+    row = next((r for r in rows if r["i"] == i), None)
+    if not row:
+        raise HTTPException(404, "That line is not in this scene")
+    takes.require(slug, [takes.scene_voice(scene_id)], f"Change a line of scene {scene_id}")
+    return d, row
+
+
+def _mix(slug: str, scene_id: int, again: frozenset = frozenset()) -> None:
+    pipeline.submit(slug, "voice", lambda: pipeline.record_voice(slug, [scene_id], again=again))
+
+
+@router.get("/api/projects/{slug}/voice/scene/{scene_id}/lines")
+def scene_lines(slug: str, scene_id: int):
+    d = _load(slug)
+    return {"lines": lines.view(slug, d, _scene(d, scene_id))}
+
+
+@router.post("/api/projects/{slug}/voice/scene/{scene_id}/lines/{i}")
+def change_line(slug: str, scene_id: int, i: int, body: LineEdit):
+    """Emotion, pace or pronunciation of one line, or a new take of it. Other lines are reused at no cost."""
+    d, row = _line(slug, scene_id, i)
+    if body.emotion is not None and body.emotion not in ("", *row["emotions"]):
+        raise HTTPException(400, "Unknown delivery")
+    if body.new_take and row["approved"]:
+        raise HTTPException(409, "This line has an approved take. Remove the approval to record it again.")
+
+    def fn(x):
+        sc = _scene(x, scene_id)
+        sc["beats"] = sc.get("beats") or dialogue.beats_of(sc)          # an older scene gets its one narrator line
+        if body.emotion is not None:
+            sc["beats"][i]["emotion"] = body.emotion
+    d = storage.update(slug, fn)
+    lines.set_settings(slug, _scene(d, scene_id)["beats"][i], body.pace if body.pace is not None else row["pace"],
+                       body.say if body.say is not None else row["say"])
+    _mix(slug, scene_id, frozenset({i}) if body.new_take else frozenset())
+    return {"ok": True}
+
+
+@router.post("/api/projects/{slug}/voice/scene/{scene_id}/lines/{i}/use")
+def use_line_take(slug: str, scene_id: int, i: int, body: LineTake):
+    d, row = _line(slug, scene_id, i)
+    src = lines.take_file(slug, row["key"], body.sha)
+    if not src:
+        raise HTTPException(409, "That take is no longer there - reload")
+    with assets.writing(slug, [takes.scene_voice(scene_id)]):
+        assets.put(src, lines.cache(slug, row["key"]))
+        if row["approved"]:
+            lines.approve(slug, row["key"], body.sha)          # the approval follows the take you chose
+    _mix(slug, scene_id)
+    return {"ok": True}
+
+
+@router.post("/api/projects/{slug}/voice/scene/{scene_id}/lines/{i}/approve")
+def approve_line_take(slug: str, scene_id: int, i: int, body: LineTake):
+    """Approve a take (or, with no take, remove the approval). An approved take is used on every re-record."""
+    d = _load(slug)
+    _require_idle(d)
+    row = next((r for r in lines.view(slug, d, _scene(d, scene_id)) if r["i"] == i), None)
+    if not row:
+        raise HTTPException(404, "That line is not in this scene")
+    if body.sha and body.sha != row["current"]:
+        _line(slug, scene_id, i)                               # it will change the voice-over: the usual checks
+        src = lines.take_file(slug, row["key"], body.sha)
+        if not src:
+            raise HTTPException(409, "That take is no longer there - reload")
+        with assets.writing(slug, [takes.scene_voice(scene_id)]):
+            assets.put(src, lines.cache(slug, row["key"]))
+        lines.approve(slug, row["key"], body.sha)
+        _mix(slug, scene_id)
+    else:
+        lines.approve(slug, row["key"], body.sha)
+    return {"ok": True}
+

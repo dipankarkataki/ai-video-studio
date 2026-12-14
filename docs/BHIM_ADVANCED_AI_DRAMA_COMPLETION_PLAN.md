@@ -2,7 +2,7 @@
 
 13 December 2026, at commit `124fea6`. **The authoritative completion plan. It authorizes nothing by itself.** Each milestone needs its own authorization under [the engineering protocol](BHIM_AEP.md).
 
-**Status:** decisions D1 to D6 approved. **F1 is accepted and closed**, verified with fakes only ([report](#f1-verification)). **F2 is accepted and closed** (commit `1bcf72e`, [report](#f2-verification)). **PE2.1 is accepted and closed** (commit `a7ec890`, [report](#pe21-verification)). **PE2.2 is accepted and closed** (commit `e5c77df`, verified with fakes only, [report](#pe22-verification)). **PE2.3 is accepted and closed** (commit `ecea5a2`), verified with fakes only ([report](#pe23-verification)). **PE2.4 is accepted and closed**, verified with fakes only ([report](#pe24-verification)). **PE3.1 is accepted and closed**, verified with fakes only ([report](#pe31-verification)). **PE3.2 is complete**, verified with fakes only ([report](#pe32-verification)), self-accepted under the owner's directive of 14 December. **PE3.3 is complete**, verified with fakes only ([report](#pe33-verification)), self-accepted. **DQ.1 is complete**, verified with fakes only ([report](#dq1-verification)), self-accepted. **DQ.2 is complete**, verified with fakes only ([report](#dq2-verification)), self-accepted. Economy stays switched off until separately authorized.
+**Status:** decisions D1 to D6 approved. **F1 is accepted and closed**, verified with fakes only ([report](#f1-verification)). **F2 is accepted and closed** (commit `1bcf72e`, [report](#f2-verification)). **PE2.1 is accepted and closed** (commit `a7ec890`, [report](#pe21-verification)). **PE2.2 is accepted and closed** (commit `e5c77df`, verified with fakes only, [report](#pe22-verification)). **PE2.3 is accepted and closed** (commit `ecea5a2`), verified with fakes only ([report](#pe23-verification)). **PE2.4 is accepted and closed**, verified with fakes only ([report](#pe24-verification)). **PE3.1 is accepted and closed**, verified with fakes only ([report](#pe31-verification)). **PE3.2 is complete**, verified with fakes only ([report](#pe32-verification)), self-accepted under the owner's directive of 14 December. **PE3.3 is complete**, verified with fakes only ([report](#pe33-verification)), self-accepted. **DQ.1 is complete**, verified with fakes only ([report](#dq1-verification)), self-accepted. **DQ.2 is complete**, verified with fakes only ([report](#dq2-verification)), self-accepted. **PE5.1 is complete**, verified with fakes only ([report](#pe51-verification)), self-accepted. Economy stays switched off until separately authorized.
 
 This is the one place for what remains. It replaces the PE2–PE8 outline in [the production engine roadmap](BHIM_PRODUCTION_ENGINE_ROADMAP.md), which stays as the record of PE0 and PE1. It does not change [the master implementation roadmap](BHIM_IMPLEMENTATION_ROADMAP.md), which is on hold.
 
@@ -410,6 +410,20 @@ PE4.1 and 4.2 need F1; PE4.3 reads PE2 records.
 | PE5.3 (M) | Local speech-to-text compared with captions (D6) | First measured on your recordings; shipped only if false alarms are acceptable to you; flags only |
 
 Needs PE2.
+
+#### PE5.1 verification
+
+**What exists now.** `app/studio/lines.py` and a **Lines and takes** panel. A recording is identified by model, voice and words; its takes are the files already kept in `takes/`. Approval (`line_takes`) and per-line pace and pronunciation (`line_settings`) are in `project.json`, apart from the script. Changing a line records only that line; the scene is put together again from the others.
+
+**Fixed on the way.** The delivery-tag listening check (a paid call) ran again for every unchanged tagged line on each re-record; only new recordings are listened to now. A line whose tag was read aloud is remembered, so it is not recorded with the tag again.
+
+**Results.** Full suite from a fresh copy: 925 passed (916 before and 9 new in `tests/test_pe51.py`), no failures or skips, no outside network calls; `ruff` and JavaScript syntax clean. Browser, isolated copy: 11 of 11 at 1280, 1440 and 390 px, no page errors. 11 protections were broken on purpose; the first run missed one, a test was added and all are caught. Real data and paid media unchanged.
+
+**Limits.**
+- Verified with fakes only; how takes differ in performance needs a paid sample.
+- Takes made with a different delivery, voice or wording belong to that wording: they are listed again when you switch back.
+- Two identical lines by the same speaker share settings and takes.
+- The narration of an old scene without lines is one line.
 
 ### DQ: drama quality (proposed, D3)
 

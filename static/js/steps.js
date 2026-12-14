@@ -188,6 +188,7 @@ function renderVoice() {
         ${sceneEditor(s)}
         ${beatsView(s)}
         ${s.audio ? `<audio controls preload="none" src="${file(s.audio)}?v=${s.audio_v || 0}"></audio>` : ""}
+        ${linesBlock(s)}
       </div>`).join("")}
     ${footer(`<button id="backScript">← Back to script</button>
       <span class="grow meta">Approving plans the shots and draws <b>one test image</b> only.</span>

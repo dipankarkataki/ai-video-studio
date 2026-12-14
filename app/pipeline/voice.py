@@ -1,5 +1,4 @@
 """Step 3 - casting character voices and recording narration, dialogue and sound effects."""
-import hashlib
 import re
 import json
 import shutil
@@ -15,6 +14,7 @@ from app.studio import genres
 from app.media import ffmpeg as media
 from app.studio import series
 from app.media import sfx
+from app.studio import lines
 from app.studio import storage
 from app.core.config import GEMINI_FAST_MODEL, GEMINI_TTS_MODEL, ROOT
 from app.pipeline.jobs import _log, _p, _progress
@@ -75,26 +75,31 @@ def _resolve_sfx(slug: str, scene_ids: List[int]) -> None:
 
 def _line_cache(slug: str, text: str, voice: str) -> Path:
     """Where the raw recording of exactly this text in this voice is kept (audio/lines/<hash>.wav)."""
-    key = hashlib.sha1(f"{GEMINI_TTS_MODEL}|{voice}|{text}".encode(), usedforsecurity=False).hexdigest()[:20]
-    return _p(slug) / "audio" / "lines" / f"{key}.wav"
+    return lines.cache(slug, lines.key(voice, text))
 
 
 SHARED_LINES = ROOT / "workspace" / "voice-memory"
 
 
 def _shared_line(text: str, voice: str) -> Path:
-    key = hashlib.sha1(f"{GEMINI_TTS_MODEL}|{voice}|{text}".encode(), usedforsecurity=False).hexdigest()[:20]
-    return SHARED_LINES / f"{key}.wav"
+    return SHARED_LINES / f"{lines.key(voice, text)}.wav"
 
 
-def _tts(slug: str, text: str, voice: str, out: Path, fresh: bool) -> None:
+def _tts(slug: str, text: str, voice: str, out: Path, fresh: bool) -> bool:
     """Text → speech, reusing an earlier recording of the very same line and voice unless `fresh` is asked for.
     Editing one line of a scene, recasting one character or adding a scene then only pays for the lines that
-    changed. An explicit "re-record" passes fresh=True and gets new takes."""
+    changed. An explicit "re-record" passes fresh=True and gets new takes. A take you approved is always used.
+    Returns True when a new recording was made (and so should be listened to)."""
     cached = _line_cache(slug, text, voice)
+    k = lines.key(voice, text)
+    approved = lines.take_file(slug, k, (storage.load(slug).get("line_takes") or {}).get(k))
+    if approved:
+        assets.put(approved, cached)
+        assets.put(cached, out)
+        return False
     if not fresh and cached.exists() and cached.stat().st_size > 1000:
         assets.put(cached, out)
-        return
+        return False
     shared = _shared_line(text, voice)           # the same line in the same voice from any earlier video
     if not fresh and shared.exists() and shared.stat().st_size > 1000:
         assets.put(shared, out)
@@ -102,6 +107,7 @@ def _tts(slug: str, text: str, voice: str, out: Path, fresh: bool) -> None:
         assets.reused("voice", cached, "voice memory", text, GEMINI_TTS_MODEL)
         from app.ai import picture_memory
         picture_memory.count_saving(0.005, "voice line")
+        return False
     else:
         try:
             with assets.about(file=cached):          # the take that stays is the cached line
@@ -113,27 +119,31 @@ def _tts(slug: str, text: str, voice: str, out: Path, fresh: bool) -> None:
         shared.parent.mkdir(parents=True, exist_ok=True)
         assets.put(out, shared, aside=True)  # whole; an earlier recording of these words is set aside
     assets.put(out, cached)
+    return True
 
 
-def _record_beats(slug: str, d: dict, sc: dict, wav: Path, g: dict, fixes: dict, fresh: bool = False) -> dict:
+def _record_beats(slug: str, d: dict, sc: dict, wav: Path, g: dict, fixes: dict, fresh: bool = False,
+                  again: frozenset = frozenset()) -> dict:
     """Narrator and character lines (each in their own voice and delivery) on one timeline, plus the sound
     effects track. Returns the fields to store on the scene."""
     work = _p(slug) / "work" / f"beats-{sc['id']:03}"
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     speech, effects, timeline, spoken_all, keys = [], [], [], [], []
+    made: set = set()          # beats recorded just now: only these are worth listening to
     t, prev, held = 0.0, None, False
     for i, b in enumerate(sc["beats"]):
         if b["kind"] == "line":
             if prev is not None and not held:
                 t += dialogue.GAP_SAME if prev == b["speaker"] else dialogue.GAP_CHANGE
-            spoken = media.apply_pronunciations(b["text_hi"], fixes)
+            spoken = lines.texts(d, b)[0]
             seg = work / f"l{i:02}.wav"
-            line_text, line_voice = dialogue.tts_text(b, spoken), dialogue.voice_for(d, b["speaker"])
+            line_text, line_voice = lines.sent(d, b) if b.get("emotion") else spoken, dialogue.voice_for(d, b["speaker"])
             with assets.about(scene=sc["id"], purpose=f"voice line {i + 1} ({b['speaker']})"):
-                _tts(slug, line_text, line_voice, seg, fresh)
+                if _tts(slug, line_text, line_voice, seg, fresh or i in again):
+                    made.add(i)
             keys.append(_line_cache(slug, line_text, line_voice))
-            media.change_tempo(seg, g["tempo"])
+            media.change_tempo(seg, g["tempo"] * lines.settings(d, b)["pace"])
             if b["speaker"] != dialogue.NARRATOR and dialogue.reverb(sc):  # characters sound inside the scene
                 media.apply_filter(seg, dialogue.reverb(sc) + ",apad=pad_dur=0.4")
             dur = media.duration(seg)
@@ -158,7 +168,8 @@ def _record_beats(slug: str, d: dict, sc: dict, wav: Path, g: dict, fixes: dict,
     if not speech:
         raise RuntimeError(f"Scene {sc['id']} has no spoken lines")
     # the TTS model sometimes SAYS a delivery tag ("excited…") instead of performing it: listen and redo those
-    tagged = [(k, e) for k, e in enumerate(timeline) if e["kind"] == "line" and sc["beats"][e["i"]].get("emotion")]
+    tagged = [(k, e) for k, e in enumerate(timeline)
+              if e["kind"] == "line" and sc["beats"][e["i"]].get("emotion") and e["i"] in made]
     if tagged:
         bad = _spoken_tags(slug, [(speech[[x for x, y in enumerate(timeline) if y["kind"] == "line"].index(k)][0],
                                    sc["beats"][e["i"]]["emotion"]) for k, e in tagged])
@@ -167,7 +178,10 @@ def _record_beats(slug: str, d: dict, sc: dict, wav: Path, g: dict, fixes: dict,
                 take = keys[[x for x, y in enumerate(timeline) if y["kind"] == "line"].index(tagged[j][0])]
                 assets.rejected(take, by="studio: the delivery tag was read aloud")
                 assets.discard(take)
-            return _record_beats(slug, d, _without_tags(sc, [tagged[j][1]["i"] for j in bad]), wav, g, fixes, fresh)
+                untagged = take.stem          # remembered, so this line is not paid for with the tag again
+                storage.update(slug, lambda x, k=untagged: x.__setitem__("line_untagged", sorted({*x.get("line_untagged", []), k})))
+            plain = frozenset(tagged[j][1]["i"] for j in bad)          # the others just recorded are reused
+            return _record_beats(slug, storage.load(slug), _without_tags(sc, sorted(plain)), wav, g, fixes, False, again & plain)
     # effects: level-matched (your files and downloads differ a lot), then the beat's volume
     for j, (p, start, vol) in enumerate(effects):
         norm = work / f"fx{j:02}.wav"
@@ -215,7 +229,8 @@ def _without_tags(sc: dict, beat_idx: List[int]) -> dict:
     return sc
 
 
-def _record_scene(slug: str, d: dict, sc: dict, voice: str, g: dict, fixes: dict, fresh: bool) -> None:
+def _record_scene(slug: str, d: dict, sc: dict, voice: str, g: dict, fixes: dict, fresh: bool,
+                  again: frozenset = frozenset()) -> None:
     """One scene. It is mixed aside and only then put in place, so a kill leaves the earlier recording whole; its
     timing is written down first, so a kill between the two is repaired at startup."""
     wav = _p(slug) / "audio" / f"scene-{sc['id']:03}.wav"
@@ -228,7 +243,7 @@ def _record_scene(slug: str, d: dict, sc: dict, voice: str, g: dict, fixes: dict
     mixing.mkdir(parents=True)
     mixed = mixing / wav.name
     if sc.get("beats"):
-        fields = _record_beats(slug, d, sc, mixed, g, fixes, fresh)
+        fields = _record_beats(slug, d, sc, mixed, g, fixes, fresh, again)
     else:
         spoken = media.apply_pronunciations(sc["narration_hi"], fixes)
         _tts(slug, spoken, voice, mixed, fresh)
@@ -252,8 +267,10 @@ def _record_scene(slug: str, d: dict, sc: dict, voice: str, g: dict, fixes: dict
     shutil.rmtree(mixing, ignore_errors=True)
 
 
-def record_voice(slug: str, scene_ids: Optional[List[int]] = None, fresh: bool = False) -> None:
-    """Record the voice of all scenes (or `scene_ids`). Unchanged lines reuse their recording unless `fresh`."""
+def record_voice(slug: str, scene_ids: Optional[List[int]] = None, fresh: bool = False,
+                 again: frozenset = frozenset()) -> None:
+    """Record the voice of all scenes (or `scene_ids`). Unchanged lines reuse their recording unless `fresh`, or unless
+    their beat number is in `again` (a new take of single lines)."""
     d = storage.load(slug)
     voice = d["settings"].get("voice") or "Kore"
     fixes = d["settings"].get("pronunciations") or {}
@@ -273,7 +290,7 @@ def record_voice(slug: str, scene_ids: Optional[List[int]] = None, fresh: bool =
     for i, sc in enumerate(scenes):
         _progress(slug, i, len(scenes), f"Recording Hindi voice-over: scene {sc['id']} ({i + 1}/{len(scenes)})")
         with assets.writing(slug, [takes.scene_voice(sc["id"])]):       # one recording of a scene at a time
-            _record_scene(slug, d, sc, voice, g, fixes, fresh)
+            _record_scene(slug, d, sc, voice, g, fixes, fresh, again)
     if scene_ids is not None:
         storage.update(slug, lambda x: x["final"].__setitem__("stale", True) if x.get("final") else None)
     _log(slug, f"Voice-over recorded ({voice}): " + (f"scenes {scene_ids}" if scene_ids else "all scenes"))

@@ -18,6 +18,7 @@ function bindTab() {
   bindAdvisor();
   bindImpact();
   loadStructure();
+  bindLines();
   bindSceneEditor();
   if (TAB === "scenes") bindBoard();
   if (TAB === "takes") { bindTakeButtons(); loadTakes(); }
@@ -254,7 +255,8 @@ function tabVoice() {
       ${s.audio ? `<audio controls preload="none" src="${file(s.audio)}?v=${s.audio_v || 0}" style="flex:1"></audio>` : `<span class="meta grow">not recorded</span>`}
       <span class="meta">${s.audio_duration ? s.audio_duration.toFixed(1) + "s" : ""}</span>
       ${isLocked(voiceFile(s.id)) ? `<span class="badge running">🔒 Locked</span>` : ""}
-      ${d.stage !== "done" ? `<button class="small rerec" data-scene="${s.id}" ${busy() || isLocked(voiceFile(s.id)) ? "disabled" : ""}>🎙 Re-record</button>` : ""}</div>`).join("")}`;
+      ${d.stage !== "done" ? `<button class="small rerec" data-scene="${s.id}" ${busy() || isLocked(voiceFile(s.id)) ? "disabled" : ""}>🎙 Re-record</button>` : ""}
+      ${d.stage !== "done" ? linesBlock(s) : ""}</div>`).join("")}`;
 }
 
 // ------------------------------------------------------------------ Publish

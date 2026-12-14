@@ -3,6 +3,7 @@
 
     python scripts/test.py quick [tests/test_x.py ...]   the fast tests, plus the files you name
     python scripts/test.py full                          every test, split over several processes
+    python scripts/test.py shard 1/4                     one part of every test, in this folder (CI runs the parts side by side)
 
 `full` tests a snapshot of what is staged (`git add` first), so you can keep editing while it runs, and `git commit`
 afterwards commits exactly what was tested. On macOS the runs are sandboxed: no network, no writes to projects/,
@@ -10,6 +11,7 @@ workspace/, train-data/, backups/, logs/ or .env. Timings of the last full run a
 balance the next run and decide which tests are "fast" (under a second).
 """
 import collections
+import json
 import os
 import shutil
 import subprocess
@@ -25,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TIMINGS = ROOT / ".test-timings.xml"
 FAST_S = 1.0
 PROCESSES = int(os.getenv("TEST_PROCESSES", "4"))
+DURATIONS = ROOT / "tests" / "durations.json"     # seconds per test file, to balance the CI parts
 PRIVATE = ["projects", "workspace", "train-data", "backups", "logs"]
 ENV = {k: v for k, v in os.environ.items() if k not in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "DATABASE_URL")}
 
@@ -80,18 +83,36 @@ def quick(work: Path, named: list) -> int:
     return code
 
 
+def split(names: list, seconds: dict, parts: int) -> list:
+    """The test files in `parts` groups of about equal time: longest first, each into the lightest group."""
+    usual = sorted(seconds.values())[len(seconds) // 2] if seconds else 1
+    groups, load = [[] for _ in range(parts)], [0.0] * parts
+    for name in sorted(names, key=lambda n: (-seconds.get(n, usual), n)):
+        i = load.index(min(load))
+        groups[i].append(f"tests/{name}.py")
+        load[i] += seconds.get(name, usual)
+    return groups
+
+
+def shard(which: str) -> int:
+    """One part in this folder, for CI: its checkout is already a throwaway copy."""
+    part, parts = (int(x) for x in which.split("/"))
+    if not 1 <= part <= parts:
+        print(__doc__)
+        return 2
+    seconds = json.loads(DURATIONS.read_text(encoding="utf-8"))
+    files = split([f.stem for f in ROOT.glob("tests/test_*.py")], seconds, parts)[part - 1]
+    print(f"part {part} of {parts}: {len(files)} test files", flush=True)
+    return subprocess.call([sys.executable, "-m", "pytest", "-rf", "--durations=10", *files], cwd=ROOT, env=ENV)
+
+
 def full(work: Path) -> int:
     tree = git("write-tree")
     if git("diff", "--name-only") or git("ls-files", "-o", "--exclude-standard"):
         print("note: unstaged or new files are NOT in this run - `git add` them to test them")
     folders = [copy_of(tree, work / f"code{i}") for i in range(PROCESSES)]
     seconds = {cls.split(".")[-1]: sum(tests.values()) for cls, tests in timings().items()}
-    usual = sorted(seconds.values())[len(seconds) // 2] if seconds else 1
-    shards, load = [[] for _ in folders], [0.0 for _ in folders]
-    for f in sorted(folders[0].glob("tests/test_*.py"), key=lambda f: -seconds.get(f.stem, usual)):
-        i = load.index(min(load))
-        shards[i].append(f"tests/{f.name}")
-        load[i] += seconds.get(f.stem, usual)
+    shards = split([f.stem for f in folders[0].glob("tests/test_*.py")], seconds, len(folders))
     running = [pytest(work, folders[i], i, shard) for i, shard in enumerate(shards) if shard]
     codes = [p.wait() for p in running]
     merged, total = ET.Element("testsuites"), collections.Counter()
@@ -111,6 +132,8 @@ def full(work: Path) -> int:
 
 def main() -> int:
     level = sys.argv[1] if len(sys.argv) > 1 else ""
+    if level == "shard" and len(sys.argv) == 3:
+        return shard(sys.argv[2])
     if level not in ("quick", "full"):
         print(__doc__)
         return 2

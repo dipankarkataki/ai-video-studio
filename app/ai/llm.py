@@ -410,7 +410,8 @@ def beat_sheet(duration_min: float, genre: str = "") -> str:
 def generate_script(topic: str, duration_min: float, language_style: str, audience: str,
                     research_brief: Optional[dict], notes: str = "",
                     previous: Optional[dict] = None, feedback: str = "", genre: str = "",
-                    channel_brief: str = "") -> dict:
+                    channel_brief: str = "", structure: str = "") -> dict:
+    """structure: the acts and turns of a long story (studio/structure.py)."""
     g = genres.get(genre)
     from app.studio import calibration
     target_words = int(duration_min * g["wpm"])
@@ -450,6 +451,8 @@ def generate_script(topic: str, duration_min: float, language_style: str, audien
     sheet = beat_sheet(duration_min, genre)
     if sheet:
         user += sheet + "\n"
+    if structure:
+        user += structure + "\n"
     if notes:
         user += f"Extra notes from the creator: {notes}\n"
     if research_brief:
@@ -1007,8 +1010,21 @@ REVIEW_SCHEMA = {
 }
 
 
+STRUCTURE_FOUND = {"type": "object", "description": "What the draft does with the planned structure.", "properties": {
+    "turns": {"type": "array", "items": {"type": "object", "properties": {
+        "name": {"type": "string", "description": "The planned turn, as given"}, "found": {"type": "boolean"},
+        "scene_id": {"type": "integer", "description": "0 if not found"},
+        "note": {"type": "string", "description": "One short plain-English line"}},
+        "required": ["name", "found", "scene_id", "note"]}},
+    "arcs": {"type": "array", "items": {"type": "object", "properties": {
+        "character": {"type": "string"}, "want": {"type": "string"}, "change": {"type": "string"},
+        "resolved": {"type": "boolean"}}, "required": ["character", "want", "change", "resolved"]}}},
+    "required": ["turns", "arcs"]}
+
+
 def review_script(script: dict, genre: str, settings: dict, research: Optional[dict], channel_brief: str = "",
-                  already_done: Optional[List[str]] = None, passed_scenes: Optional[List[int]] = None) -> dict:
+                  already_done: Optional[List[str]] = None, passed_scenes: Optional[List[int]] = None,
+                  structure: str = "") -> dict:
     """An editor's check of a draft: facts not backed by research, safety and YouTube policy risks, a weak hook,
     pacing against the target length, unnatural Hindi, continuity, words the voice may mispronounce.
     It only suggests - the creator decides."""
@@ -1026,6 +1042,11 @@ def review_script(script: dict, genre: str, settings: dict, research: Optional[d
               f"{words / max(1, g['wpm']):.1f} min at {g['wpm']} words a minute."
               + (" The creator wrote this script: do not ask for the whole video to be longer or shorter."
                  if settings.get("own_script") else "") + "\n")
+    schema = REVIEW_SCHEMA
+    if structure:          # the same call also reports which planned turns and arcs the draft has
+        schema = copy.deepcopy(REVIEW_SCHEMA)
+        schema["properties"]["structure"] = STRUCTURE_FOUND
+        schema["required"] = [*schema["required"], "structure"]
     return _json(
         "You are a senior Hindi YouTube script editor and standards reviewer. Review the draft and list only real, "
         "specific problems worth the creator's time (at most 12), most important first. Check: claims stated as "
@@ -1059,11 +1080,13 @@ def review_script(script: dict, genre: str, settings: dict, research: Optional[d
         f"Audience: {settings.get('audience') or 'general'}. Language style: {settings.get('language_style')}.\n"
         + length + "\n"
         + (sheet + "\n\n" if sheet else "")
+        + (structure + "\nREPORT in 'structure': each planned turn (found or not, and where) and each main character's "
+           "want, change and whether it is resolved.\n\n" if structure else "")
         + ("Changes already requested and applied to this draft (do not raise these again):\n"
            + "\n".join("- " + f[:600] for f in already_done[-4:]) + "\n\n" if already_done else "") +
         f"Research facts:\n{facts}\n\nTitle: {script.get('title_hi')}\n\nScenes:\n"
         + json.dumps(scenes, ensure_ascii=False, indent=1),
-        REVIEW_SCHEMA, effort="low", max_tokens=12000)
+        schema, effort="low", max_tokens=12000)
 
 
 # ================================================================ ideas for a new video

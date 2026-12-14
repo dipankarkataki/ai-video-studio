@@ -133,6 +133,9 @@ Each channel keeps a library of characters.
 - **Places and props:** on the Channels page, under **Places and props**, add each with its usual look and any variants (for example `after rain: wet stones`). Every new video of that channel gets its own copy.
 - **How they are used:** the shot planner picks them by name while planning the shots, with no extra AI call. A named variant is a change made on purpose; anything else uses the usual look. The scene plan file lists both.
 
+### 🎬 Screenplay structure (long stories)
+For a story of 10 minutes or more, the script is written to three acts with timed turns, and the script step shows the plan beside what the draft does: how much the characters speak, who drops out, long stretches of narrator alone, and (from the script check) which turns and character arcs it found. It only advises; you still decide. A long video made in parts plans its acts across the parts.
+
 ### 🔎 Continuity report
 Each video has a **Continuity** tab: pictures where the inspector found a character, or something in the place, not matching (by shot, character and place), and outfits that change between scenes or earlier episodes without a saved variant. It only reads: nothing is redrawn, and it costs nothing. Pictures the inspector did not look at are counted, not assumed fine.
 

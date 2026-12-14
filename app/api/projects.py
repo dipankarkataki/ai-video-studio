@@ -14,6 +14,7 @@ from app import pipeline
 from app.studio import series
 from app.studio import assets, characters, storage, world
 from app.studio import continuity as continuity_check
+from app.studio import structure
 from app.ai import voices
 from fastapi import APIRouter
 from app.studio import advisor, episodes, policy, preflight, prefs, spend_approval, trash
@@ -223,6 +224,12 @@ def continuity(slug: str):
 def continuity_report(slug: str):
     """Mismatches by shot, character and place. Reads only."""
     return continuity_check.report(_load(slug))
+
+
+@router.get("/api/projects/{slug}/structure")
+def screenplay_structure(slug: str):
+    """The acts and turns of a long story and what the draft does with them. Reads only."""
+    return structure.view(_load(slug))
 
 
 @router.get("/api/projects/{slug}/advice")

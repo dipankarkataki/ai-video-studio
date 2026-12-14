@@ -70,6 +70,7 @@ function renderScript() {
       ${data.settings.own_script ? `<div class="card ${(sc.source_check?.words_kept ?? 1) < 0.97 ? "warn" : ""}" style="margin:8px 0">📝 <b>Your own script</b> -
         ${sc.source_check ? `${(sc.source_check.words_kept * 100).toFixed(1)}% of your words kept as written` : "used as written"}.
         The AI added scenes, who speaks each line, delivery, sound effects and visuals. Revising keeps your words. Your original: <code>script/source-script.md</code></div>` : ""}
+      ${structureCard()}
       ${intakeCard(data.script_intake)}
       <div class="row" style="align-items:flex-end"><label class="grow">Hindi title</label>
         <button class="small ghost" id="sTitleNew" title="Write 5 fresh title options (one small AI call)">↻ New titles</button></div>

@@ -8,7 +8,7 @@ from app.studio import genres
 from app.ai import llm
 from app.studio import characters, series
 from app.studio import lessons
-from app.studio import storage
+from app.studio import storage, structure
 from app.core.errors import QuotaExhausted
 from app.pipeline.jobs import _channel_brief, _log, _p, _progress, delete_rejected, ensure_brief
 
@@ -90,6 +90,7 @@ def write_script(slug: str, feedback: str = "", scenes: Optional[list] = None) -
             audience=s.get("audience", ""), research_brief=research, notes=s.get("notes", ""),
             previous=_script_for_llm(d.get("script")) if feedback else None, feedback=feedback,
             genre=s.get("genre", ""), channel_brief="\n\n".join(x for x in (_channel_brief(d), lessons.for_prompt("script")) if x),
+            **_structure(d),
         )
         if not feedback:        # a fresh first draft: how many words came back for the words ASKED (the AI's own habit, so the
             calibration.record_length(s.get("genre", ""), asked,           # correction never cancels itself out)
@@ -150,6 +151,12 @@ def _record_intake(slug: str, und: dict, notes: str) -> None:
                    + ("" if und["ai"] else " (AI unavailable: only obvious notes were separated)"))
 
 
+def _structure(d: dict) -> dict:
+    """The acts and turns of a long story, added to the script and review calls (nothing for short or factual videos)."""
+    text = structure.brief(structure.for_project(d))
+    return {"structure": text} if text else {}
+
+
 def review_script(slug: str) -> None:
     """The Advisor's AI check of the current draft (one light text call). Suggestions only; never blocks."""
     d = storage.load(slug)
@@ -161,7 +168,8 @@ def review_script(slug: str) -> None:
     try:
         r = llm.review_script(d["script"], d["settings"].get("genre", ""), d["settings"],
                               None if (d.get("research") or {}).get("skipped") else d.get("research"),
-                              channel_brief=_channel_brief(d) + _calibration(), already_done=done, passed_scenes=ok_ids)
+                              channel_brief=_channel_brief(d) + _calibration(), already_done=done, passed_scenes=ok_ids,
+                              **_structure(d))
     except QuotaExhausted:
         raise
     except Exception as e:  # noqa: BLE001 - a failed review must never cost the creator the draft
@@ -178,7 +186,8 @@ def review_script(slug: str) -> None:
                                                            "summary": r.get("summary", ""), "round": rounds,
                                                            "issues": issues,
                                                            "impact": r.get("impact") or {},
-                                                           "flags": r.get("flags") or []}))
+                                                           "flags": r.get("flags") or [],
+                                                           **({"structure": r["structure"]} if r.get("structure") else {})}))
     _log(slug, f"Script reviewed: {len(issues)} suggestion(s)" + (f" ({len(r.get('issues', [])) - len(issues)} repeats or "
          "minor points left out)" if len(r.get("issues", [])) > len(issues) else ""))
     try:

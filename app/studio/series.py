@@ -22,7 +22,7 @@ from app.studio import branding
 from app.studio import genres
 from app.ai import llm
 from app.media import ffmpeg as media
-from app.studio import assets, characters, episodes, storage, world
+from app.studio import assets, characters, episodes, storage, structure, world
 from app.core.config import MAX_VIDEO_MIN, STILLS_MODE, VIDEO_TARGET_MIN
 
 PART_TARGET_MIN = VIDEO_TARGET_MIN       # every part ≤ 15 min (split at natural breaks), never over MAX_VIDEO_MIN
@@ -115,8 +115,10 @@ def create(base: dict, minutes: float, own_text: Optional[str], do_research: boo
         from app.pipeline import _channel_brief
         billed = costs.project.set(slug)         # the outline belongs to this video
         try:
+            whole = structure.brief(structure.plan(minutes, base["settings"].get("genre", "")))   # acts across the parts
             series["outline"] = outline(topic, minutes, n, base["settings"].get("genre", ""),
-                                        base["settings"].get("notes", ""), _channel_brief({"settings": base["settings"]}),
+                                        "\n".join(x for x in (base["settings"].get("notes", ""), whole) if x),
+                                        _channel_brief({"settings": base["settings"]}),
                                         episodes=is_episodes(series))
         except BudgetStop:
             shutil.rmtree(storage.project_dir(slug), ignore_errors=True)    # created a moment ago, nothing in it yet

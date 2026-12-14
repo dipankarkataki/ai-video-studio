@@ -17,6 +17,7 @@ function bindTab() {
   bindDownloads();
   bindAdvisor();
   bindImpact();
+  loadStructure();
   bindSceneEditor();
   if (TAB === "scenes") bindBoard();
   if (TAB === "takes") { bindTakeButtons(); loadTakes(); }

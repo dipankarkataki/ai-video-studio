@@ -2,6 +2,7 @@
 
 ## Unreleased — Tracking, failure reasons and agent memory
 
+- **The studio learns from its own misses:** predictions are compared with real results and corrected when that helps, instruction changes can be kept, tested and approved, and knowledge can be searched.
 - **Autopsy, packaging lab and fuller YouTube figures:** compare any video with your usual, try three thumbnail ideas (drawn only when you click), and read YouTube's own rules with their dates.
 - **Idea scores, genre figures, line rewrites and fact labels,** with no new AI call.
 - **Production learning on Grow:** how each video was made and whether that is improving, only when there are enough videos to say.

@@ -37,6 +37,7 @@ function impactCard() {
   return `<div class="card impact">
     <div class="row"><b>📈 Predicted impact</b><span class="pill ${cls}">${im.overall}/100</span><span class="grow"></span>
       <span class="meta">≈ ${im.retention_30s ?? "?"}% still watching at 30 s · ≈ ${im.avg_view_percent ?? "?"}% watched on average</span></div>
+    <div class="meta" id="impactCal"></div>
     <div class="imp-grid">${bar("hook", "Hook")}${bar("curiosity", "Curiosity")}${bar("pacing", "Pacing")}${bar("emotion", "Emotion")}${bar("clarity", "Clarity")}</div>
     ${risks.length ? `<div class="meta" style="margin:8px 0 4px">${optional
         ? "Optional ideas - the check found no real problems. There are always some; you don't need to apply them."
@@ -51,7 +52,17 @@ function impactCard() {
     <div class="meta" style="margin-top:6px">A prediction from the script alone - real results come from YouTube (Grow page).</div></div>`;
 }
 
+// What this channel's earlier predictions were worth: shown beside the prediction, never instead of it.
+async function showCalibration() {
+  const box = $("#impactCal"), raw = data.review?.impact?.avg_view_percent;
+  if (!box || raw == null) return;
+  let c;
+  try { c = await api("GET", "/api/calibration"); } catch (e) { return; }
+  if (c.shift != null) box.textContent = `On your ${c.videos} published videos the check was typically ${Math.abs(c.shift)} points too ${c.shift < 0 ? "high" : "low"}: expect about ${Math.round(Math.min(100, Math.max(0, raw + c.shift)))}% watched.`;
+}
+
 function bindImpact() {
+  showCalibration();
   const pc = $("#planCard");
   if (pc) pc.addEventListener("toggle", () => localStorage.setItem("planOpen", pc.open ? "1" : ""));
   const risks = data.review?.impact?.drop_risks || [];

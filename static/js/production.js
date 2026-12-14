@@ -1,8 +1,22 @@
 // How finished videos were made, and whether that is improving. A figure needs enough videos before it says anything.
 let PROD = null;
 
+let CAL = null;
+
 function productionCard() {
-  return `<div id="prodBox">${productionBody()}</div>`;
+  return `<div id="prodBox">${productionBody()}</div><div id="calBox">${calibrationBody()}</div>`;
+}
+
+function calibrationBody() {
+  if (!CAL) return "";
+  const m = CAL.model;
+  const verdict = { "not enough videos": `${CAL.videos} of ${CAL.needed} videos needed before anything is corrected`,
+    "a correction would not help": "A correction would not have helped, so none is applied",
+    corrected: `Predictions are typically ${Math.abs(CAL.shift || 0)} points too ${CAL.shift < 0 ? "high" : "low"}; shown corrected on the script step` }[CAL.state];
+  return `<div class="card"><h3>🎯 Predicted against real</h3><div class="meta">${verdict}.</div>
+    ${CAL.videos ? `<div class="row prod-row"><span class="grow">Average miss, share watched</span><span class="meta">${CAL.error} points over ${CAL.videos} video${CAL.videos === 1 ? "" : "s"}${CAL.corrected_error == null ? "" : ` · corrected ${CAL.corrected_error}`}</span></div>` : ""}
+    <div class="meta" style="margin-top:8px">Ranking model: ${m.active ? `in use; misses ${m.error} points against ${m.baseline_error} for the usual figure, on ${m.tested_on} newest videos` : `off, ${esc(m.reason)}`}.</div>
+    ${m.active ? m.genres.map((g) => `<div class="row prod-row"><span class="grow">${esc(g.genre)} <span class="meta">${g.videos} videos</span></span><span class="meta">about ${g.avg_pct}% watched</span></div>`).join("") : ""}</div>`;
 }
 
 const prodValue = (key, x) => x == null ? "-" : key === "usd_per_minute" ? money(x) : key === "redraw_rate" ? `${Math.round(x * 100)}%` : key === "avg_pct" ? `${Math.round(x)}%` : String(x);
@@ -24,4 +38,6 @@ async function loadProduction() {
   try { PROD = await api("GET", "/api/production"); } catch (e) { return; }
   const box = $("#prodBox");
   if (box) box.innerHTML = productionBody();
+  try { CAL = await api("GET", "/api/calibration"); } catch (e) { return; }
+  if ($("#calBox")) $("#calBox").innerHTML = calibrationBody();
 }

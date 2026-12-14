@@ -60,6 +60,19 @@ async function drawLearned() {
   $$("[data-lfix]").forEach((b) => (b.onclick = async () => { await navigator.clipboard.writeText(r.items[+b.dataset.lfix].fix_request); toast("Fix request copied"); }));
 }
 
+function proposalRow(p) {
+  const r = p.results;
+  const list = (rows) => rows.length ? rows.map((x) => esc(x)).join("; ") : "nothing wrong";
+  return `<div class="row" style="flex-wrap:wrap"><div class="grow"><b>${esc(p.why)}</b>
+      <div class="meta">${p.evidence ? "Evidence: " + esc(p.evidence) : "No evidence recorded"}</div>
+      ${r ? `<div class="meta">Test question, text in use: ${list(r.before)}<br>Proposed text: ${list(r.after)}</div>`
+          : `<div class="meta">${p.testable ? "Not tested yet." : "No test question for this instruction: judge it yourself."}</div>`}</div>
+    <button class="small ghost" data-pload="${esc(p.id)}">Read</button>
+    ${p.testable ? `<button class="small" data-ptest="${esc(p.id)}">Test (2 paid calls)</button>` : ""}
+    <button class="small primary" data-papprove="${esc(p.id)}">Approve</button>
+    <button class="small ghost" data-pdismiss="${esc(p.id)}">Dismiss</button></div>`;
+}
+
 async function openGuideline(id) {
   let g;
   try { g = await api("GET", `/api/guidelines/${encodeURIComponent(id)}`); } catch (e) { $("#main").innerHTML = `<div class="empty">⚠️ ${esc(e.message)}</div>`; return; }
@@ -76,7 +89,10 @@ async function openGuideline(id) {
       <div class="row" style="margin-top:8px"><button class="primary" id="glSave">Save as a new version</button>
         <button class="small" id="glUndo" ${g.version ? "" : "disabled"}>↶ Undo last change</button>
         <button class="small" id="glReset" ${g.version ? "" : "disabled"}>Back to the built-in text</button>
+        <button class="small" id="glPropose" title="Keep it beside the current text, test it, decide later">Keep as a proposal</button>
         <span class="grow"></span><span class="meta" id="glMsg"></span></div></div>
+    ${g.proposals.length ? `<h2>Proposals <span class="meta">${g.proposals.length}</span></h2><div class="card">${g.proposals.map((p) => proposalRow(p)).join("")}
+      <div class="meta">Nothing here is in use until you approve it.</div></div>` : ""}
     <h2>Concerns <span class="meta">${g.concerns.length}</span></h2>
     <div class="card">${g.concerns.length ? g.concerns.map((c) => `<div class="row"><div class="grow"><b>${esc(c.concern)}</b>
         <div class="meta">${esc(c.by)} · ${when(c.at)}${c.count > 1 ? ` · raised ${c.count}×` : ""}${c.evidence ? " · " + esc(c.evidence) : ""}</div></div>
@@ -116,6 +132,24 @@ async function openGuideline(id) {
   $("#glAdd").onclick = async () => {
     try { await api("POST", `/api/guidelines/${encodeURIComponent(id)}/concerns`, { concern: $("#glConcern").value }); done("Concern added"); } catch (e) { msg(e.message, true); }
   };
+  $("#glPropose").onclick = async () => {
+    try { await api("POST", `/api/guidelines/${encodeURIComponent(id)}/proposals`, { text: $("#glText").value, why: $("#glReason").value }); done("Kept as a proposal"); }
+    catch (e) { msg(e.message, true); }
+  };
+  const proposal = (p) => `/api/guidelines/${encodeURIComponent(id)}/proposals/${p}`;
+  $$("[data-ptest]").forEach((b) => (b.onclick = async () => {
+    if (!confirm("Test this proposal? It asks the fixed question twice: two paid AI calls.")) return;
+    b.disabled = true; msg("Testing…");
+    try { await api("POST", proposal(b.dataset.ptest) + "/test"); done("Tested"); } catch (e) { msg(e.message, true); b.disabled = false; }
+  }));
+  $$("[data-papprove]").forEach((b) => (b.onclick = async () => {
+    if (!confirm("Use this text from now on?") || !confirmLocked("Approve this change to the hard rule?")) return;
+    try { await api("POST", proposal(b.dataset.papprove) + "/approve", { confirm: g.locked }); done("Saved as a new version"); } catch (e) { msg(e.message, true); }
+  }));
+  $$("[data-pdismiss]").forEach((b) => (b.onclick = async () => {
+    try { await api("DELETE", proposal(b.dataset.pdismiss)); done("Dismissed"); } catch (e) { msg(e.message, true); }
+  }));
+  $$("[data-pload]").forEach((b) => (b.onclick = () => { $("#glText").value = g.proposals.find((p) => p.id === b.dataset.pload).text; msg("Proposal loaded into the box"); }));
   $$("[data-close]").forEach((b) => (b.onclick = async () => { await api("DELETE", `/api/guidelines/${encodeURIComponent(id)}/concerns/${b.dataset.close}`); openGuideline(id); }));
   $$("[data-view]").forEach((b) => (b.onclick = () => { const h = g.history.find((x) => String(x.v) === b.dataset.view); if (h) { $("#glText").value = h.text; msg(`Version ${h.v} loaded - Save to use it again`); } }));
   $$("[data-draft]").forEach((b) => (b.onclick = async () => {

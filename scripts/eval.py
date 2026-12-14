@@ -16,16 +16,6 @@ sys.path.insert(0, str(ROOT))
 
 from app.intelligence import evaluate  # noqa: E402
 
-LIVE = {
-    "research": lambda llm: llm.research("why owls are awake at night", 1.0, "general", "", "", ""),
-    "review": lambda llm: llm.review_script({"title_hi": "कुआँ", "scenes": [
-        {"id": 1, "narration_hi": "आज मौसम अच्छा है।", "visual_en": "a well", "beats": []},
-        {"id": 2, "narration_hi": "कुएँ से आवाज़ आई।", "visual_en": "dark water", "beats": []}]}, "horror",
-        {"duration_min": 1, "language_style": "simple"}, None),
-    "titles": lambda llm: {"titles": llm.title_ideas({"title_hi": "कुआँ", "scenes": [{"id": 1, "narration_hi": "कुएँ से आवाज़ आई।"}]})},
-}
-
-
 def main() -> int:
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("--live", action="store_true")
@@ -39,15 +29,14 @@ def main() -> int:
         c = json.loads(f.read_text(encoding="utf-8"))
         answer = c["answer"]
         if args.live:
-            if c["kind"] not in LIVE:
+            if c["kind"] not in evaluate.ASK:
                 print(f"{c['kind']}: no live question (it needs your channel's data) - skipped")
                 continue
-            from app.ai import llm
             from app.core import costs
             costs.project.set("other")
             costs.step.set("eval")
             with costs.meter("eval") as m:
-                answer = LIVE[c["kind"]](llm)
+                answer = evaluate.ASK[c["kind"]]()
             print(f"{c['kind']}: ${m.usd:.4f} counted")
         found = evaluate.problems(c["kind"], answer, c["case"])
         bad += len(found)

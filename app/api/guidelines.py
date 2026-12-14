@@ -4,7 +4,8 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from app.studio import guidelines, lessons
+from app.intelligence import amendments
+from app.studio import growth, guidelines, lessons
 
 router = APIRouter()
 
@@ -27,6 +28,12 @@ class Concern(BaseModel):
 
 class Draft(BaseModel):
     concern: str = Field(max_length=guidelines.MAX_CONCERN + 200)
+
+
+class Proposal(BaseModel):
+    text: str = Field(max_length=guidelines.MAX_TEXT + 1000)
+    why: str = Field(max_length=400)
+    evidence: str = Field("", max_length=600)
 
 
 def _entry(gid: str) -> guidelines.Entry:
@@ -133,3 +140,45 @@ def draft(gid: str, body: Draft):
         return guidelines.draft(gid, body.concern)
     except PermissionError as e:
         raise HTTPException(403, str(e))
+
+
+@router.post("/api/guidelines/{gid}/proposals")
+def propose(gid: str, body: Proposal):
+    """Keep a change for later decision. Free; changes nothing."""
+    _entry(gid)
+    try:
+        amendments.propose(gid, body.text, body.why, body.evidence, growth.active())
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    return guidelines.detail(gid)
+
+
+def _proposal(gid: str, action) -> dict:
+    _entry(gid)
+    try:
+        action()
+    except KeyError:
+        raise HTTPException(404, "No such open proposal")
+    except PermissionError as e:
+        raise HTTPException(403, str(e))
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    except RuntimeError as e:
+        raise HTTPException(409, str(e))
+    return guidelines.detail(gid)
+
+
+@router.post("/api/guidelines/{gid}/proposals/{pid}/test")
+def test_proposal(gid: str, pid: str):
+    """Two paid AI calls, only when you ask."""
+    return _proposal(gid, lambda: amendments.test(gid, pid))
+
+
+@router.post("/api/guidelines/{gid}/proposals/{pid}/approve")
+def approve_proposal(gid: str, pid: str, body: Optional[Confirm] = None):
+    return _proposal(gid, lambda: amendments.approve(gid, pid, confirm=bool(body and body.confirm)))
+
+
+@router.delete("/api/guidelines/{gid}/proposals/{pid}")
+def dismiss_proposal(gid: str, pid: str):
+    return _proposal(gid, lambda: amendments.dismiss(gid, pid))

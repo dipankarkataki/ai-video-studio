@@ -1,0 +1,28 @@
+{
+ "note": "Written by hand. A search helps if the wanted item is among the first three; the baseline is taking the first three stored items.",
+ "documents": [
+  {"id": "guide:ai", "kind": "YouTube guidance", "title": "Disclosing AI-generated or altered content", "text": "Realistic altered content must be disclosed at upload.", "source": "u1"},
+  {"id": "guide:chapters", "kind": "YouTube guidance", "title": "Video chapters", "text": "Chapters need timestamps in the description starting at zero, at least three.", "source": "u2"},
+  {"id": "guide:thumbs", "kind": "YouTube guidance", "title": "Custom thumbnails", "text": "Uploading your own thumbnail needs a verified account.", "source": "u3"},
+  {"id": "guide:kids", "kind": "YouTube guidance", "title": "Made for kids", "text": "Every video must be set as made for kids or not. Comments are lost.", "source": "u4"},
+  {"id": "guide:shorts", "kind": "YouTube guidance", "title": "Shorts length", "text": "Vertical videos up to three minutes count as Shorts.", "source": "u5"},
+  {"id": "guide:money", "kind": "YouTube guidance", "title": "Original and authentic content", "text": "Monetised content must not be repetitive or mass produced.", "source": "u6"},
+  {"id": "lesson:hook", "kind": "channel lesson", "title": "hook", "text": "Open on the strangest sound, not on the weather.", "source": "post-mortem"},
+  {"id": "lesson:length", "kind": "channel lesson", "title": "length", "text": "Horror stories hold viewers best at eight minutes.", "source": "analyst"},
+  {"id": "lesson:title", "kind": "channel lesson", "title": "title", "text": "Put the place name in the title.", "source": "analyst"},
+  {"id": "video:well", "kind": "your video", "title": "कुएँ से आती आवाज़", "text": "horror video, 9 minutes, 2000 views, 55% watched", "source": "records"},
+  {"id": "video:fort", "kind": "your video", "title": "किले का रहस्य", "text": "history video, 12 minutes, 900 views, 40% watched", "source": "records"}
+ ],
+ "queries": [
+  {"q": "do I have to disclose AI content", "want": "guide:ai"},
+  {"q": "how should chapters be written", "want": "guide:chapters"},
+  {"q": "can my video be a Short", "want": "guide:shorts"},
+  {"q": "is it made for kids", "want": "guide:kids"},
+  {"q": "will repetitive videos be monetised", "want": "guide:money"},
+  {"q": "how do I open the hook", "want": "lesson:hook"},
+  {"q": "what length for horror stories", "want": "lesson:length"},
+  {"q": "what goes in a title", "want": "lesson:title"},
+  {"q": "कुएँ", "want": "video:well"},
+  {"q": "history video views", "want": "video:fort"}
+ ]
+}

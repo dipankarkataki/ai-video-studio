@@ -3,11 +3,30 @@
 The free run checks the recorded answers in tests/eval/. `python scripts/eval.py --live` asks Google the same questions
 and checks those answers - it costs money and runs only when you ask for it.
 """
+import json
 from typing import List
 
 from app.ai import llm, shape
+from app.core import config
 
 SCHEMAS = {"research": "RESEARCH_SCHEMA", "review": "REVIEW_SCHEMA", "titles": "TITLES_SCHEMA"}
+
+
+DIR = config.ROOT / "tests" / "eval"
+# the fixed questions a live run asks, and which instruction each one exercises
+ASK = {
+    "research": lambda: llm.research("why owls are awake at night", 1.0, "general", "", "", ""),
+    "review": lambda: llm.review_script({"title_hi": "कुआँ", "scenes": [
+        {"id": 1, "narration_hi": "आज मौसम अच्छा है।", "visual_en": "a well", "beats": []},
+        {"id": 2, "narration_hi": "कुएँ से आवाज़ आई।", "visual_en": "dark water", "beats": []}]}, "horror",
+        {"duration_min": 1, "language_style": "simple"}, None),
+    "titles": lambda: {"titles": llm.title_ideas({"title_hi": "कुआँ", "scenes": [{"id": 1, "narration_hi": "कुएँ से आवाज़ आई।"}]})},
+}
+EXERCISES = {"research.fact_checker": "research", "script.reviewer": "review", "youtube.titles": "titles"}
+
+
+def case_of(kind: str) -> dict:
+    return json.loads((DIR / f"{kind}.json").read_text(encoding="utf-8"))["case"]
 
 
 def schema_of(kind: str) -> dict:

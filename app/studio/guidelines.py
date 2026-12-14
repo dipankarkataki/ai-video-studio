@@ -13,6 +13,8 @@ changed it, why, the evidence and what should improve, so a change can be judged
                      be tied to the wording that produced them.
 Stored in workspace/guidelines/<id>.json. Skills (app/bhim/skills) and learned guidelines (skillbook) are separate.
 """
+import contextlib
+import contextvars
 import importlib
 import json
 import threading
@@ -31,6 +33,17 @@ MIN_TEXT = 20
 MAX_CONCERN = 600
 _lock = threading.RLock()
 _cache: Dict[str, tuple] = {}
+_trial: contextvars.ContextVar[Optional[dict]] = contextvars.ContextVar("guideline_trial", default=None)
+
+
+@contextlib.contextmanager
+def trying(gid: str, text: str):
+    """Use `text` for this instruction inside this block only (to try a proposal; nothing is saved)."""
+    token = _trial.set({**(_trial.get() or {}), gid: text})
+    try:
+        yield
+    finally:
+        _trial.reset(token)
 
 
 def _attr(module: str, name: str) -> Callable[[], str]:
@@ -256,6 +269,8 @@ def get(gid: str, default: Optional[str] = None) -> str:
         return default
     cur = _active(_load(gid))
     text, v = (cur["text"], cur["v"]) if cur and cur.get("text") else (CATALOG[gid].default(), 0)
+    if gid in (_trial.get() or {}):
+        text, v = _trial.get()[gid], -1         # -1: a proposal being tried, not a saved version
     trace.used(gid, v, text)                 # the call that carries this text records it
     return text
 
@@ -297,7 +312,7 @@ def check_text(gid: str, text: str) -> str:
 def _append(gid: str, text: Optional[str], by: str, reason: str, evidence: str = "", expected: str = "") -> dict:
     with _lock:
         data = _load(gid)
-        data = {"versions": list(data["versions"]), "concerns": list(data["concerns"])}
+        data = {**data, "versions": list(data["versions"]), "concerns": list(data["concerns"])}
         v = (data["versions"][-1]["v"] if data["versions"] else 0) + 1
         item = {"v": v, "text": text, "at": time.time(), "by": by, "reason": " ".join(reason.split())[:400],
                 "evidence": " ".join(evidence.split())[:600], "expected": " ".join(expected.split())[:300]}
@@ -351,7 +366,7 @@ def add_concern(gid: str, concern: str, evidence: str = "", by: str = "you", bum
         return None
     with _lock:
         data = _load(gid)
-        data = {"versions": list(data["versions"]), "concerns": list(data["concerns"])}
+        data = {**data, "versions": list(data["versions"]), "concerns": list(data["concerns"])}
         same = next((c for c in data["concerns"] if c["status"] == "open" and c["concern"].lower() == text.lower()), None)
         if same:
             if bump:
@@ -369,11 +384,25 @@ def add_concern(gid: str, concern: str, evidence: str = "", by: str = "you", bum
 def close_concern(gid: str, cid: str) -> None:
     with _lock:
         data = _load(gid)
-        data = {"versions": list(data["versions"]), "concerns": [dict(c) for c in data["concerns"]]}
+        data = {**data, "versions": list(data["versions"]), "concerns": [dict(c) for c in data["concerns"]]}
         for c in data["concerns"]:
             if c["id"] == cid:
                 c["status"] = "closed"
         _save(gid, data)
+
+
+# ------------------------------------------------------------------ proposals: kept beside the text until you decide
+
+def proposals(gid: str) -> List[dict]:
+    return list(_load(gid).get("proposals") or [])
+
+
+def put_proposal(gid: str, item: dict) -> None:
+    """Add or replace one proposal (by id). It changes nothing the studio uses."""
+    with _lock:
+        data = _load(gid)
+        rows = [p for p in data.get("proposals") or [] if p["id"] != item["id"]] + [item]
+        _save(gid, {**data, "proposals": rows[-10:]})
 
 
 DRAFT_SCHEMA = {"type": "object", "properties": {
@@ -512,4 +541,5 @@ def detail(gid: str) -> dict:
             "notes": e.notes, "version": version(gid), "text": get(gid), "builtin": e.default(),
             "history": [{**x, "builtin": not x.get("text")} for x in reversed(data["versions"])],
             "concerns": [c for c in data["concerns"] if c["status"] == "open"],
+            "proposals": [p for p in reversed(proposals(gid)) if p["status"] == "open"],
             "performance": performance(gid)}

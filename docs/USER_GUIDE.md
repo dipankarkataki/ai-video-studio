@@ -510,6 +510,14 @@ If the AI can't spell the title correctly, the app draws it locally instead. Tha
 
 **Guidelines** ends with YouTube's own rules the studio relies on, each with its page and the day it was read.
 
+## Predictions, proposals and search
+
+**Grow → Predicted against real** shows how far the script check's "share watched" was from YouTube's figure, and over how many videos. From 10 videos the script step also says what to expect, when that correction would have helped before.
+
+**Guidelines → Keep as a proposal** holds a change without using it. **Test** (two paid calls) tries the current and proposed text on one fixed question; **Approve** puts it in use; **Dismiss** drops it.
+
+The ranking model on Grow stays off until 100 videos are linked, and after that unless it beats your usual figure.
+
 ## Downloads
 
 Every project has a **⬇️ Downloads** card. It lists every file, grouped by folder (final video, subtitles, thumbnails, YouTube kit, research, script, voice, images, clips and so on), with single-file downloads, one ZIP per folder, or **Download everything (.zip)**. All files stay available after approval; they're deleted only when the project is deleted.

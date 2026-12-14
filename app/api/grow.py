@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
-from app.intelligence import autopsy, evidence, knowledge, topics
+from app.intelligence import autopsy, calibration, evidence, knowledge, models, retrieval, topics
 from app.core import logs, tasks
 from app.studio import channels, growth, playbook, storage, youtube
 from app.studio import ideas as story_ideas
@@ -532,6 +532,20 @@ def selfcheck_get():
 @router.post("/api/selfcheck/run")
 def selfcheck_run():
     return _run("selfcheck")
+
+
+@router.get("/api/calibration")
+def prediction_calibration():
+    """Predictions against results, and whether the ranking model is in use. Counted in code."""
+    cid = growth.active()
+    got = calibration.report(cid)
+    calibration.raise_concern(got)
+    return {**got, "model": models.report(cid)}
+
+
+@router.get("/api/knowledge/search")
+def knowledge_search(q: str = "", k: int = 5):
+    return retrieval.search(q[:200], max(1, min(k, 20)), growth.active())
 
 
 @router.get("/api/production")

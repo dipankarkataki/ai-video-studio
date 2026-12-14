@@ -2,6 +2,7 @@
 
 ## Unreleased — Tracking, failure reasons and agent memory
 
+- **Production report before final approval:** one verdict and every open point on the review step.
 - **Music per scene** from your own files, chosen by you or matched by mood, with the source and licence noted for each file.
 - **Voice against captions** (off until you add the speech model): lines that don't sound like their caption are listed.
 - **Audio checks on every review copy:** missing or changed lines, long silences, clipping, effects and music. Free, run on your computer.

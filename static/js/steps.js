@@ -386,6 +386,7 @@ function renderReview() {
       <div class="meta" style="margin-top:6px">${f.duration}s · subtitles ${f.subtitles_burned ? "burned in" : "as .srt"} · music: ${esc(f.music || "none")}</div>
       ${f.fallback_shots?.length ? `<div class="err">These shots used a still image because their clip was missing: ${esc(f.fallback_shots.join(", "))}</div>` : ""}
     </div>
+    ${readinessCard()}
     <div class="card"><h3 style="margin-top:0">Quality checks</h3><table class="checks">${checks}</table>
       <div class="meta">Saved to production/quality-checks.md</div></div>
     <details class="card" ${f.stale ? "open" : ""}><summary><b>✏️ Edit scenes / fix something</b> <span class="meta">- edit, add or remove a scene, re-record a voice or redraw ${SYS.stills_mode ? "an image" : "an image or clip"}, then re-assemble</span></summary>

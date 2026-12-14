@@ -2,7 +2,7 @@
 
 13 December 2026, at commit `124fea6`. **The authoritative completion plan. It authorizes nothing by itself.** Each milestone needs its own authorization under [the engineering protocol](BHIM_AEP.md).
 
-**Status:** decisions D1 to D6 approved. **F1 is accepted and closed**, verified with fakes only ([report](#f1-verification)). **F2 is accepted and closed** (commit `1bcf72e`, [report](#f2-verification)). **PE2.1 is accepted and closed** (commit `a7ec890`, [report](#pe21-verification)). **PE2.2 is accepted and closed** (commit `e5c77df`, verified with fakes only, [report](#pe22-verification)). **PE2.3 is accepted and closed** (commit `ecea5a2`), verified with fakes only ([report](#pe23-verification)). **PE2.4 is accepted and closed**, verified with fakes only ([report](#pe24-verification)). **PE3.1 is accepted and closed**, verified with fakes only ([report](#pe31-verification)). **PE3.2 is complete**, verified with fakes only ([report](#pe32-verification)), self-accepted under the owner's directive of 14 December. **PE3.3 is complete**, verified with fakes only ([report](#pe33-verification)), self-accepted. **DQ.1 is complete**, verified with fakes only ([report](#dq1-verification)), self-accepted. **DQ.2 is complete**, verified with fakes only ([report](#dq2-verification)), self-accepted. **PE5.1 is complete**, verified with fakes only ([report](#pe51-verification)), self-accepted. **PE5.2 is complete**, verified with fakes only ([report](#pe52-verification)), self-accepted. **PE5.3 is built** and verified with a stand-in program only ([report](#pe53-verification)); it waits for your approval of the model download and a trial on your recordings. **DQ.3 is complete**, verified with test tones ([report](#dq3-verification)), self-accepted. Economy stays switched off until separately authorized.
+**Status:** decisions D1 to D6 approved. **F1 is accepted and closed**, verified with fakes only ([report](#f1-verification)). **F2 is accepted and closed** (commit `1bcf72e`, [report](#f2-verification)). **PE2.1 is accepted and closed** (commit `a7ec890`, [report](#pe21-verification)). **PE2.2 is accepted and closed** (commit `e5c77df`, verified with fakes only, [report](#pe22-verification)). **PE2.3 is accepted and closed** (commit `ecea5a2`), verified with fakes only ([report](#pe23-verification)). **PE2.4 is accepted and closed**, verified with fakes only ([report](#pe24-verification)). **PE3.1 is accepted and closed**, verified with fakes only ([report](#pe31-verification)). **PE3.2 is complete**, verified with fakes only ([report](#pe32-verification)), self-accepted under the owner's directive of 14 December. **PE3.3 is complete**, verified with fakes only ([report](#pe33-verification)), self-accepted. **DQ.1 is complete**, verified with fakes only ([report](#dq1-verification)), self-accepted. **DQ.2 is complete**, verified with fakes only ([report](#dq2-verification)), self-accepted. **PE5.1 is complete**, verified with fakes only ([report](#pe51-verification)), self-accepted. **PE5.2 is complete**, verified with fakes only ([report](#pe52-verification)), self-accepted. **PE5.3 is built** and verified with a stand-in program only ([report](#pe53-verification)); it waits for your approval of the model download and a trial on your recordings. **DQ.3 is complete**, verified with test tones ([report](#dq3-verification)), self-accepted. **DQ.4 is complete**, verified with fakes only ([report](#dq4-verification)), self-accepted. Economy stays switched off until separately authorized.
 
 This is the one place for what remains. It replaces the PE2–PE8 outline in [the production engine roadmap](BHIM_PRODUCTION_ENGINE_ROADMAP.md), which stays as the record of PE0 and PE1. It does not change [the master implementation roadmap](BHIM_IMPLEMENTATION_ROADMAP.md), which is on hold.
 
@@ -403,6 +403,17 @@ Long videos hand the copies to each part.
 - `assets/music` is empty, so there is nothing to hear until you add licensed files. Verified with test tones; how cues sound with real music is not judged.
 - Mood matching is by shared words.
 - The licence note is what you type; it is not verified.
+
+#### DQ.4 verification
+
+**What exists now.** `app/studio/readiness.py`, `GET /api/projects/{slug}/readiness` and a **Production report** card at the review step. It reads what the other checks already hold and whether the video, pictures and recordings are really there. *Not ready* means something is broken, missing or out of date; a different length from the one asked for, and the script, structure, continuity, framing and caption points, are *worth a look*. It never blocks approval.
+
+**Results.** Full suite from a fresh copy: 956 passed (943 before and 13 new in `tests/test_dq4.py`), no failures or skips, no outside network calls; `ruff` and JavaScript syntax clean. Browser, isolated copy: 7 of 7 at 1280, 1440 and 390 px, no page errors. 13 protections were broken on purpose and the tests caught all. Real data and paid media unchanged.
+
+**Limits.**
+- Verified with fakes only. It is only as good as the checks it gathers.
+- A missing speech model shows as one point to look at on every video.
+- Autopilot does not read it.
 
 ### PE4: saved queue and Monitor
 

@@ -21,6 +21,7 @@ function bindTab() {
   bindLines();
   loadSpeech();
   loadMusic();
+  loadReadiness();
   bindSceneEditor();
   if (TAB === "scenes") bindBoard();
   if (TAB === "takes") { bindTakeButtons(); loadTakes(); }

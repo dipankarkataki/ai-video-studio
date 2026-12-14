@@ -15,6 +15,7 @@ from app.studio import series
 from app.studio import assets, characters, storage, world
 from app.studio import continuity as continuity_check
 from app.studio import structure
+from app.studio import readiness
 from app.ai import voices
 from fastapi import APIRouter
 from app.studio import advisor, episodes, policy, preflight, prefs, spend_approval, trash
@@ -230,6 +231,12 @@ def continuity_report(slug: str):
 def screenplay_structure(slug: str):
     """The acts and turns of a long story and what the draft does with them. Reads only."""
     return structure.view(_load(slug))
+
+
+@router.get("/api/projects/{slug}/readiness")
+def production_report(slug: str):
+    """Every check and open problem before final approval. Reads only."""
+    return readiness.report(_load(slug))
 
 
 @router.get("/api/projects/{slug}/advice")

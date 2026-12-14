@@ -26,7 +26,7 @@ function bindTab() {
   if (TAB === "scenes") bindBoard();
   if (TAB === "takes") { bindTakeButtons(); loadTakes(); }
   if (TAB === "continuity") loadContinuity();
-  if (TAB === "publish") bindPublish();
+  if (TAB === "publish") { bindPublish(); loadPackaging(); }
   if (TAB === "overview") loadStorage();
   bindEstimate();
   bindApproval();
@@ -291,7 +291,7 @@ function tabPublish() {
     ${L.best_title ? `<div style="margin-top:6px"><b>Best title with this thumbnail:</b> <span class="hi">${esc(L.best_title)}</span>
       ${L.best_title !== yt.title ? `<button class="small" id="useBestTitle">Use it</button>` : `<span class="pill ok">in use</span>`}</div>` : ""}
     ${(L.titles || []).length > 1 ? `<div class="meta" style="margin-top:4px">${L.titles.slice(0, 4).map((t) => `${t.score}/10 ${esc(t.title.slice(0, 50))}`).join(" · ")}</div>` : ""}</div>`;
-  return `${launch}<div class="pub-grid"><div>
+  return `${launch}<div id="packBox"></div><div class="pub-grid"><div>
     <div class="card"><div class="row"><h3 style="margin:0">Metadata</h3><span class="grow"></span>
       <button class="small" id="copyAll">Copy all</button><button class="small primary" id="saveYt" ${busy() ? "disabled" : ""}>Save</button></div>
       <div class="field-h"><span>Title <button class="small ghost" id="ytTitleNew" title="Write 5 fresh title options (one small AI call)">↻ New titles</button></span><span id="cTitle">${[...(yt.title || "")].length} / 100</span></div>

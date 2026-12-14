@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from app import pipeline
+from app.intelligence import packaging
 from app.studio import storage
 from fastapi import APIRouter
 from app.api.deps import _load, _require_idle
@@ -86,3 +87,35 @@ def make_shorts(slug: str):
         raise HTTPException(409, "Make Shorts from a part of the long video")
     pipeline.submit(slug, "shorts", pipeline.Call("app.pipeline.shorts:make_shorts", slug))
     return {"ok": True}
+
+
+@router.get("/api/projects/{slug}/packaging")
+def packaging_lab(slug: str):
+    return packaging.view(_load(slug))
+
+
+def _concept(slug: str, n: int) -> dict:
+    d = _load(slug)
+    _require_idle(d)
+    if not 1 <= n <= len(packaging.concepts(d)):
+        raise HTTPException(404, "No such thumbnail concept")
+    return d
+
+
+@router.post("/api/projects/{slug}/packaging/{n}/draw")
+def draw_concept(slug: str, n: int):
+    """Draw one concept (one paid picture, only on your click)."""
+    _concept(slug, n)
+    pipeline.submit(slug, "thumbnail", pipeline.Call("draw_concept", slug, n))
+    return {"ok": True}
+
+
+@router.post("/api/projects/{slug}/packaging/{n}/use")
+def use_concept(slug: str, n: int):
+    _concept(slug, n)
+    try:
+        pipeline.use_concept(slug, n)
+    except FileNotFoundError as e:
+        raise HTTPException(409, str(e))
+    return {"ok": True}
+

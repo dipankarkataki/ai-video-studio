@@ -61,6 +61,7 @@ function growRender() {
   bindInsight();
   loadSmarter();
   loadProduction();
+  bindAutopsy();
   loadAttention();
 }
 
@@ -220,13 +221,14 @@ function growVideos(g) {
   const studio = (OVERVIEW.projects || []).filter((p) => p.stage === "done");
   if (!vids.length) return "";
   return `<div class="card flush"><div class="row" style="padding:14px 16px 0"><h3 style="margin:0">🎬 Your videos</h3><span class="meta grow">retention = % still watching; ★ = vs similar videos on YouTube</span></div>
+    <div id="autopsyBox"></div>
     <table class="tbl"><thead><tr><th></th><th>Video</th><th>Views</th><th>Watched</th><th>At 30 s</th><th>CTR</th><th>Retention</th><th>Studio video</th></tr></thead><tbody>
     ${vids.map((v) => {
       const r = v.retention || {}, p = v.predicted;
       const worst = (r.worst_scenes || [])[0];
       return `<tr><td><img src="${esc(v.thumb || "")}" class="yt-thumb" alt=""></td>
         <td><a href="https://youtu.be/${esc(v.id)}" target="_blank" rel="noopener">${esc(v.title)}</a><div class="meta">${esc(v.published)}${v.short ? " · Short" : ""}
-          ${worst ? ` · most left in <a href="#p/${esc(v.slug)}/scenes">scene ${worst.scene}</a> (−${worst.lost_pct}%)` : ""}
+          ${worst ? ` · most left in <a href="#p/${esc(v.slug)}/scenes">scene ${worst.scene}</a> (−${worst.lost_pct}%)` : ""} · <button class="small ghost" data-autopsy="${esc(v.id)}">Autopsy</button>
           ${v.postmortem ? ` · <span title="${esc(v.postmortem.biggest_drop || "")}">${esc((v.postmortem.verdict || "").slice(0, 90))}</span>` : ""}</div></td>
         <td>${fmtN(v.views)}</td>
         <td>${pct(v.avg_pct)}${p?.avg_pct ? `<div class="meta">predicted ${p.avg_pct}%</div>` : ""}</td>

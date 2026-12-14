@@ -4,10 +4,11 @@ and what it has cost by the ledger. Read-only; it shows on the Runs & queue page
 Money is added up the same way the spending limits count it (costs.video_counted): every ledger line of the video and
 its parts, with calls of unknown outcome counted at what they may have cost.
 """
+import time
 from typing import List, Optional
 
 from app.core import costs
-from app.studio import preflight, storage
+from app.studio import growth, preflight, storage, youtube
 
 APPROVAL_STAGES = {"research": "the research", "script": "the script", "voice": "the voice-over", "test_image": "the test picture",
                    "images": "the pictures", "test_video": "the test clip", "clips": "the clips", "review": "the finished video"}
@@ -78,6 +79,22 @@ def _video(d: dict, money: dict) -> dict:
             "approved_usd": ((d.get("approvals") or {}).get("spend") or {}).get("max_usd")}
 
 
+def _channel(projects: dict, channel_id: Optional[str]) -> dict:
+    """The command centre's top line (T22): how fresh YouTube's figures are and what waits for you. Real data only."""
+    with growth.scope(channel_id):
+        data = youtube.data()
+        connected = youtube.connected()
+    days = data.get("daily", [])[-28:]
+    synced = data.get("synced_at")
+    return {"connected": connected, "synced_at": synced, "age_hours": round((time.time() - synced) / 3600, 1) if synced else None,
+            "problems": len(data.get("problems") or []),
+            "views_28d": sum(int(x.get("views") or 0) for x in days) if days else None,
+            "subs_28d": sum(int(x.get("subscribersGained") or 0) for x in days) if days else None,
+            "published": sum(bool(d.get("youtube_id")) for d in projects.values()),
+            "ready_to_upload": sum(d.get("stage") == "done" and not d.get("youtube_id") and not d.get("part_of")
+                                   for d in projects.values())}
+
+
 def overview(channel_id: Optional[str] = None, limit: int = 40) -> dict:
     """The videos, parts under their long video, the ones needing something first."""
     projects = {}
@@ -105,7 +122,7 @@ def overview(channel_id: Optional[str] = None, limit: int = 40) -> dict:
     videos.sort(key=rank)
     total = {"spent": round(sum((v["money"] or {}).get("spent", 0) for v in videos), 4),
              "uncertain": round(sum((v["money"] or {}).get("uncertain", 0) for v in videos), 4)}
-    return {"videos": videos[:limit], "more": max(0, len(videos) - limit), "total": total}
+    return {"videos": videos[:limit], "more": max(0, len(videos) - limit), "total": total, "channel": _channel(projects, channel_id)}
 
 
 def detail(slug: str) -> dict:

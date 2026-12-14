@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
+from app.intelligence import packaging
 from app.ai import gemini
 from app.ai import llm
 from app.media import ffmpeg as media
@@ -359,6 +360,37 @@ def make_thumbnails(slug: str, d: dict, meta: dict) -> dict:
     v = int(time.time())
     return {"thumbnail": f"publish/thumbnail.jpg?v={v}", "thumbnail_title": f"publish/thumbnail-title.jpg?v={v}",
             "thumbnail_title_text": title, "title_ok": ok, "social": social}
+
+
+def draw_concept(slug: str, n: int) -> None:
+    """One of the kit's thumbnail concepts, drawn because you asked (a paid picture)."""
+    d = storage.load(slug)
+    concept = packaging.concepts(d)[n - 1]
+    _progress(slug, 0, 1, f"Drawing thumbnail concept {n}…")
+    pub = _p(slug) / "publish"
+    raw = pub / f".concept-{n}.png"
+    with assets.about(purpose=f"thumbnail concept {n}"):
+        image_or_reword(slug, f"Thumbnail concept {n}", f"{d['script']['style_bible']}\n\nYouTube thumbnail, bold, high contrast, "
+                        f"one clear subject, readable on a phone, no text. {concept['prompt_en']}", raw)
+    out = pub / f"thumbnail-concept-{n}.jpg"
+    _save_jpg(raw, out)
+    assets.became(raw, out)
+    raw.unlink(missing_ok=True)
+    rel = f"publish/{out.name}"
+    storage.update(slug, lambda x: x["final"].setdefault("packaging", {}).setdefault("images", {}).__setitem__(str(n), rel))
+
+
+def use_concept(slug: str, n: int) -> None:
+    """Make a drawn concept the thumbnail. The one it replaces is kept; nothing is changed on YouTube."""
+    d = storage.load(slug)
+    rel = ((d.get("final") or {}).get("packaging") or {}).get("images", {}).get(str(n))
+    src = _p(slug) / str(rel or "")
+    if not rel or not src.is_file():
+        raise FileNotFoundError("Draw that concept first")
+    packaging.note(slug, "before changing the thumbnail")
+    assets.put(src, _p(slug) / "publish" / "thumbnail.jpg")
+    storage.update(slug, lambda x: x["final"].__setitem__("thumbnail", f"publish/thumbnail.jpg?v={int(time.time())}"))
+    packaging.note(slug, f"concept {n} put in use")
 
 
 def redo_title_thumbnail(slug: str, text: str) -> None:

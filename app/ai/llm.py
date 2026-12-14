@@ -966,9 +966,21 @@ YOUTUBE_SCHEMA = {
         "pinned_comment": {"type": "string", "description": "A short Hindi pinned-comment suggestion that invites discussion."},
         "thumbnail_prompt_en": {"type": "string", "description": "ENGLISH image prompt for a thumbnail background that represents the actual video, leaving empty space on the left third for a title. No text in the image."},
         "thumbnail_text_hi": {"type": "string", "description": "2-4 word punchy, correctly spelled Hindi thumbnail text."},
+        "thumbnail_concepts": {"type": "array", "description": "Exactly 3 clearly different thumbnail ideas for this video",
+                               "items": {"type": "object", "properties": {
+                                   "prompt_en": {"type": "string", "description": "English image prompt, no text in the image"},
+                                   "text_hi": {"type": "string", "description": "2-4 word Hindi thumbnail text"},
+                                   "why": {"type": "string", "description": "One plain-English sentence: what it bets on"}},
+                                   "required": ["prompt_en", "text_hi", "why"]}},
+        "next_videos": {"type": "array", "items": {"type": "string"},
+                        "description": "2-3 follow-up videos that would make this a series, in plain English"},
+        "call_to_action_hi": {"type": "string", "description": "One natural spoken-Hindi line asking for one action that fits this video"},
+        "shorts_ideas": {"type": "array", "items": {"type": "string"},
+                         "description": "2-3 moments of this video that would work as Shorts, in plain English"},
     },
     "required": ["title_options", "title", "description", "chapters", "tags", "hashtags", "category",
-                 "pinned_comment", "thumbnail_prompt_en", "thumbnail_text_hi"],
+                 "pinned_comment", "thumbnail_prompt_en", "thumbnail_text_hi", "thumbnail_concepts", "next_videos",
+                 "call_to_action_hi", "shorts_ideas"],
 }
 
 

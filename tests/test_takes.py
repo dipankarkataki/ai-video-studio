@@ -430,6 +430,7 @@ pipeline/publish:_social_plain image-save 1
 pipeline/publish:_social_plain unlink 1
 pipeline/publish:add_title rename 1
 pipeline/publish:add_title unlink 3
+pipeline/publish:draw_concept unlink 1
 pipeline/publish:launch_check unlink 1
 pipeline/publish:make_thumbnails unlink 1
 pipeline/shorts:make_shorts rename 1

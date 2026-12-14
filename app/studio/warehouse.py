@@ -47,6 +47,14 @@ def ingest_channel() -> int:
         """INSERT INTO yt_retention (video_id, synced_on, ratio, watch, relative) VALUES (%s,%s,%s,%s,%s)
            ON CONFLICT DO NOTHING""",
         [(v["id"], today, p[0], p[1], p[2]) for v in vids for p in (v.get("retention") or [])])
+    db.executemany("UPDATE yt_video_stats SET subs_lost=%s WHERE video_id=%s AND day=%s",
+                   [((v.get("a") or {}).get("subs_lost"), v["id"], today) for v in vids if "subs_lost" in (v.get("a") or {})])
+    db.executemany(
+        """INSERT INTO yt_video_sources (video_id, day, kind, name, views) VALUES (%s,%s,%s,%s,%s)
+           ON CONFLICT (video_id, day, kind, name) DO UPDATE SET views=EXCLUDED.views""",
+        [(v["id"], today, kind, name, views) for v in vids
+         for kind, pairs in (("traffic", v.get("traffic") or []), ("subscribed", list((v.get("subscribed") or {}).items())))
+         for name, views in pairs])
     _scene_retention(vids, links, lambda v: today)
     return len(vids)
 

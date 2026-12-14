@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
-from app.intelligence import evidence, topics
+from app.intelligence import autopsy, evidence, knowledge, topics
 from app.core import logs, tasks
 from app.studio import channels, growth, playbook, storage, youtube
 from app.studio import ideas as story_ideas
@@ -539,4 +539,20 @@ def production_learning():
     """How finished videos were made and how they did. Counted from what the studio holds; no AI."""
     from app.intelligence import production
     return production.report(growth.active())
+
+
+@router.get("/api/autopsy/{video_id}")
+def video_autopsy(video_id: str):
+    """One published video against your others, every claim with its number. No AI."""
+    with growth.scope(growth.studio_channel()):
+        try:
+            return autopsy.build(video_id)
+        except KeyError:
+            raise HTTPException(404, "YouTube data has no such video - sync first")
+
+
+@router.get("/api/guidance")
+def youtube_guidance():
+    """The official YouTube points the studio relies on, with their pages and the day they were read."""
+    return {"items": knowledge.guidance(), "review_days": knowledge.REVIEW_DAYS}
 

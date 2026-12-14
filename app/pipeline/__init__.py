@@ -97,6 +97,8 @@ from app.pipeline.publish import (  # noqa: F401
     make_thumbnails,
     redo_social,
     redo_title_thumbnail,
+    draw_concept,
+    use_concept,
     write_youtube_files,
 )
 from app.pipeline.scenes import (  # noqa: F401

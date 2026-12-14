@@ -14,6 +14,15 @@ async function renderGuidelinesPage(id) {
   drawGuidelines();
 }
 
+async function drawGuidance() {
+  let g;
+  try { g = await api("GET", "/api/guidance"); } catch (e) { return; }
+  const box = $("#guidanceBox");
+  if (box) box.innerHTML = `<h2>Official YouTube guidance</h2><div class="meta">What the studio relies on, read from YouTube's help pages. Older than ${g.review_days} days: read the page again.</div>
+    <div class="card">${g.items.map((i) => `<div style="margin-bottom:10px;overflow-wrap:anywhere"><a href="${esc(i.url)}" target="_blank" rel="noopener"><b>${esc(i.title)}</b></a>
+      <span class="pill ${i.due ? "wait" : "ok"}">${i.due ? "check again" : "read"} ${esc(i.checked)}</span><ul>${i.points.map((p) => `<li>${esc(p)}</li>`).join("")}</ul></div>`).join("")}</div>`;
+}
+
 function drawGuidelines() {
   const by = (a) => GL.items.filter((x) => x.area === a);
   $("#main").innerHTML = `<div class="ph"><div><h1>Guidelines</h1><div class="sub">Every instruction the studio gives to an AI, in one place.
@@ -23,8 +32,9 @@ function drawGuidelines() {
       <div class="grow"><b>${esc(x.title)}</b> ${x.locked ? `<span class="pill bad">locked</span>` : ""}${x.version ? `<span class="pill wait">edited · v${x.version}</span>` : `<span class="pill ok">built-in</span>`}
         ${x.concerns ? `<span class="pill bad">${x.concerns} concern${x.concerns > 1 ? "s" : ""}</span>` : ""}
         <div class="meta">${esc(x.purpose)}</div><div class="meta">${esc(x.where)}</div></div><span class="meta">Open ›</span></a>`).join("")}</div>` : "").join("")}
-    <div id="learned"></div>`;
+    <div id="learned"></div><div id="guidanceBox"></div>`;
   drawLearned();
+  drawGuidance();
 }
 
 async function drawLearned() {

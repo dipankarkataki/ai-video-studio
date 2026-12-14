@@ -7,10 +7,17 @@ const cash = (x) => (x > 0 && x < 0.01 ? "under $0.01" : money(x || 0));
 function monitorBody() {
   const v = MON.view;
   if (!v) return `<div class="card"><div class="meta">Loading the videos…</div></div>`;
-  return `<h2>Videos</h2>
+  return `${channelLine(v.channel)}<h2>Videos</h2>
     <div class="meta" style="margin:-6px 0 10px">Spent ${cash(v.total.spent)} by the studio's ledger${v.total.uncertain ? `, of which ${cash(v.total.uncertain)} has no known outcome yet` : ""} (the videos listed).</div>
     ${v.videos.map(videoCard).join("") || `<div class="card"><div class="meta">No videos yet.</div></div>`}
     ${v.more ? `<div class="meta">${v.more} more video(s) are not shown.</div>` : ""}`;
+}
+
+function channelLine(c) {
+  if (!c) return "";
+  const age = c.age_hours == null ? "never synced" : c.age_hours < 48 ? `synced ${Math.round(c.age_hours)} h ago` : `synced ${Math.round(c.age_hours / 24)} days ago`;
+  return `<div class="card"><div class="row" style="flex-wrap:wrap"><b>YouTube</b><span class="meta">${c.connected ? age : "not connected"}${c.problems ? ` · ${c.problems} report(s) could not be read` : ""}</span><span class="grow"></span><a href="#grow">Grow ›</a></div>
+    <div class="meta">${c.views_28d == null ? "No daily figures" : `Last 28 days: ${fmtN(c.views_28d)} views, ${fmtN(c.subs_28d)} subscribers gained`} · ${c.published} published from the studio${c.ready_to_upload ? ` · <a href="#publish">${c.ready_to_upload} ready to upload</a>` : ""}</div></div>`;
 }
 
 function counts(c) {

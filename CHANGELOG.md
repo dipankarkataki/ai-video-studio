@@ -2,6 +2,7 @@
 
 ## Unreleased — Tracking, failure reasons and agent memory
 
+- **Autopsy, packaging lab and fuller YouTube figures:** compare any video with your usual, try three thumbnail ideas (drawn only when you click), and read YouTube's own rules with their dates.
 - **Idea scores, genre figures, line rewrites and fact labels,** with no new AI call.
 - **Production learning on Grow:** how each video was made and whether that is improving, only when there are enough videos to say.
 - **Every AI call can be traced** to its instructions and versions, context, tokens and cost; predictions are kept as published; all prompts are on the Guidelines page; BHIM's agents now know the channel they work for.

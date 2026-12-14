@@ -502,6 +502,14 @@ The AI recomposes the YouTube picture for each shape (extending the scene, not c
 
 If the AI can't spell the title correctly, the app draws it locally instead. That needs FriBiDi for correct Hindi letters: `brew install fribidi`.
 
+## Packaging lab and autopsy
+
+**Publish tab.** The publishing kit suggests three thumbnail ideas, each with what it bets on. **Draw (paid)** makes one picture and asks first; **Use** puts it in place and keeps the old one. Nothing changes on YouTube: upload it there yourself. *What was in use, and the figures then* lists each version with its views and click-through at that moment; it is a record, not a controlled test. **After this video** gives follow-up ideas, moments for Shorts and an ending line.
+
+**Grow → Your videos → Autopsy** sets one video against the median of your others of the same kind (at least 3). "Not available" means YouTube gave no figure.
+
+**Guidelines** ends with YouTube's own rules the studio relies on, each with its page and the day it was read.
+
 ## Downloads
 
 Every project has a **⬇️ Downloads** card. It lists every file, grouped by folder (final video, subtitles, thumbnails, YouTube kit, research, script, voice, images, clips and so on), with single-file downloads, one ZIP per folder, or **Download everything (.zip)**. All files stay available after approval; they're deleted only when the project is deleted.

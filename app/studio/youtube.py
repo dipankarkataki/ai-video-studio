@@ -48,6 +48,12 @@ DATA_API = "https://www.googleapis.com/youtube/v3"
 ANALYTICS = "https://youtubeanalytics.googleapis.com/v2/reports"
 REPORTING = "https://youtubereporting.googleapis.com/v1"
 REACH_REPORT = "channel_reach_basic_a1"   # thumbnail impressions + click-through rate (bulk, daily)
+DEFINITIONS = {                              # what each figure is, in YouTube Analytics' terms
+    "subs_lost": "Viewers who unsubscribed, counted from this video",
+    "traffic": "Views by where YouTube says they came from (insightTrafficSourceType)",
+    "subscribed": "Views split by whether the viewer was subscribed when watching (subscribedStatus)",
+}
+EXTRA_FRESH_DAYS = 3         # an older video's breakdown is asked for again only after this
 RETENTION_VIDEOS = 30                     # newest videos whose retention curve is pulled each sync
 log = logs.get("youtube")
 _lock = threading.Lock()
@@ -276,9 +282,17 @@ def _access(cid: Optional[str] = None) -> str:
         return t["access_token"]
 
 
+RETRY_ON = (429, 500, 502, 503, 504)         # worth asking again; anything else is an answer
+RETRY_WAITS = (1.0, 4.0)
+
+
 def _get(url: str, **params) -> dict:
-    r = requests.get(url, params={k: v for k, v in params.items() if v is not None},
-                     headers={"Authorization": f"Bearer {_access()}"}, timeout=60)
+    for wait in (*RETRY_WAITS, None):
+        r = requests.get(url, params={k: v for k, v in params.items() if v is not None},
+                         headers={"Authorization": f"Bearer {_access()}"}, timeout=60)
+        if r.status_code not in RETRY_ON or wait is None:
+            break
+        time.sleep(wait)                     # a read: asking again changes nothing and costs no money
     if r.status_code != 200:
         try:
             msg = r.json().get("error", {}).get("message", "")
@@ -479,7 +493,7 @@ def _sync(progress=None) -> dict:
     today = date.today()
     say("Pulling views, watch time and % watched per video…")
     per = {r["video"]: r for r in _safe("video metrics", lambda: _report(
-        "views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage,likes,subscribersGained,shares,comments",
+        "views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage,likes,subscribersGained,subscribersLost,shares,comments",
         "video", sort="-views", max_results=200), [])}
     old_ret = {v["id"]: v for v in old.get("videos", []) if v.get("retention")}
     for v in vids:
@@ -488,6 +502,8 @@ def _sync(progress=None) -> dict:
             v["a"] = {"views": int(a["views"]), "minutes": int(a["estimatedMinutesWatched"]),
                       "avg_view_s": int(a["averageViewDuration"]), "avg_pct": round(float(a["averageViewPercentage"]), 1),
                       "subs": int(a["subscribersGained"]), "shares": int(a["shares"])}
+            if "subscribersLost" in a:
+                v["a"]["subs_lost"] = int(a["subscribersLost"])
     say("Pulling the retention curve of your newest videos…")
     for v in vids[:RETENTION_VIDEOS]:
         prev = old_ret.get(v["id"])
@@ -500,6 +516,8 @@ def _sync(progress=None) -> dict:
             v["retention"] = [[float(r["elapsedVideoTimeRatio"]), round(float(r["audienceWatchRatio"]), 4),
                                round(float(r["relativeRetentionPerformance"]), 3)] for r in rows]
             v["retention_at"] = time.time()
+    say("Pulling where each newest video's views came from…")
+    _extras(vids[:RETENTION_VIDEOS], {v["id"]: v for v in old.get("videos", [])}, today)
     say("Pulling search terms, traffic sources and your audience…")
     start90 = (today - timedelta(days=90)).isoformat()
     data = {
@@ -530,6 +548,26 @@ def _sync(progress=None) -> dict:
     _write(_data_name(), data)
     log.info("YouTube sync: %d videos", len(vids))
     return data
+
+
+def _extras(vids: List[dict], old: dict, today: date) -> None:
+    """Each video's traffic sources and subscribed/unsubscribed views. Kept from the last sync while still fresh, so a
+    repeat asks for nothing again; a report YouTube won't give leaves the last figures (or none) - never a guess."""
+    for v in vids:
+        prev = old.get(v["id"]) or {}
+        v.update({k: prev[k] for k in ("traffic", "subscribed", "extra_at") if k in prev})
+        fresh = prev.get("extra_at", 0) > time.time() - EXTRA_FRESH_DAYS * 86400
+        if fresh or (prev.get("extra_at") and v["published"] < (today - timedelta(days=90)).isoformat()):
+            continue
+        traffic = _safe(f"traffic {v['id']}", lambda vid=v["id"]: _report(
+            "views", "insightTrafficSourceType", filters=f"video=={vid}", sort="-views"), None)
+        status = _safe(f"subscribed {v['id']}", lambda vid=v["id"]: _report("views", "subscribedStatus", filters=f"video=={vid}"), None)
+        if traffic is not None:
+            v["traffic"] = [[r["insightTrafficSourceType"], int(r["views"])] for r in traffic]
+        if status is not None:
+            v["subscribed"] = {r["subscribedStatus"]: int(r["views"]) for r in status}
+        if traffic is not None or status is not None:
+            v["extra_at"] = time.time()
 
 
 def data() -> dict:

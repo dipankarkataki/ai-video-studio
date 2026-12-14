@@ -610,7 +610,7 @@ PE4 comes later than in your stage list: the queue already resumes the interrupt
 | Old projects break when records are added | Records are additive; test on copies of real projects |
 | Disk fills with takes | D4; show usage; no automatic deletion |
 | One disk holds the repository and all backups | Push, or copy `backups/` elsewhere, on your approval |
-| CI (Linux) has never run | Run it at the first push |
+| Linux differs from this Mac | CI runs on every push (first green on 14 December, commit `2396799`) |
 
 ## 10. Final acceptance
 

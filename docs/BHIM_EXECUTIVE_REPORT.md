@@ -1,6 +1,6 @@
 # BHIM: executive report on the zero-cost milestones
 
-14 December 2026, branch `restructure`. Everything authorized at $0 is built, tested with fakes and committed locally. Nothing was pushed. No paid API call, model download or change to your projects, workspace, logs, backups, `.env` or database.
+14 December 2026, branch `restructure`. Everything authorized at $0 is built, tested with fakes, committed and pushed, and Linux CI passes. No paid API call, and no change to your projects, workspace, logs, earlier backups, `.env` or database. One free model was downloaded, and one database backup added ([later work](#added-after-the-milestones-14-december)).
 
 ## Before you next start the app
 
@@ -72,7 +72,7 @@ Improvements: the full suite went from about 28 minutes to about 5 (four paralle
 | D5: music | Licensed tracks in `assets/music/`; it is empty |
 | A2: one real production | About $13 likely at 15 minutes, $17 at 20; ceilings $85 and $113. Past estimates ran about 22% low |
 | Optional | M1 T03 catch-up reviews, M2 T12 live evaluation, PE7 local or cloud picture comparison, billing reconciliation |
-| CI | `git push`, when you want it |
+| Merge | `restructure` into `main`, when you want it |
 
 ## Limits and inactive parts
 
@@ -88,5 +88,17 @@ Improvements: the full suite went from about 28 minutes to about 5 (four paralle
 - **Speech model:** downloaded to `models/` and checksum-verified. Measured on copies of 12 projects: 388 lines in about 600 s, 926 MB peak memory, 2 flagged (1 a false alarm, 1 unclear).
 - **Two faults it exposed, fixed:** the check crashed on a half-printed character, and long lines lost most of their text (17 of 18 lines over 28 s were wrongly flagged).
 - **Limit:** it catches a wrong line or often a missing half, but usually not a missing last third.
+- **Pushed, and CI passes on Linux** for the first time on this work: commit `2396799`, [run 49272842271](https://github.com/dipankar-kataki-trueleap/ai-video-studio/actions/runs/49272842271), 1131 passed in four parts, lint clean. On the way: the single CI job was cut off at 20 minutes after 44% of the tests, so CI now runs four parallel parts; and one test had assumed `whisper-cli` was installed.
+
+## Ready to use: what is left for you
+
+| Step | State |
+|---|---|
+| Code, tests, lint, Linux CI | Done |
+| Database backup before the migrations | Done |
+| Speech model | Installed; your acceptance of PE5.3 |
+| Start the app once (applies migrations 004 to 006) | Yours |
+| Music tracks in `assets/music/` when you make a video | Yours |
+| The real video (paid) | Yours |
 
 No blocker stops the work that was authorized; what remains is the list under "Waiting on you".

@@ -2,6 +2,7 @@
 
 ## Unreleased — Tracking, failure reasons and agent memory
 
+- **Monitor on Runs & queue:** every video, part, scene and shot, its queue, and its cost by the ledger.
 - **Pause and tidy the queue.** Hold what is waiting, remove one waiting step, and an identical step is never queued twice. A picture step that waited through a restart draws only what is still missing.
 - **Queued steps survive a restart** and run once; stopped ones stay stopped.
 - **Production report before final approval:** one verdict and every open point on the review step.

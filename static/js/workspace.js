@@ -140,6 +140,7 @@ async function renderRunsPage() {
       <div class="stat bad"><div class="meta">Stopped / paused</div><div class="n">${c.failed + c.paused + (c.stopped || 0)}</div></div></div>
     <div class="toolbar" style="margin-top:0"><div class="seg">${[["active", "Active"], ["waiting", "Waiting on you"], ["failed", "Stopped"]]
       .map(([k, l]) => `<button data-rtab="${k}" class="${RFILTER === k ? "on" : ""}">${l}</button>`).join("")}</div></div>
+    <div id="monitorBox">${monitorBody()}</div>
     <div class="card flush"><table class="grid"><tr><th>Run</th><th>Status</th><th style="width:22%">Progress</th><th>Step</th><th></th></tr>
       ${rows.map((x) => `<tr class="click" data-go="${x.type === "chat" ? `#chat/${esc(x.id)}` : x.type === "agent" ? esc(x.link || "#runs") : `#p/${esc(x.id)}`}">
         <td>${x.type === "agent" ? `<span class="tag">🤖 agent</span> ` : ""}<b class="hi">${esc(x.title)}</b><div class="meta">${esc(x.message || "")}</div></td>
@@ -152,6 +153,8 @@ async function renderRunsPage() {
             : `<button class="small danger" data-stop="${esc(x.id)}">■ Stop</button>`) + " " : ""}${x.attention && !x.attention.action.open ? actBtn(x.attention.action) : `<button class="small">Open</button>`}</td></tr>`).join("")
         || `<tr><td colspan="5" class="meta" style="text-align:center;padding:28px">${RFILTER === "active" ? "Nothing running right now." : RFILTER === "waiting" ? "Nothing is waiting for you." : "Nothing has stopped."}</td></tr>`}</table></div>
     ${runsAgents(r.agents || [])}<div id="factoryBox"></div>`;
+  bindMonitor();
+  loadMonitor();
   loadFactory();
   $$("[data-rtab]").forEach((b) => (b.onclick = () => { RFILTER = b.dataset.rtab; renderRunsPage(); }));
   $$("[data-go]").forEach((tr) => (tr.onclick = (e) => { if (!e.target.closest("[data-action],[data-tstop]")) location.hash = tr.dataset.go; }));

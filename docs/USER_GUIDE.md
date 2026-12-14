@@ -151,6 +151,9 @@ The review step starts with a **Production report**: *Ready* or *Not ready*, the
 ## If the studio stops mid-work
 Queued steps are saved with each video. After a restart, the step that was cut off resumes from where it got to and the ones still waiting run once, in order (with **Resume interrupted work by itself** on). Anything you stopped stays stopped, a YouTube upload is never repeated by itself, and nothing started this way can buy paid AI video.
 
+## Monitor
+**Runs & queue** lists every video with its parts: what is running, waiting, failed or needs your approval, scene and picture counts, and the money the studio's ledger has counted, with any charge of unknown outcome shown apart. Open a video for each scene and shot and the estimate of what is left. From here you can pause or continue a queue and remove a waiting step.
+
 ## Audio checks
 When the review copy is put together, the quality checks now also go through each scene's sound: lines missing or changed since recording, long silences, clipped voice or effect tracks, effects missing or starting after their scene, and music that is missing, unreadable or too loud. They report only; re-record or change what they name, then re-make the video.
 

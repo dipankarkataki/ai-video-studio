@@ -13,6 +13,7 @@ from app.api.deps import _load, _require_idle
 from app.bhim import store as bstore
 from app.core import config, costs
 from app.core.errors import QuotaExhausted
+from app.studio import monitor
 from app.studio import music
 from app.studio import channels, growth, overview, prefs, storage
 
@@ -42,6 +43,18 @@ def overview_all():
 def runs_page():
     cid = growth.active()
     return overview.runs(overview.cards(cid), bstore.list_sessions(), cid)
+
+
+@router.get("/api/monitor")
+def monitor_page():
+    """Videos, parts, their queues and what they cost by the ledger. Reads only."""
+    return monitor.overview(growth.active())
+
+
+@router.get("/api/monitor/{slug}")
+def monitor_video(slug: str):
+    _load(slug)
+    return monitor.detail(slug)
 
 
 # ---------------------------------------------------------------- library

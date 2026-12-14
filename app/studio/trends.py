@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional
 
 from app.core import costs, logs
-from app.studio import genres, growth, youtube
+from app.studio import genres, growth, youtube, guidelines
 
 log = logs.get("trends")
 
@@ -155,6 +155,22 @@ ANALYSIS_SCHEMA = {"type": "object", "properties": {
     "summary": {"type": "string"}}, "required": ["genres", "emerging", "summary"]}
 
 
+MARKET_SYSTEM = (
+    "You are a YouTube market analyst for Hindi channels. Read ONLY the numbers given (YouTube search results for "
+        "the last 30 days vs the 30 days before, India's most-popular chart). For each genre: is demand rising, "
+        "steady, saturated, declining or open - and why, citing the exact numbers (median views/day of the top "
+        "videos = demand, supply_30d = how many videos were published = competition, opportunity and saturation "
+        "rank demand against supply, momentum vs last month, top3_share = winner-takes-all, Shorts share) and "
+        "example video titles. Note: big_videos_30d is from a top-25-by-views sample, so it is not a saturation "
+        "measure on its own. List the topics/title patterns that are overdone (viewers "
+        "have seen them too often) and fresh angles that would stand out while still meeting the demand. Then the "
+        "emerging formats (e.g. AI dramas, micro-dramas): what they are, why they work, and how a still-picture "
+        "narrated Hindi studio could do it well. Never invent numbers; if the data is thin, say so and set low "
+        "confidence. Nothing sexual or explicit is ever suggested, even where such content trends. Write everything "
+        "in clear English; quote Hindi video titles in Hinglish (Roman letters).")
+
+
+
 def analyse(d: dict) -> dict:
     from app.ai import llm
     costs.step.set("demand map")
@@ -166,18 +182,7 @@ def analyse(d: dict) -> dict:
         "india_most_popular": [f"{c['title']} - {c['views']:,}" for c in d.get("chart", [])[:40]]}
     import json
     return llm._json(
-        "You are a YouTube market analyst for Hindi channels. Read ONLY the numbers given (YouTube search results for "
-        "the last 30 days vs the 30 days before, India's most-popular chart). For each genre: is demand rising, "
-        "steady, saturated, declining or open - and why, citing the exact numbers (median views/day of the top "
-        "videos = demand, supply_30d = how many videos were published = competition, opportunity and saturation "
-        "rank demand against supply, momentum vs last month, top3_share = winner-takes-all, Shorts share) and "
-        "example video titles. Note: big_videos_30d is from a top-25-by-views sample, so it is not a saturation "
-        "measure on its own. List the topics/title patterns that are overdone (viewers "
-        "have seen them too often) and fresh angles that would stand out while still meeting the demand. Then the "
-        "emerging formats (e.g. AI dramas, micro-dramas): what they are, why they work, and how a still-picture "
-        "narrated Hindi studio could do it well. Never invent numbers; if the data is thin, say so and set low "
-        "confidence. Nothing sexual or explicit is ever suggested, even where such content trends. Write everything "
-        "in clear English; quote Hindi video titles in Hinglish (Roman letters).",
+        guidelines.get("growth.market_analyst"),
         json.dumps(slim, ensure_ascii=False)[:100000], ANALYSIS_SCHEMA, effort="medium", max_tokens=20000)
 
 

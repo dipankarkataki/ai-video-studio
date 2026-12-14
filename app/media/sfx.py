@@ -32,6 +32,7 @@ from google.genai import types
 
 from app.media import ffmpeg as media
 from app.core.config import FREESOUND_API_KEY, GEMINI_FAST_MODEL, ROOT
+from app.studio import guidelines
 
 LIB = ROOT / "assets" / "sfx"
 FOUND = LIB / "_found"
@@ -239,6 +240,13 @@ def _fetch(desc: str, keywords: str, broad: str = "") -> Optional[dict]:
 
 # ================================================================ public
 
+SFX_SYSTEM = (
+    "You are a film sound editor. For each needed sound effect, {rule}; otherwise leave match empty and give "
+        "short search keywords (e.g. 'thunder clap', 'wooden door creak', 'sword clash metal'), broader words for a "
+        "similar sound, and the closest similar library item that could stand in for it (or '').")
+
+
+
 def resolve_many(descs: List[str], log=lambda s: None, similar_first: bool = False) -> Dict[str, Optional[dict]]:
     """{description: {"path", "licence", "credit"...} or None}. One AI call matches the library; missing effects
     are searched online in parallel.
@@ -260,9 +268,7 @@ def resolve_many(descs: List[str], log=lambda s: None, similar_first: bool = Fal
             "(same feel and use - e.g. 'metal creak' for 'iron gate creak'); leave match empty only if nothing is close"
             if similar_first else "pick a library item only if it is clearly the same kind of sound")
     res = llm._json(
-        f"You are a film sound editor. For each needed sound effect, {rule}; otherwise leave match empty and give "
-        "short search keywords (e.g. 'thunder clap', 'wooden door creak', 'sword clash metal'), broader words for a "
-        "similar sound, and the closest similar library item that could stand in for it (or '').",
+        guidelines.get("sound.effect_finder").replace("{rule}", str(rule)),
         "Needed:\n" + "\n".join(f"- {d}" for d in wanted)
         + "\n\nLibrary:\n" + ("\n".join(f"- {i['id']}: {i['desc']}" for i in lib) or "(empty)"),
         schema, effort="low", max_tokens=4000)

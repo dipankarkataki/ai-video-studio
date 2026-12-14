@@ -11,6 +11,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import List
 
+from app.studio import guidelines
 from app.ai import llm
 from app.bhim import store
 from app.core import costs, logs
@@ -63,7 +64,7 @@ def _reply(sid: str, text: str, files: List[str], at: float) -> None:
     costs.step.set("BHIM")
     links: List[str] = []
     try:
-        r = llm._json(SYSTEM, f"State:\n{_picture(store.load(sid))}\n\nNew message from the creator:\n{text}",
+        r = llm._json(guidelines.get("bhim.front_desk"), f"State:\n{_picture(store.load(sid))}\n\nNew message from the creator:\n{text}",
                       SCHEMA, effort="low", max_tokens=2000)
         kind, reply = r["kind"], r["reply"]
         if kind == "new_task":

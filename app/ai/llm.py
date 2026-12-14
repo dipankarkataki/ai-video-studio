@@ -14,6 +14,7 @@ from google.genai import types
 from app.studio import assembly_guide, genres, policy, guidelines
 from app.studio.dialogue import EMOTIONS
 from app.core.config import GEMINI_FAST_MODEL, GEMINI_TEXT_MODEL
+from app.ai import shape
 from app.ai.gemini import _retry, client
 from app.core.errors import QuotaExhausted
 
@@ -86,7 +87,9 @@ def _json_once(system: str, user: str, schema: dict, effort: str, max_tokens: in
         if max_tokens < MAX_ANSWER_TOKENS:      # the limit is only a ceiling (you pay for what is written): try once with more room
             return _json_once(system, user, schema, effort, min(MAX_ANSWER_TOKENS, max_tokens * 2))
         raise RuntimeError("Gemini's answer was cut off (too long). Try a shorter video or simpler request.")
-    return json.loads(text)
+    answer = json.loads(text)
+    shape.check(answer, schema)
+    return answer
 
 
 # ================================================================ research
@@ -173,6 +176,13 @@ def _resolve(url: str) -> str:
     return url
 
 
+BRIEF_SYSTEM = (
+    "You convert research notes into a structured brief. Use ONLY what is in the notes - do not add "
+        "facts. Cite sources ONLY by the ids in the source list (S1, S2, …) and copy their URLs exactly; "
+        "never invent a source.")
+
+
+
 def research(topic: str, duration_min: float, audience: str, notes: str = "",
              previous: Optional[dict] = None, feedback: str = "") -> dict:
     user = (f"Research the topic: {topic}\n"
@@ -201,9 +211,7 @@ def research(topic: str, duration_min: float, audience: str, notes: str = "",
 
     # step 2: structure it, citing ONLY the sources the search actually returned
     brief = _json(
-        "You convert research notes into a structured brief. Use ONLY what is in the notes - do not add "
-        "facts. Cite sources ONLY by the ids in the source list (S1, S2, …) and copy their URLs exactly; "
-        "never invent a source.",
+        guidelines.get("research.brief"),
         f"Topic: {topic}\n\nResearch notes:\n{notes_text}\n\nSource list (the only sources you may cite):\n{src_list}",
         RESEARCH_SCHEMA, effort="medium",
     )
@@ -612,6 +620,12 @@ def words_kept(source: str, scenes: List[dict]) -> float:
     return sum(b.size for b in m.get_matching_blocks()) / len(src)
 
 
+VISUALS_SYSTEM = (
+    "Write an ENGLISH visual description (subject, setting, action, mood, camera; no text in images) "
+                    "for each numbered Hindi passage of a video.")
+
+
+
 def adapt_script(source: str, language_style: str, genre: str = "", notes: str = "", channel_brief: str = "",
                  feedback: str = "", on_progress=None) -> dict:
     """The creator's script → title, style, characters and scenes made of beats, with the words kept."""
@@ -663,8 +677,7 @@ def adapt_script(source: str, language_style: str, genre: str = "", notes: str =
         checks.append({"part": k, "kept": round(kept, 3), "fallback": bool(kept_note)})
     if any(not sc.get("visual_en") for sc in scenes):  # fallback scenes still need a picture description
         need = [i for i, sc in enumerate(scenes) if not sc.get("visual_en")]
-        vis = _json("Write an ENGLISH visual description (subject, setting, action, mood, camera; no text in images) "
-                    "for each numbered Hindi passage of a video.",
+        vis = _json(guidelines.get("script.visuals"),
                     f"Visual style: {setup['style_bible']}\n\n" + "\n".join(
                         f"{i}: {scenes[i]['beats'][0]['text_hi'][:600]}" for i in need),
                     VISUALS_SCHEMA, effort="low", max_tokens=16000)
@@ -863,6 +876,15 @@ SOUND_SCHEMA = {
 }
 
 
+SOUND_SYSTEM = (
+    "You are a film sound designer. For each scene choose 1-3 background layers from the catalogue that match "
+        "the genre, the scene's setting (rain, night, temple, city, sea…) and its emotion. Background sounds sit "
+        "UNDER a narrator, so keep them subtle and avoid busy layers in dialogue-heavy scenes. Use a consistent "
+        "palette across the video with variation as the mood changes (e.g. build tension toward a climax). "
+        "Prefer the creator's library sounds (lib:…) when they fit well. Only use ids from the catalogue.")
+
+
+
 def design_sound(script: dict, genre: str, catalog: List[dict]) -> Dict[int, dict]:
     """Pick 1-3 background sound layers per scene that match the genre, the scene's mood and setting."""
     g = genres.get(genre)
@@ -870,11 +892,7 @@ def design_sound(script: dict, genre: str, catalog: List[dict]) -> Dict[int, dic
     scenes = [{"scene_id": s["id"], "narration_hi": s["narration_hi"], "visual_en": s.get("visual_en", "")}
               for s in script["scenes"]]
     res = _json(
-        "You are a film sound designer. For each scene choose 1-3 background layers from the catalogue that match "
-        "the genre, the scene's setting (rain, night, temple, city, sea…) and its emotion. Background sounds sit "
-        "UNDER a narrator, so keep them subtle and avoid busy layers in dialogue-heavy scenes. Use a consistent "
-        "palette across the video with variation as the mood changes (e.g. build tension toward a climax). "
-        "Prefer the creator's library sounds (lib:…) when they fit well. Only use ids from the catalogue.",
+        guidelines.get("sound.designer"),
         f"Genre: {g['label']}. Typical sound palette: {g['sound']}\n\n"
         f"Catalogue (id: tags):\n" + "\n".join(f"- {c['id']}: {c['tags']}" for c in catalog)
         + "\n\nScenes:\n" + json.dumps(scenes, ensure_ascii=False, indent=1),
@@ -892,26 +910,36 @@ def design_sound(script: dict, genre: str, catalog: List[dict]) -> Dict[int, dic
 PROMPT_SCHEMA = {"type": "object", "properties": {"prompt": {"type": "string"}}, "required": ["prompt"]}
 
 
+REVISE_SYSTEM = (
+    "You rewrite a {what} so the next generation fixes what the creator rejected. Keep everything "
+        "the creator didn't complain about, stay true to the scene and narration, keep it in English, and "
+        "never ask for text, letters or logos. Return only the new prompt.")
+
+
+
 def revise_prompt(kind: str, prompt: str, feedback: str, context: str) -> str:
     """kind: 'image' or 'video'. The creator rejected the output - rewrite the prompt to fix it."""
     what = ("first-frame image prompt for an AI image generator" if kind == "image"
             else "motion prompt for an AI image-to-video generator (the start image is fixed)")
     res = _json(
-        f"You rewrite a {what} so the next generation fixes what the creator rejected. Keep everything "
-        "the creator didn't complain about, stay true to the scene and narration, keep it in English, and "
-        "never ask for text, letters or logos. Return only the new prompt.",
+        guidelines.get("picture.prompt_reviser").replace("{what}", str(what)),
         f"Scene context:\n{context}\n\nCurrent prompt:\n{prompt}\n\nCreator's feedback on the result:\n{feedback}",
         PROMPT_SCHEMA, effort="low", max_tokens=8000,
     )
     return res["prompt"]
 
 
-def rewrite_prompt_safe(prompt: str, error: str) -> str:
-    res = _json(
-        "You fix prompts for AI image/video generators that were rejected by safety filters. "
+SAFE_REWRITE_SYSTEM = (
+    "You fix prompts for AI image/video generators that were rejected by safety filters. "
         "Keep the same story intent and visuals, but remove anything that could be read as violent, "
         "graphic, sexual, involving real people, minors in risky situations, or copyrighted characters. "
-        "Return only the rewritten English prompt.",
+        "Return only the rewritten English prompt.")
+
+
+
+def rewrite_prompt_safe(prompt: str, error: str) -> str:
+    res = _json(
+        guidelines.get("picture.safety_rewriter"),
         f"Rejected prompt:\n{prompt}\n\nError from the generator:\n{error}",
         PROMPT_SCHEMA, effort="low", max_tokens=8000,
     )
@@ -939,13 +967,18 @@ YOUTUBE_SCHEMA = {
 }
 
 
+KIT_SYSTEM = (
+    "You prepare YouTube publishing materials for a Hindi channel. Use only the video's narration and its "
+        "verified research. No misleading clickbait, unsupported claims, keyword stuffing or fabricated sources.")
+
+
+
 def youtube_metadata(script: dict, scene_starts: List[str], research_brief: Optional[dict],
                      channel_brief: str = "") -> dict:
     narration = "\n".join(f"[{t}] {s['narration_hi']}" for t, s in zip(scene_starts, script["scenes"], strict=False))
     facts = json.dumps((research_brief or {}).get("summary_md", ""), ensure_ascii=False)
     return _json(
-        "You prepare YouTube publishing materials for a Hindi channel. Use only the video's narration and its "
-        "verified research. No misleading clickbait, unsupported claims, keyword stuffing or fabricated sources.",
+        guidelines.get("youtube.kit"),
         (channel_brief + "\nUse the channel's default hashtags and call to action where they fit.\n\n" if channel_brief else "")
         + f"Title: {script['title_hi']} ({script['title_en']})\nVisual style: {script['style_bible']}\n"
         f"Research brief: {facts}\n\nNarration with scene start times:\n{narration}",
@@ -960,6 +993,13 @@ TITLES_SCHEMA = {"type": "object", "properties": {"titles": {"type": "array", "i
     "required": ["title_hi", "title_hinglish", "why"]}}}, "required": ["titles"]}
 
 
+TITLES_SYSTEM = (
+    "You write YouTube titles for a Hindi channel. Each title is specific (a person, place, object or question "
+        "from the story), curiosity-driving and honest - it promises only what the video delivers. No misleading "
+        "clickbait, no ALL CAPS, at most {max_chars} characters. Every option takes a clearly different angle.")
+
+
+
 def title_ideas(script: dict, channel_brief: str = "", promise: str = "", avoid: Optional[List[str]] = None,
                 max_chars: int = 70, n: int = 5) -> List[dict]:
     """Fresh title options for one video (one light text call, only when the creator asks): specific, curiosity-
@@ -967,9 +1007,7 @@ def title_ideas(script: dict, channel_brief: str = "", promise: str = "", avoid:
     scenes = script.get("scenes", [])
     story = "\n".join(f"- {(sc.get('narration_hi') or '')[:220]}" for sc in scenes[:4])
     res = _json(
-        "You write YouTube titles for a Hindi channel. Each title is specific (a person, place, object or question "
-        "from the story), curiosity-driving and honest - it promises only what the video delivers. No misleading "
-        f"clickbait, no ALL CAPS, at most {max_chars} characters. Every option takes a clearly different angle.",
+        guidelines.get("youtube.titles").replace("{max_chars}", str(max_chars)),
         (channel_brief + "\n\n" if channel_brief else "")
         + f"Current title: {script.get('title_hi', '')} ({script.get('title_en', '')})\n"
         + (f"The video's promise: {promise}\n" if promise else "")
@@ -1027,33 +1065,8 @@ STRUCTURE_FOUND = {"type": "object", "description": "What the draft does with th
     "required": ["turns", "arcs"]}
 
 
-def review_script(script: dict, genre: str, settings: dict, research: Optional[dict], channel_brief: str = "",
-                  already_done: Optional[List[str]] = None, passed_scenes: Optional[List[int]] = None,
-                  structure: str = "") -> dict:
-    """An editor's check of a draft: facts not backed by research, safety and YouTube policy risks, a weak hook,
-    pacing against the target length, unnatural Hindi, continuity, words the voice may mispronounce.
-    It only suggests - the creator decides."""
-    g = genres.get(genre)
-    facts = "\n".join(f"{f['id']}: {f['claim']}" for f in (research or {}).get("facts", [])) or "(no research)"
-    scenes = [{"id": s["id"], "text": s.get("narration_hi", ""), "visual": s.get("visual_en", ""),
-               **({"already_checked_and_fine": True} if s["id"] in (passed_scenes or []) else {})}
-              for s in script.get("scenes", [])]
-    if scenes:   # how the video opens: the first beats of scene 1 (sound or line)
-        scenes[0]["opens_with"] = [(b.get("sound_en") and f"[sfx] {b['sound_en']}") or b.get("text_hi", "")[:120]
-                                   for b in (script["scenes"][0].get("beats") or [])[:3]]
-    sheet = beat_sheet(float(settings.get("duration_min") or 0), genre)
-    words = sum(len(x["text"].split()) for x in scenes)
-    length = (f"LENGTH (counted by the studio, use these numbers and do not estimate your own): {words} spoken words, about "
-              f"{words / max(1, g['wpm']):.1f} min at {g['wpm']} words a minute."
-              + (" The creator wrote this script: do not ask for the whole video to be longer or shorter."
-                 if settings.get("own_script") else "") + "\n")
-    schema = REVIEW_SCHEMA
-    if structure:          # the same call also reports which planned turns and arcs the draft has
-        schema = copy.deepcopy(REVIEW_SCHEMA)
-        schema["properties"]["structure"] = STRUCTURE_FOUND
-        schema["required"] = [*schema["required"], "structure"]
-    return _json(
-        "You are a senior Hindi YouTube script editor and standards reviewer. Review the draft and list only real, "
+REVIEW_SYSTEM = (
+    "You are a senior Hindi YouTube script editor and standards reviewer. Review the draft and list only real, "
         "specific problems worth the creator's time (at most 12), most important first. Check: claims stated as "
         "fact that the research does not support (factual genres); content unsafe for the audience (stricter for "
         "kids); YouTube policy risks (medical/financial claims, hate, graphic violence, misleading titles); the "
@@ -1080,7 +1093,37 @@ def review_script(script: dict, genre: str, settings: dict, research: Optional[d
         "leave out taste, polish and alternative phrasings. When changes were already asked for (given below), treat "
         "them as done: do not raise them again unless the draft still clearly fails at them (say so once, as "
         "important). Scenes marked already_checked_and_fine were checked before and are unchanged: raise a point about one "
-        "only if it is a safety, factual or YouTube-policy problem. Do not invent new minor problems to replace fixed ones; a draft that is good enough returns no issues.",
+        "only if it is a safety, factual or YouTube-policy problem. Do not invent new minor problems to replace fixed ones; a draft that is good enough returns no issues.")
+
+
+
+def review_script(script: dict, genre: str, settings: dict, research: Optional[dict], channel_brief: str = "",
+                  already_done: Optional[List[str]] = None, passed_scenes: Optional[List[int]] = None,
+                  structure: str = "") -> dict:
+    """An editor's check of a draft: facts not backed by research, safety and YouTube policy risks, a weak hook,
+    pacing against the target length, unnatural Hindi, continuity, words the voice may mispronounce.
+    It only suggests - the creator decides."""
+    g = genres.get(genre)
+    facts = "\n".join(f"{f['id']}: {f['claim']}" for f in (research or {}).get("facts", [])) or "(no research)"
+    scenes = [{"id": s["id"], "text": s.get("narration_hi", ""), "visual": s.get("visual_en", ""),
+               **({"already_checked_and_fine": True} if s["id"] in (passed_scenes or []) else {})}
+              for s in script.get("scenes", [])]
+    if scenes:   # how the video opens: the first beats of scene 1 (sound or line)
+        scenes[0]["opens_with"] = [(b.get("sound_en") and f"[sfx] {b['sound_en']}") or b.get("text_hi", "")[:120]
+                                   for b in (script["scenes"][0].get("beats") or [])[:3]]
+    sheet = beat_sheet(float(settings.get("duration_min") or 0), genre)
+    words = sum(len(x["text"].split()) for x in scenes)
+    length = (f"LENGTH (counted by the studio, use these numbers and do not estimate your own): {words} spoken words, about "
+              f"{words / max(1, g['wpm']):.1f} min at {g['wpm']} words a minute."
+              + (" The creator wrote this script: do not ask for the whole video to be longer or shorter."
+                 if settings.get("own_script") else "") + "\n")
+    schema = REVIEW_SCHEMA
+    if structure:          # the same call also reports which planned turns and arcs the draft has
+        schema = copy.deepcopy(REVIEW_SCHEMA)
+        schema["properties"]["structure"] = STRUCTURE_FOUND
+        schema["required"] = [*schema["required"], "structure"]
+    return _json(
+        guidelines.get("script.reviewer"),
         (channel_brief + "\n\n" if channel_brief else "") + f"Genre: {g['label']}. Target length: {settings.get('duration_min')} min. "
         f"Audience: {settings.get('audience') or 'general'}. Language style: {settings.get('language_style')}.\n"
         + length + "\n"
@@ -1102,13 +1145,18 @@ IDEAS_SCHEMA = {"type": "object", "properties": {"ideas": {"type": "array", "ite
     "required": ["topic_hi", "why"]}}}, "required": ["ideas"]}
 
 
+IDEAS_SYSTEM = (
+    "You are a Hindi YouTube content strategist. Suggest exactly 5 specific, original video ideas that fit the "
+        "genre and the channel's audience: concrete hooks (a person, place, mystery, question or twist), not vague "
+        "themes. Nothing misleading, hateful or unsafe for the audience. Avoid repeating the creator's past topics.")
+
+
+
 def suggest_ideas(genre: str, channel_brief: str, hint: str = "", avoid: Optional[List[str]] = None) -> List[dict]:
     """Five fresh, specific video ideas for this genre and channel (one light text call)."""
     g = genres.get(genre)
     res = _json(
-        "You are a Hindi YouTube content strategist. Suggest exactly 5 specific, original video ideas that fit the "
-        "genre and the channel's audience: concrete hooks (a person, place, mystery, question or twist), not vague "
-        "themes. Nothing misleading, hateful or unsafe for the audience. Avoid repeating the creator's past topics.",
+        guidelines.get("strategy.quick_ideas"),
         f"Genre: {g['label']} - {g['about']}\n\nChannel:\n{channel_brief}\n\n"
         f"Creator's hint (may be empty): {hint}\n\nPast topics to avoid: {'; '.join(avoid or []) or 'none'}",
         IDEAS_SCHEMA, effort="low", max_tokens=4000)

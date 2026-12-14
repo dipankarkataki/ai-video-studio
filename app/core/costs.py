@@ -22,7 +22,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Optional
 
-from app.core import config, logs
+from app.core import config, logs, trace
 from app.core.errors import BudgetStop
 
 try:
@@ -228,7 +228,7 @@ def entries(month: Optional[str] = None, project_slug: Optional[str] = None):
             m = holds[h]
             for k in ("usd", "in", "out"):
                 m[k] = round(m.get(k, 0) + e.get(k, 0), 6)
-            m.update({k: e[k] for k in ("outcome", "note", "batch", "reconciled") if e.get(k)})
+            m.update({k: e[k] for k in ("outcome", "note", "batch", "reconciled", "answer") if e.get(k)})
     for e in out:
         if e.get("outcome") == "released" and e.get("hold_id"):
             continue
@@ -792,14 +792,15 @@ def wrap_client(client, refused=lambda e: False, starting=lambda: None) -> None:
         cancel.check()   # every paid text/image/voice call is a checkpoint for Stop
         model = k.get("model") or (a[0] if a else "")
         most, known = bound(model, k.get("contents"), k.get("config"))
-        hold = reserve(model, most, agent_usd=known)
+        hold = reserve(model, most, agent_usd=known, extra={"run": trace.describe(k.get("contents"), k.get("config"))})
         starting()
         return model, hold
 
     def settle_answer(model: str, hold: dict, resp) -> None:
         u = _usage(model, resp)
         if u:
-            _settle_quietly(hold, "charged", u[2], u[0], u[1], note=u[3])
+            answer = trace.output(resp)
+            _settle_quietly(hold, "charged", u[2], u[0], u[1], note=u[3], extra={"answer": answer} if answer else None)
         else:            # an answer that doesn't say what it used: keep the whole hold
             _settle_quietly(hold, "uncertain", extra={"detail": "no usage data"})
 

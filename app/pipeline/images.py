@@ -4,7 +4,7 @@ from typing import List, Optional
 
 from app.ai import gemini, inspect
 from app.ai import llm
-from app.studio import framing, lessons, world
+from app.studio import framing, world
 from app.studio import characters, series
 from app.studio import storage
 from app.studio import assets, takes
@@ -33,7 +33,7 @@ def plan_and_test_image(slug: str) -> None:
     _progress(slug, 0, 3, "Gemini is planning the scenes and shots…")
     planned = llm.plan_shots(d["script"], [{k: v for k, v in s.items() if not k.startswith("_")} for s in specs],
                              genre=d["settings"].get("genre", ""),
-                             channel_brief="\n\n".join(x for x in (_channel_brief(d), lessons.for_prompt("pictures")) if x),
+                             channel_brief=_channel_brief(d, "pictures"),
                              **_saved(d))
 
     def fn_shots(data):

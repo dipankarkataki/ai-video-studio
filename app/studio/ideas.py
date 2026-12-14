@@ -96,6 +96,12 @@ def _youtube_crowding(query: str) -> dict:
     return {"level": level, "similar": sorted(sim, key=lambda s: -s["views"])}
 
 
+STORY_LIST_SYSTEM = (
+    "Turn the research notes into a list of candidate video stories. Keep only specific stories "
+                    "(named place, time, people) with sources. Genre must be one of the given ids.")
+
+
+
 def discover(say=None) -> dict:
     """Find fresh, specific stories for the active channel profile and check how crowded each one is."""
     from google.genai import types
@@ -123,8 +129,7 @@ def discover(say=None) -> dict:
     gm = resp.candidates[0].grounding_metadata if resp.candidates else None
     urls = [llm._resolve(c.web.uri) for c in (getattr(gm, "grounding_chunks", None) or []) if getattr(c, "web", None)]
     say("Picking the strongest, most specific stories…")
-    res = llm._json("Turn the research notes into a list of candidate video stories. Keep only specific stories "
-                    "(named place, time, people) with sources. Genre must be one of the given ids.",
+    res = llm._json(guidelines.get("ideas.story_list"),
                     (resp.text or "") + "\n\nSources found:\n" + "\n".join(urls[:40])
                     + "\n\nGenre ids: " + ", ".join(g["id"] for g in genres.public()),
                     CAND_SCHEMA, effort="low", max_tokens=12000)

@@ -1,0 +1,21 @@
+{
+ "note": "Written by hand to exercise the checks; not recorded from Google.",
+ "kind": "titles",
+ "case": {
+  "max_chars": 100
+ },
+ "answer": {
+  "titles": [
+   {
+    "title_hi": "कुएँ से आती आवाज़",
+    "title_hinglish": "Kuen se aati awaaz",
+    "why": "a question"
+   },
+   {
+    "title_hi": "रात में कौन रोता है?",
+    "title_hinglish": "Raat mein kaun rota hai?",
+    "why": "curiosity"
+   }
+  ]
+ }
+}

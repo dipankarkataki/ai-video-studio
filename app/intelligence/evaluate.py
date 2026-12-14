@@ -1,0 +1,67 @@
+"""The evaluation set (T12): fixed cases for research, review, titles and analysis, and what a good answer must satisfy.
+
+The free run checks the recorded answers in tests/eval/. `python scripts/eval.py --live` asks Google the same questions
+and checks those answers - it costs money and runs only when you ask for it.
+"""
+from typing import List
+
+from app.ai import llm, shape
+
+SCHEMAS = {"research": "RESEARCH_SCHEMA", "review": "REVIEW_SCHEMA", "titles": "TITLES_SCHEMA"}
+
+
+def schema_of(kind: str) -> dict:
+    if kind == "analysis":
+        from app.studio import growth
+        return growth.ANALYST_SCHEMA
+    return getattr(llm, SCHEMAS[kind])
+
+
+def _research(a: dict, case: dict) -> List[str]:
+    ids = {s.get("id") for s in a.get("sources", [])}
+    out = [f"fact {f.get('id')} cites a source that is not listed" for f in a.get("facts", [])
+           if not set(f.get("source_ids") or []) <= ids]
+    out += [f"fact {f.get('id')} has no source" for f in a.get("facts", []) if not f.get("source_ids")]
+    if not a.get("facts"):
+        out.append("no facts at all")
+    return out
+
+
+def _review(a: dict, case: dict) -> List[str]:
+    scenes = {0, *case.get("scenes", [])}
+    out = [f"an issue points at scene {i.get('scene_id')}, which does not exist" for i in a.get("issues", [])
+           if i.get("scene_id") not in scenes]
+    impact = a.get("impact") or {}
+    out += [f"{k} is out of range" for k, top in (("overall", 100), ("hook", 10), ("avg_view_percent", 100))
+            if not 0 <= (impact.get(k) if impact.get(k) is not None else -1) <= top]
+    if len(a.get("issues", [])) > 12:
+        out.append("more than 12 issues")
+    out += [f"missed: {w}" for w in case.get("must_flag", []) if w not in {i.get("category") for i in a.get("issues", [])}]
+    return out
+
+
+def _titles(a: dict, case: dict) -> List[str]:
+    titles = [t.get("title_hi", "") for t in a.get("titles", [])]
+    out = [f"title longer than {case['max_chars']} characters: {t[:30]}" for t in titles if len(t) > case["max_chars"]]
+    out += [f"title in capitals: {t[:30]}" for t in titles if len(t) > 6 and t.isascii() and t.isupper()]
+    if len(set(titles)) != len(titles):
+        out.append("the same title twice")
+    if not titles:
+        out.append("no titles")
+    return out
+
+
+def _analysis(a: dict, case: dict) -> List[str]:
+    text = str(a)
+    return [f"states something the numbers don't show: {w}" for w in case.get("must_not_say", []) if w.lower() in text.lower()]
+
+
+CHECKS = {"research": _research, "review": _review, "titles": _titles, "analysis": _analysis}
+
+
+def problems(kind: str, answer: dict, case: dict) -> List[str]:
+    try:
+        shape.check(answer, schema_of(kind))
+    except shape.WrongShape as e:
+        return [str(e)]
+    return CHECKS[kind](answer, case)

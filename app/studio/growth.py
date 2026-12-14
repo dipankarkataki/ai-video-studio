@@ -212,6 +212,8 @@ def link(slug: str, video_id: Optional[str]) -> None:
 
     def fn(x):
         x["youtube_id"] = video_id or None
+        if video_id and x.get("prediction"):
+            x["prediction"]["frozen"] = True          # linked = published: the prediction is final
         no = [v for v in x.get("youtube_rejected") or [] if v != video_id]
         if old and old != video_id:
             no.append(old)
@@ -324,7 +326,8 @@ def video_rows() -> List[dict]:
     for v in youtube.data().get("videos", []):
         slug = links.get(v["id"])
         d = storage.load(slug) if slug and storage.project_dir(slug).exists() else None
-        imp = ((d or {}).get("review") or {}).get("impact") or {}
+        from app.intelligence import predictions
+        imp = predictions.of(d or {})
         a, reach = v.get("a") or {}, v.get("reach") or {}
         rows.append({
             "id": v["id"], "title": v["title"], "published": v["published"], "thumb": v.get("thumb"),
@@ -406,6 +409,11 @@ TREND_SCHEMA = {"type": "object", "properties": {"trends": {"type": "array", "it
     "genre": {"type": "string"}}, "required": ["topic", "why_now", "evidence", "genre"]}}}, "required": ["trends"]}
 
 
+TREND_LIST_SYSTEM = (
+    "Turn these research notes into a list of trends. Keep only concrete topics with evidence.")
+
+
+
 def scout(genre_ids: List[str]) -> List[dict]:
     """Current trends and upcoming events for these genres (Google Search grounded; ~2 text calls)."""
     from google.genai import types
@@ -415,7 +423,7 @@ def scout(genre_ids: List[str]) -> List[dict]:
     today = time.strftime("%d %B %Y")
     resp = llm._generate(f"Today is {today}. Genres: {labels}. Find 8-12 topics.", guidelines.get("growth.trend_scout"), "medium",
                          tools=[types.Tool(google_search=types.GoogleSearch())])
-    res = llm._json("Turn these research notes into a list of trends. Keep only concrete topics with evidence.",
+    res = llm._json(guidelines.get("growth.trend_list"),
                     resp.text or "", TREND_SCHEMA, effort="low", max_tokens=8000)
     trends = res.get("trends", [])[:12]
     _write("trends.json", {"at": time.time(), "genres": genre_ids, "trends": trends})
@@ -643,16 +651,22 @@ def fit_json(payload: dict, limit: int, rules=ANALYSIS_TRIM) -> str:
     return text
 
 
+POSTMORTEM_SYSTEM = (
+    "You are a YouTube retention analyst. Compare the prediction with the real result of this video, explain the "
+        "biggest drop using the scene text, and write 1-3 concrete lessons for the next videos. Plain English; quote "
+        "Hindi lines in Hinglish (Roman letters).")
+
+
+
 def postmortem(slug: str, row: dict) -> dict:
     """What happened to one published video vs what was predicted, and why (fast model)."""
     from app.ai import llm
     d = storage.load(slug)
-    imp = (d.get("review") or {}).get("impact") or {}
+    from app.intelligence import predictions
+    imp = predictions.of(d)
     ret = row.get("retention") or {}
     res = llm._json(
-        "You are a YouTube retention analyst. Compare the prediction with the real result of this video, explain the "
-        "biggest drop using the scene text, and write 1-3 concrete lessons for the next videos. Plain English; quote "
-        "Hindi lines in Hinglish (Roman letters).",
+        guidelines.get("growth.postmortem"),
         json.dumps({"title": row["title"], "predicted": imp or None, "real": {
             "avg_pct_watched": row.get("avg_pct"), "views": row.get("views"), "ctr": row.get("ctr"),
             "at_30s": ret.get("at_30s"), "at_half": ret.get("at_half"), "at_end": ret.get("at_end"),

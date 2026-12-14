@@ -2,6 +2,7 @@
 import time
 from typing import Optional
 
+from app.intelligence import predictions
 from app.studio import dialogue
 from app.studio import part_labels
 from app.studio import genres
@@ -89,7 +90,7 @@ def write_script(slug: str, feedback: str = "", scenes: Optional[list] = None) -
             topic=d["topic"], duration_min=s["duration_min"], language_style=s["language_style"],
             audience=s.get("audience", ""), research_brief=research, notes=s.get("notes", ""),
             previous=_script_for_llm(d.get("script")) if feedback else None, feedback=feedback,
-            genre=s.get("genre", ""), channel_brief="\n\n".join(x for x in (_channel_brief(d), lessons.for_prompt("script")) if x),
+            genre=s.get("genre", ""), channel_brief=_channel_brief(d, "script"),
             **_structure(d),
         )
         if not feedback:        # a fresh first draft: how many words came back for the words ASKED (the AI's own habit, so the
@@ -188,6 +189,7 @@ def review_script(slug: str) -> None:
                                                            "impact": r.get("impact") or {},
                                                            "flags": r.get("flags") or [],
                                                            **({"structure": r["structure"]} if r.get("structure") else {})}))
+    predictions.record(slug, r.get("impact") or {})           # kept as it stands once the video is published
     _log(slug, f"Script reviewed: {len(issues)} suggestion(s)" + (f" ({len(r.get('issues', [])) - len(issues)} repeats or "
          "minor points left out)" if len(r.get("issues", [])) > len(issues) else ""))
     try:

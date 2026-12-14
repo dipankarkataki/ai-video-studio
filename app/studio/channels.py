@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import BinaryIO, List, Optional
 
 from app.core.config import MAX_VIDEO_MIN, ROOT
+from app.studio import guidelines
 
 DIR = ROOT / "workspace" / "channels"
 DIR.mkdir(parents=True, exist_ok=True)
@@ -160,6 +161,14 @@ def brief(c: Optional[dict]) -> str:
         f"- {k}: {v}" for k, v in rows if v)
 
 
+PROFILE_SYSTEM = (
+    "You help a Hindi YouTube creator set up a channel profile. Use the creator's notes and the "
+                    "search findings; where nothing is known, propose sensible defaults that fit the channel name. "
+                    "Write fields in English (the CTA may be in Hindi). Never claim facts about the channel that "
+                    "weren't found.")
+
+
+
 def draft_with_ai(name: str, handle: str = "", notes: str = "") -> dict:
     """Suggest a profile from the channel name/handle (Google Search) + the creator's notes. Nothing is saved."""
     from google.genai import types
@@ -182,10 +191,7 @@ def draft_with_ai(name: str, handle: str = "", notes: str = "") -> dict:
               "required": ["about", "audience", "tone", "language_style", "genre", "visual_style", "cta", "hashtags"]}
     schema["properties"]["genre"] = {"type": "string", "enum": list(genres.GENRES)}
     schema["properties"]["language_style"] = {"type": "string", "enum": ["conversational", "hinglish", "shuddh"]}
-    out = llm._json("You help a Hindi YouTube creator set up a channel profile. Use the creator's notes and the "
-                    "search findings; where nothing is known, propose sensible defaults that fit the channel name. "
-                    "Write fields in English (the CTA may be in Hindi). Never claim facts about the channel that "
-                    "weren't found.",
+    out = llm._json(guidelines.get("channel.profile"),
                     f"Channel name: {name}\nHandle/URL: {handle}\nCreator's notes: {notes}\n\nSearch findings:\n{found or 'none'}",
                     schema, effort="low", max_tokens=4000)
     out["found_online"] = bool(found) and "NOT FOUND" not in found.upper()

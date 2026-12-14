@@ -16,7 +16,7 @@ from app.ai import llm
 from app.core.config import BURN_SUBTITLES, FPS
 from app.media import ffmpeg as media
 from app.pipeline.jobs import _log, _p, _progress
-from app.studio import storage
+from app.studio import storage, guidelines
 
 W, H = 1080, 1920
 MAX_S, MIN_S = 58.0, 20.0
@@ -32,15 +32,20 @@ def _timeline(d: dict) -> List[dict]:
     return scene_timeline(d)
 
 
+SHORTS_SYSTEM = (
+    "You are a YouTube Shorts editor. From this video's scenes pick up to N self-contained moments for vertical "
+        "Shorts: consecutive whole scenes totalling 25-58 seconds, starting with a strong hook line (a question, a "
+        "shock, a mystery), understandable without the rest, ending on a punch or cliffhanger that makes people want "
+        "the full video. Never spoil the final twist of a story. Best first.")
+
+
+
 def pick(d: dict, n: int = 3) -> List[dict]:
     """Choose the moments: consecutive whole scenes, 25-58 s, that hook on their own."""
     tl = _timeline(d)
     scenes = [{"id": s["id"], "seconds": round(s["end"] - s["start"], 1), "text": s["text"]} for s in tl]
     res = llm._json(
-        "You are a YouTube Shorts editor. From this video's scenes pick up to N self-contained moments for vertical "
-        "Shorts: consecutive whole scenes totalling 25-58 seconds, starting with a strong hook line (a question, a "
-        "shock, a mystery), understandable without the rest, ending on a punch or cliffhanger that makes people want "
-        "the full video. Never spoil the final twist of a story. Best first.",
+        guidelines.get("youtube.shorts"),
         json.dumps({"N": n, "plan": (d.get("brief") or {}).get("promise"), "scenes": scenes}, ensure_ascii=False),
         PICK_SCHEMA, effort="low", max_tokens=4000)
     by_id = {s["id"]: s for s in tl}

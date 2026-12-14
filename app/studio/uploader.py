@@ -157,6 +157,7 @@ def upload(slug: str, privacy: str = "private", publish_at: Optional[str] = None
     storage.update(slug, lambda x: x.setdefault("uploads", {}).__setitem__(key, out))
     if not short:
         storage.update(slug, lambda x: x.__setitem__("youtube_id", vid))   # analytics map back to its scenes
+        _published(slug)
     storage.log(slug, f"Uploaded to YouTube ({dest['title']}): {out['url']} · {out['privacy']}"
                       + (f" · scheduled {out['publish_at']}" if out["publish_at"] else "")
                       + (f" · thumbnail {thumb_note}" if thumb_note else ""))
@@ -169,3 +170,10 @@ def _err(r) -> str:
         return (e.get("message") or str(e))[:300]
     except ValueError:
         return r.text[:300]
+
+
+def _published(slug: str) -> None:
+    """The prediction made for this video is now final."""
+    from app.intelligence import predictions
+    predictions.freeze(slug)
+

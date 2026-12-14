@@ -157,6 +157,9 @@ Queued steps are saved with each video. After a restart, the step that was cut o
 ## Removing takes you don't need
 On a video's **Takes** tab, a take that is not in use can be deleted (not while the file is locked; an approved one asks again). It goes to Library → Trash for 30 days. The Overview storage card shows how much the earlier takes use. Replaced or removed intro, ending and logo files are kept in a `previous` folder beside them.
 
+## What the studio records about its AI calls
+Every paid call's line in the spending ledger also notes which instructions (and which version) it used, what the context was built from, its size and a fingerprint, never the text itself. A video's prediction from the script check is kept as it was when you published it. **Guidelines** now lists every instruction the studio sends.
+
 ## Audio checks
 When the review copy is put together, the quality checks now also go through each scene's sound: lines missing or changed since recording, long silences, clipped voice or effect tracks, effects missing or starting after their scene, and music that is missing, unreadable or too loud. They report only; re-record or change what they name, then re-make the video.
 

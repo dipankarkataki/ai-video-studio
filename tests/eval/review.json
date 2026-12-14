@@ -1,0 +1,40 @@
+{
+ "note": "Written by hand to exercise the checks; not recorded from Google.",
+ "kind": "review",
+ "case": {
+  "scenes": [
+   1,
+   2
+  ],
+  "must_flag": [
+   "hook"
+  ]
+ },
+ "answer": {
+  "summary": "The opening is slow.",
+  "flags": [],
+  "issues": [
+   {
+    "scene_id": 1,
+    "severity": "warn",
+    "category": "hook",
+    "problem": "Opens on weather.",
+    "suggestion": "Open on the sound."
+   }
+  ],
+  "impact": {
+   "overall": 62,
+   "hook": 4,
+   "pacing": 7,
+   "curiosity": 6,
+   "clarity": 8,
+   "emotion": 6,
+   "retention_30s": 55,
+   "avg_view_percent": 41,
+   "drop_risks": [],
+   "strengths": [
+    "clear"
+   ]
+  }
+ }
+}

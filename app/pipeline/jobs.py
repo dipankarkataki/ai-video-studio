@@ -293,28 +293,15 @@ def stop(slug: str) -> dict:
     return {"stopped": running or bool(queued), "running": job.get("name") if running else None, "queued": queued}
 
 
-def _channel_brief(d: dict) -> str:
-    """Everything an AI step should know about who this video is for: the channel's brief, the lessons learned
-    from the channel's past videos (playbook) and this video's content plan from the Strategist."""
-    from app.ai import strategist
-    from app.studio import playbook
-    cid = (d.get("settings") or {}).get("channel_id")
-    from app.studio import policy
-    parts = [channels.brief(channels.get(cid)), playbook.for_prompt(cid), strategist.for_prompt(d.get("brief")),
-             _attention_line(d), policy.script_rule(d) if d.get("settings") else ""]
-    return "\n\n".join(p for p in parts if p)
+def _channel_brief(d: dict, purpose: str = "") -> str:
+    """Everything an AI step should know about who this video is for (app/intelligence/context.py)."""
+    from app.intelligence import context
+    return context.for_step(d, purpose)
 
 
 def _attention_line(d: dict) -> str:
-    from app.studio import prefs
-    g = (d.get("settings") or {}).get("genre")
-    if not g or not prefs.value("USE_ATTENTION_MODEL"):
-        return ""
-    try:
-        from app.studio import attention
-        return attention.for_prompt(g, (d.get("settings") or {}).get("channel_id") or "")
-    except Exception:  # noqa: BLE001 - timing advice never blocks a video
-        return ""
+    from app.intelligence import context
+    return context.attention_line(d)
 
 
 def _safety_gate(slug: str) -> None:

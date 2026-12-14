@@ -274,7 +274,7 @@ def _turn(sid: str) -> None:
                                         "instructions": t["instructions"], "expected_output": t["expected_output"],
                                         "quality": t.get("quality", ""), "inputs": t.get("inputs", []),
                                         "depends_on_keys": t.get("depends_on", []), "status": ASSIGNED,
-                                        "context": _context(sid)})
+                                        "context": _context(sid), "channel_context": _channel_slice(sid, t["agent"])})
             keymap[t["key"]] = task["id"]
         store.update(sid, lambda d: [t.__setitem__("depends_on", [keymap[k] for k in t.pop("depends_on_keys", [])
                                                                    if k in keymap])
@@ -300,6 +300,12 @@ def _turn(sid: str) -> None:
         from app.ai.gemini import _transient
         _say(sid, f"⚠️ Something went wrong: {str(e)[:400]}", kind="error")
         _state(sid, "error", interrupted=_transient(e))
+
+
+def _channel_slice(sid: str, agent: str) -> str:
+    """What this agent should know about the channel of the chat's video (app/intelligence/context.py)."""
+    from app.intelligence import context
+    return context.for_agent(store.load(sid).get("project"), agent)[0]
 
 
 def _context(sid: str) -> str:
@@ -479,6 +485,13 @@ def _learn_from_review(task: dict, result: dict, first_review: Optional[dict], t
         log.info("skill notebook not updated: %s", e)
 
 
+CHECK_SYSTEM = (
+    "You are BHIM reviewing an agent's work before it reaches the user. Accept it if it fulfils the brief and "
+        "expected output (right format, complete, accurate, good quality). Be practical, not perfectionist. If not "
+        "acceptable, list concrete problems and precise fix instructions.")
+
+
+
 def validate(sid: str, task: dict, result: dict) -> dict:
     """Technical checks on every file + BHIM's review against the brief."""
     problems = []
@@ -495,9 +508,7 @@ def validate(sid: str, task: dict, result: dict) -> dict:
     if problems:
         return {"ok": False, "problems": problems, "fix_instructions": "; ".join(problems), "files": infos}
     review = llm._json(
-        "You are BHIM reviewing an agent's work before it reaches the user. Accept it if it fulfils the brief and "
-        "expected output (right format, complete, accurate, good quality). Be practical, not perfectionist. If not "
-        "acceptable, list concrete problems and precise fix instructions.",
+        guidelines.get("bhim.work_check"),
         json.dumps({"objective": task["objective"], "expected_output": task.get("expected_output"),
                     "quality": task.get("quality"), "agent_summary": result.get("summary"),
                     "text_output": (result.get("output_text") or "")[:6000], "files": infos,
@@ -512,6 +523,14 @@ def validate(sid: str, task: dict, result: dict) -> dict:
         effort="low", max_tokens=4000)
     review["files"] = infos
     return review
+
+
+DELIVER_SYSTEM = (
+    "You are BHIM delivering results to the user. Write a short, warm, clear message in English (quote any Hindi "
+        "content in Hinglish): "
+        "what was made, key highlights, anything that failed or is waiting for their approval (and what to do), "
+        "and 1-2 useful next-step suggestions. Do not list file paths (they are shown separately). Markdown ok.")
+
 
 
 def _deliver(sid: str, turn_id: str) -> None:
@@ -529,10 +548,7 @@ def _deliver(sid: str, turn_id: str) -> None:
         _state(sid, "idle")
         return
     summary = llm._json(
-        "You are BHIM delivering results to the user. Write a short, warm, clear message in English (quote any Hindi "
-        "content in Hinglish): "
-        "what was made, key highlights, anything that failed or is waiting for their approval (and what to do), "
-        "and 1-2 useful next-step suggestions. Do not list file paths (they are shown separately). Markdown ok.",
+        guidelines.get("bhim.delivery"),
         json.dumps({"request": d["messages"][-1]["text"] if d["messages"] else "",
                     "tasks": [{"agent": t["agent"], "objective": t["objective"], "status": t["status"],
                                "summary": (t.get("result") or {}).get("summary"),

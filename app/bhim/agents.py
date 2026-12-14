@@ -275,6 +275,8 @@ def brief(task: dict, files: List[dict], dep_results: List[dict]) -> str:
         lines.append(f"Input files: {', '.join(task['inputs'])}")
     if task.get("context"):
         lines.append(f"Conversation context: {task['context'][:3000]}")
+    if task.get("channel_context"):          # bounded, and only for the channel of the chat's video
+        lines.append(f"About the channel and video this is for:\n{task['channel_context'][:3000]}")
     for r in dep_results:
         lines.append(f"\nResult of {r['task_id']} ({r.get('agent')}): {r.get('summary', '')}\n"
                      f"Files: {', '.join(r.get('files', [])) or 'none'}\nText: {(r.get('output_text') or '')[:6000]}")

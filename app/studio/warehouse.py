@@ -149,11 +149,36 @@ def ingest_costs() -> int:
     last = (db.query("SELECT extract(epoch FROM max(at)) AS t FROM ai_costs") or [{}])[0].get("t") or 0
     stop = costs.open_since() or float("inf")      # a call with no outcome yet is copied once it has one
     rows = [(time.strftime("%Y-%m-%d %H:%M:%S+00", time.gmtime(e["at"])), e.get("project"), e.get("step"), e.get("model"),
-             e.get("kind"), e.get("in"), e.get("out"), e.get("usd"), e.get("note")) for e in costs.entries()
+             e.get("kind"), e.get("in"), e.get("out"), e.get("usd"), e.get("note"),
+             json.dumps({**e["run"], **({"answer": e["answer"]} if e.get("answer") else {})}) if e.get("run") else None)
+            for e in costs.entries()
             if float(last) < e["at"] < stop]
     return db.executemany(
-        """INSERT INTO ai_costs (at, project, step, model, kind, tokens_in, tokens_out, usd, note)
-           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""", rows)
+        """INSERT INTO ai_costs (at, project, step, model, kind, tokens_in, tokens_out, usd, note, run)
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""", rows)
+
+
+def ingest_predictions() -> int:
+    """Copy each video's prediction. A frozen row is never changed again."""
+    if not db.enabled():
+        return 0
+    rows = []
+    for row in storage.list_projects():
+        try:
+            p = storage.load(row["slug"]).get("prediction")
+        except (OSError, ValueError):
+            continue
+        if p:
+            rows.append((row["slug"], time.strftime("%Y-%m-%d %H:%M:%S+00", time.gmtime(p["at"])), p.get("overall"),
+                         p.get("retention_30s"), p.get("avg_view_percent"), p.get("confidence"), p.get("model"),
+                         p.get("reviewer_version"), bool(p.get("frozen")), json.dumps(p)))
+    return db.executemany(
+        """INSERT INTO predictions (project, at, overall, retention_30s, avg_view_percent, confidence, model,
+               reviewer_version, frozen, data) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+           ON CONFLICT (project) DO UPDATE SET at=excluded.at, overall=excluded.overall, retention_30s=excluded.retention_30s,
+               avg_view_percent=excluded.avg_view_percent, confidence=excluded.confidence, model=excluded.model,
+               reviewer_version=excluded.reviewer_version, frozen=excluded.frozen, data=excluded.data
+           WHERE NOT predictions.frozen""", rows) if rows else 0
 
 
 def sync_all() -> dict:
@@ -161,7 +186,8 @@ def sync_all() -> dict:
     if not db.enabled():
         return {"db": False}
     from app.studio import channels
-    out = {"scenes": ingest_scenes(), "demand": ingest_demand(), "costs": ingest_costs(), "videos": 0}
+    out = {"scenes": ingest_scenes(), "demand": ingest_demand(), "costs": ingest_costs(),
+           "predictions": ingest_predictions(), "videos": 0}
     for cid in [c["id"] for c in channels.list_all() if growth.yt_for(c["id"])] or [None]:
         with growth.scope(cid):
             out["videos"] += ingest_channel()

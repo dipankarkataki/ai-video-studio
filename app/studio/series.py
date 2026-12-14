@@ -18,7 +18,7 @@ from typing import List, Optional
 
 from app.core import costs
 from app.core.errors import BudgetStop
-from app.studio import branding
+from app.studio import branding, guidelines
 from app.studio import genres
 from app.ai import llm
 from app.media import ffmpeg as media
@@ -60,17 +60,26 @@ OUTLINE_SCHEMA = {"type": "object", "properties": {"parts": {"type": "array", "i
     "required": ["title_en", "covers"]}}}, "required": ["parts"]}
 
 
+OUTLINE_EPISODES_SYSTEM = (
+    "You plan a Hindi YouTube story released as a SERIES OF EPISODES, each its own video of similar length. "
+         "Every episode needs its own mini-arc and a satisfying moment, opens with a hook, and ends on a cliffhanger "
+         "that makes people click the next one; the whole series still has one strong arc to a climax in the last "
+         "episode. Split at natural turning points.")
+
+
+
+OUTLINE_PARTS_SYSTEM = (
+    "You plan a long Hindi YouTube video that is produced in consecutive parts and joined into ONE continuous "
+         "video. Divide the story/topic into parts of similar length with a strong arc: the hook and set-up in part 1, "
+         "rising development, the climax near the end, the conclusion in the last part.")
+
+
+
 def outline(topic: str, minutes: float, n: int, genre: str, notes: str, channel_brief: str,
             episodes: bool = False) -> List[dict]:
     g = genres.get(genre)
     res = llm._json(
-        ("You plan a Hindi YouTube story released as a SERIES OF EPISODES, each its own video of similar length. "
-         "Every episode needs its own mini-arc and a satisfying moment, opens with a hook, and ends on a cliffhanger "
-         "that makes people click the next one; the whole series still has one strong arc to a climax in the last "
-         "episode. Split at natural turning points." if episodes else
-         "You plan a long Hindi YouTube video that is produced in consecutive parts and joined into ONE continuous "
-         "video. Divide the story/topic into parts of similar length with a strong arc: the hook and set-up in part 1, "
-         "rising development, the climax near the end, the conclusion in the last part."),
+        (guidelines.get("series.outline_episodes" if episodes else "series.outline_parts")),
         (channel_brief + "\n\n" if channel_brief else "") + f"Genre: {g['label']} ({g['script'][:200]})\n"
         f"Topic: {topic}\nTotal length: {minutes} minutes in exactly {n} parts of about {minutes / n:.1f} minutes.\n"
         + (f"Creator's notes: {notes}\n" if notes else ""), OUTLINE_SCHEMA, effort="medium", max_tokens=8000)

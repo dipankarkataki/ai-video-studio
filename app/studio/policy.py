@@ -15,6 +15,7 @@ Each type has its writing rules (given to the script writer) and its disclaimer 
 YouTube description).
 """
 from typing import Dict, List, Optional
+from app.studio import guidelines
 
 SAFETY_RULE = """HARD RULE - NEVER ILLEGAL, NEVER AGAINST YOUTUBE'S GUIDELINES. There are two tiers.
 
@@ -162,10 +163,15 @@ SAFETY_SCHEMA = {"type": "object", "description": "Is this topic allowed under t
     "how_to_make_safe": {"type": "string"}}, "required": ["verdict", "issues", "how_to_make_safe"]}
 
 
+TOPIC_CHECK_SYSTEM = (
+    "You review video topics for a Hindi YouTube studio against this rule. Reply in English.\n")
+
+
+
 def check(topic: str, notes: str = "") -> dict:
     """A standalone safety check (fast model) - only for plans made before verdicts existed."""
     from app.ai import llm
-    return llm._json("You review video topics for a Hindi YouTube studio against this rule. Reply in English.\n" + safety_rule(),
+    return llm._json(guidelines.get("safety.topic_check") + safety_rule(),
                      f"Topic: {topic}\nNotes: {notes[:2000]}", SAFETY_SCHEMA, effort="low", max_tokens=2000)
 
 

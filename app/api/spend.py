@@ -144,3 +144,12 @@ def resolve_video_request(request_id: str, body: Checked):
     except ValueError as e:
         raise HTTPException(409, str(e)) from e
     return {"ok": True, "request_id": request_id, "charged": body.charged, "shot": r.get("shot")}
+
+
+@router.get("/api/projects/{slug}/ai-runs")
+def ai_runs(slug: str):
+    """Every AI call of a video: step, model, instructions and versions, tokens, cost. No prompt or answer text."""
+    _load(slug)
+    keys = ("at", "step", "model", "kind", "in", "out", "usd", "outcome", "run", "answer")
+    return {"runs": [{k: e[k] for k in keys if e.get(k) is not None} for e in costs.entries(project_slug=slug)]}
+

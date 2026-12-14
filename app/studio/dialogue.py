@@ -9,6 +9,7 @@ beat = {"kind": "line", "speaker": "narrator" | <character id>, "text_hi": "..."
 import json
 import re
 from typing import Dict, List
+from app.studio import guidelines
 
 NARRATOR = "narrator"
 
@@ -114,6 +115,14 @@ def transcript(sc: dict, names: Dict[str, str]) -> str:
 
 # ================================================================ voice casting
 
+CASTING_SYSTEM = (
+    "You are a casting director for a Hindi audio drama. Pick the best voice for each character from the "
+        "catalogue: match gender, age (a child → the youngest, brightest voice; an old sage → an older, deeper "
+        "voice; a villain → a deep, textured voice…), personality and the genre's mood. Every character must sound "
+        "clearly different from the narrator and from each other. Use only ids from the catalogue.")
+
+
+
 def cast(script: dict, genre: str, narrator_voice: str, only_missing: bool = True) -> Dict[str, dict]:
     """AI casting director: pick a voice for every SPEAKING character from the voice library, matching gender, age,
     personality and the genre's mood, distinct from the narrator and from each other.
@@ -134,10 +143,7 @@ def cast(script: dict, genre: str, narrator_voice: str, only_missing: bool = Tru
         "id": {"type": "string"}, "voice": {"type": "string"}, "why": {"type": "string"}},
         "required": ["id", "voice", "why"]}}}, "required": ["cast"]}
     res = llm._json(
-        "You are a casting director for a Hindi audio drama. Pick the best voice for each character from the "
-        "catalogue: match gender, age (a child → the youngest, brightest voice; an old sage → an older, deeper "
-        "voice; a villain → a deep, textured voice…), personality and the genre's mood. Every character must sound "
-        "clearly different from the narrator and from each other. Use only ids from the catalogue.",
+        guidelines.get("voice.casting"),
         f"Genre: {g['label']} ({g['script'][:200]})\nNarrator voice (don't reuse): {narrator_voice}\n"
         f"Voices already used (avoid): {', '.join(taken)}\n\nCharacters to cast:\n"
         + json.dumps([{k: c.get(k) for k in ("id", "name", "gender", "age", "personality", "description_en")}

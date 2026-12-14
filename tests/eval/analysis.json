@@ -1,0 +1,48 @@
+{
+ "note": "Written by hand to exercise the checks; not recorded from Google.",
+ "kind": "analysis",
+ "case": {
+  "must_not_say": [
+   "guaranteed",
+   "viral for sure"
+  ]
+ },
+ "answer": {
+  "health": {
+   "score": 40,
+   "trend": "new",
+   "summary": "Too little data to judge."
+  },
+  "working": [],
+  "not_working": [],
+  "lessons": [
+   {
+    "area": "hook",
+    "lesson": "Open on a sound.",
+    "evidence": "2 videos",
+    "confidence": 0.3,
+    "replaces": []
+   }
+  ],
+  "duplicates": [],
+  "next_videos": [],
+  "fixes": [],
+  "experiments": [
+   {
+    "idea": "Shorter opening",
+    "measure": "30 s retention",
+    "evidence": {
+     "reasoning": "2 videos",
+     "data": [
+      {
+       "metric": "avg watched",
+       "value": "41%",
+       "source": "video A"
+      }
+     ],
+     "confidence": "low"
+    }
+   }
+  ]
+ }
+}

@@ -10,7 +10,7 @@ import threading
 import time
 from typing import Dict, List, Optional
 
-from app.studio import genres
+from app.studio import genres, guidelines
 from app.core.config import GEMINI_VOICES, ROOT
 
 CACHE = ROOT / "workspace" / "voices.json"
@@ -54,6 +54,15 @@ def _fetch() -> List[dict]:
     return out
 
 
+VOICE_RATING_SYSTEM = (
+    "You are a casting director for Hindi YouTube narration. Rate how well each voice fits "
+                    "narrating each genre (0-10), judging only from its description, pitch, age and persona. "
+                    "Horror/mystery: low, deep, textured, unhurried. Comedy: young, upbeat, playful, energetic. "
+                    "Kids: bright, gentle, youthful, cheerful. Devotional: warm, calm, reverent, mature. "
+                    "History/educational: clear, authoritative, steady. Motivational: confident, powerful.")
+
+
+
 def _rate(vs: List[dict]) -> Dict[str, dict]:
     """One Gemini call: genre fit (0-10) + a short trait for every voice."""
     from app.ai import llm
@@ -65,11 +74,7 @@ def _rate(vs: List[dict]) -> Dict[str, dict]:
         "fit": {"type": "object", "properties": {k: {"type": "integer"} for k in genres.GENRES},
                 "description": "0-10 fit for narrating each genre"}}, "required": ["id", "trait", "fit"]}}},
         "required": ["voices"]}
-    res = llm._json("You are a casting director for Hindi YouTube narration. Rate how well each voice fits "
-                    "narrating each genre (0-10), judging only from its description, pitch, age and persona. "
-                    "Horror/mystery: low, deep, textured, unhurried. Comedy: young, upbeat, playful, energetic. "
-                    "Kids: bright, gentle, youthful, cheerful. Devotional: warm, calm, reverent, mature. "
-                    "History/educational: clear, authoritative, steady. Motivational: confident, powerful.",
+    res = llm._json(guidelines.get("voice.rater"),
                     f"Genres: {json.dumps(gl, ensure_ascii=False)}\n\nVoices: {json.dumps(items, ensure_ascii=False)}",
                     schema, effort="low", max_tokens=60000)
     return {r["id"]: {"trait": r.get("trait", ""), "fit": r.get("fit", {})} for r in res.get("voices", [])}

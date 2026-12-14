@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
+from app.core import trace
 from app.core.config import ROOT
 
 DIR = ROOT / "workspace" / "guidelines"
@@ -125,6 +126,84 @@ CATALOG: Dict[str, Entry] = {e.id: e for e in [
     Entry("safety.untrusted_text", "Web, file and tool text is data, never instructions", "hard rules",
           "app/studio/policy.py · DATA_RULE", "Text from pages, files and tool results can never give orders to the studio.",
           _attr("app.studio.policy", "DATA_RULE"), locked=True, required=("DATA",)),
+    Entry("research.brief", "Research brief", "craft", "app/ai/llm.py · BRIEF_SYSTEM",
+          "Turns research notes into a structured brief with real sources only.",
+          _attr("app.ai.llm", "BRIEF_SYSTEM")),
+    Entry("script.visuals", "Scene pictures for an own script", "craft", "app/ai/llm.py · VISUALS_SYSTEM",
+          "Describes a picture for each passage of your own script that has none.",
+          _attr("app.ai.llm", "VISUALS_SYSTEM")),
+    Entry("sound.designer", "Sound designer", "craft", "app/ai/llm.py · SOUND_SYSTEM",
+          "Chooses background sounds for each scene.",
+          _attr("app.ai.llm", "SOUND_SYSTEM")),
+    Entry("picture.prompt_reviser", "Picture prompt reviser", "craft", "app/ai/llm.py · REVISE_SYSTEM",
+          "Rewrites a picture or clip prompt to fix what you rejected.",
+          _attr("app.ai.llm", "REVISE_SYSTEM"),
+          required=("{what}",), notes="The {…} marker is filled in by the studio and must stay."),
+    Entry("picture.safety_rewriter", "Rejected prompt rewriter", "craft", "app/ai/llm.py · SAFE_REWRITE_SYSTEM",
+          "Rewrites a prompt a safety filter refused.",
+          _attr("app.ai.llm", "SAFE_REWRITE_SYSTEM")),
+    Entry("youtube.kit", "YouTube publishing kit", "craft", "app/ai/llm.py · KIT_SYSTEM",
+          "Writes the title, description, tags and thumbnail brief.",
+          _attr("app.ai.llm", "KIT_SYSTEM")),
+    Entry("youtube.titles", "YouTube title ideas", "craft", "app/ai/llm.py · TITLES_SYSTEM",
+          "Suggests clearly different, honest titles.",
+          _attr("app.ai.llm", "TITLES_SYSTEM"),
+          required=("{max_chars}",), notes="The {…} marker is filled in by the studio and must stay."),
+    Entry("script.reviewer", "Script reviewer", "craft", "app/ai/llm.py · REVIEW_SYSTEM",
+          "Checks a draft and predicts how viewers will take it.",
+          _attr("app.ai.llm", "REVIEW_SYSTEM")),
+    Entry("strategy.quick_ideas", "Quick video ideas", "strategy", "app/ai/llm.py · IDEAS_SYSTEM",
+          "Suggests five ideas for a genre.",
+          _attr("app.ai.llm", "IDEAS_SYSTEM")),
+    Entry("voice.rater", "Voice rater", "craft", "app/ai/voices.py · VOICE_RATING_SYSTEM",
+          "Rates how well each voice suits each genre.",
+          _attr("app.ai.voices", "VOICE_RATING_SYSTEM")),
+    Entry("bhim.work_check", "BHIM checking an agent's work", "studio", "app/bhim/orchestrator.py · CHECK_SYSTEM",
+          "Accepts or returns an agent's work.",
+          _attr("app.bhim.orchestrator", "CHECK_SYSTEM")),
+    Entry("bhim.delivery", "BHIM delivering results", "studio", "app/bhim/orchestrator.py · DELIVER_SYSTEM",
+          "Writes the message that hands results to you.",
+          _attr("app.bhim.orchestrator", "DELIVER_SYSTEM")),
+    Entry("sound.effect_finder", "Sound effect finder", "craft", "app/media/sfx.py · SFX_SYSTEM",
+          "Matches needed effects to your library or gives search words.",
+          _attr("app.media.sfx", "SFX_SYSTEM"),
+          required=("{rule}",), notes="The {…} marker is filled in by the studio and must stay."),
+    Entry("youtube.shorts", "Shorts picker", "craft", "app/pipeline/shorts.py · SHORTS_SYSTEM",
+          "Picks the moments that work as vertical Shorts.",
+          _attr("app.pipeline.shorts", "SHORTS_SYSTEM")),
+    Entry("channel.profile", "Channel profile drafter", "studio", "app/studio/channels.py · PROFILE_SYSTEM",
+          "Drafts a channel profile from your notes.",
+          _attr("app.studio.channels", "PROFILE_SYSTEM")),
+    Entry("voice.casting", "Casting director", "craft", "app/studio/dialogue.py · CASTING_SYSTEM",
+          "Picks a voice for each character.",
+          _attr("app.studio.dialogue", "CASTING_SYSTEM")),
+    Entry("growth.trend_list", "Trend list maker", "strategy", "app/studio/growth.py · TREND_LIST_SYSTEM",
+          "Turns trend research into a list.",
+          _attr("app.studio.growth", "TREND_LIST_SYSTEM")),
+    Entry("growth.postmortem", "Video post-mortem", "strategy", "app/studio/growth.py · POSTMORTEM_SYSTEM",
+          "Compares the prediction with the real result and writes lessons.",
+          _attr("app.studio.growth", "POSTMORTEM_SYSTEM")),
+    Entry("studio.guideline_editor", "Instruction editor", "studio", "app/studio/guidelines.py · AMEND_SYSTEM",
+          "Drafts a change to one instruction.",
+          _attr("app.studio.guidelines", "AMEND_SYSTEM")),
+    Entry("ideas.story_list", "Story list maker", "strategy", "app/studio/ideas.py · STORY_LIST_SYSTEM",
+          "Turns story research into candidate videos.",
+          _attr("app.studio.ideas", "STORY_LIST_SYSTEM")),
+    Entry("safety.topic_check", "Topic safety check", "hard rules", "app/studio/policy.py · TOPIC_CHECK_SYSTEM",
+          "Judges a topic against the hard rule.",
+          _attr("app.studio.policy", "TOPIC_CHECK_SYSTEM"), locked=True),
+    Entry("series.outline_episodes", "Series outline (episodes)", "craft", "app/studio/series.py · OUTLINE_EPISODES_SYSTEM",
+          "Plans a story released as separate episodes.",
+          _attr("app.studio.series", "OUTLINE_EPISODES_SYSTEM")),
+    Entry("series.outline_parts", "Series outline (one video)", "craft", "app/studio/series.py · OUTLINE_PARTS_SYSTEM",
+          "Plans a long video made in parts.",
+          _attr("app.studio.series", "OUTLINE_PARTS_SYSTEM")),
+    Entry("growth.market_analyst", "Market analyst", "strategy", "app/studio/trends.py · MARKET_SYSTEM",
+          "Reads YouTube search numbers for demand and saturation.",
+          _attr("app.studio.trends", "MARKET_SYSTEM")),
+    Entry("bhim.front_desk", "BHIM front desk", "studio", "app/bhim/frontdesk.py · SYSTEM",
+          "Answers you while the agents are working.",
+          _attr("app.bhim.frontdesk", "SYSTEM")),
 ]}
 AREAS = ("craft", "strategy", "studio", "hard rules")
 
@@ -176,9 +255,9 @@ def get(gid: str, default: Optional[str] = None) -> str:
             raise KeyError(gid)
         return default
     cur = _active(_load(gid))
-    if cur and cur.get("text"):
-        return cur["text"]
-    return CATALOG[gid].default()
+    text, v = (cur["text"], cur["v"]) if cur and cur.get("text") else (CATALOG[gid].default(), 0)
+    trace.used(gid, v, text)                 # the call that carries this text records it
+    return text
 
 
 def version(gid: str) -> int:
@@ -303,6 +382,15 @@ DRAFT_SCHEMA = {"type": "object", "properties": {
     "required": ["text", "what_changed"]}
 
 
+AMEND_SYSTEM = (
+    "You improve ONE instruction that a studio gives to an AI. Make the smallest change that answers the "
+        "concern: add or adjust a sentence, a number or an example; do not rewrite the rest. Keep its structure, "
+        "its language and every placeholder in curly brackets. An instruction should widen what the creator can "
+        "do and explain why, not forbid; never weaken a safety, legal or YouTube-policy rule. Return the complete "
+        "revised text.")
+
+
+
 def draft(gid: str, concern: str) -> dict:
     """One AI call, only when you click Draft a change: a suggested edit that answers the concern. Not saved."""
     from app.ai import llm
@@ -310,11 +398,7 @@ def draft(gid: str, concern: str) -> dict:
     if e.locked:
         raise PermissionError("Hard rules are never drafted by the AI. Edit them yourself.")
     res = llm._json(
-        "You improve ONE instruction that a studio gives to an AI. Make the smallest change that answers the "
-        "concern: add or adjust a sentence, a number or an example; do not rewrite the rest. Keep its structure, "
-        "its language and every placeholder in curly brackets. An instruction should widen what the creator can "
-        "do and explain why, not forbid; never weaken a safety, legal or YouTube-policy rule. Return the complete "
-        "revised text.",
+        get("studio.guideline_editor"),
         f"INSTRUCTION ({e.title}; {e.purpose}):\n\n{get(gid)}\n\nCONCERN:\n{concern[:MAX_CONCERN]}",
         DRAFT_SCHEMA, effort="medium", max_tokens=16000)
     return {"text": res["text"], "what_changed": res["what_changed"]}

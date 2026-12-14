@@ -1,0 +1,33 @@
+{
+ "note": "Written by hand to exercise the checks; not recorded from Google.",
+ "kind": "research",
+ "case": {},
+ "answer": {
+  "summary_md": "The owl hunts at night.",
+  "facts": [
+   {
+    "id": "F1",
+    "claim": "Owls have large eyes.",
+    "source_ids": [
+     "S1"
+    ],
+    "status": "single_source"
+   }
+  ],
+  "sources": [
+   {
+    "id": "S1",
+    "title": "Owls",
+    "publisher": "A museum",
+    "date": "",
+    "url": "https://example.org/owls",
+    "supports": "F1"
+   }
+  ],
+  "caveats": [],
+  "conflicts": [],
+  "unverified": [],
+  "sufficient": true,
+  "note_to_user": "One source."
+ }
+}

@@ -7,7 +7,6 @@ from pydantic import BaseModel, Field
 
 from app import pipeline
 from app.media import sounds
-from app.studio import storage
 from fastapi import APIRouter
 from app.api.deps import _load, _require_idle
 
@@ -33,10 +32,7 @@ def redesign_sounds(slug: str):
     if d.get("stage") == "done":
         raise HTTPException(409, "This video is approved - re-open it for editing first")
 
-    def job():
-        pipeline.design_sound(slug)
-        storage.update(slug, lambda x: x["final"].__setitem__("stale", True) if x.get("final") else None)
-    pipeline.submit(slug, "sounds", job)
+    pipeline.submit(slug, "sounds", pipeline.Call("redesign_sound", slug))
     return {"ok": True}
 
 

@@ -148,6 +148,9 @@ In **Library → Music & sounds**, note for each music file where it came from, 
 ## Production report
 The review step starts with a **Production report**: *Ready* or *Not ready*, then every open point - failed checks, missing pictures or voices, an out-of-date video, the script check, story structure, continuity, framing and the voice-against-captions check. It only advises; you still decide whether to approve.
 
+## If the studio stops mid-work
+Queued steps are saved with each video. After a restart, the step that was cut off resumes from where it got to and the ones still waiting run once, in order (with **Resume interrupted work by itself** on). Anything you stopped stays stopped, a YouTube upload is never repeated by itself, and nothing started this way can buy paid AI video.
+
 ## Audio checks
 When the review copy is put together, the quality checks now also go through each scene's sound: lines missing or changed since recording, long silences, clipped voice or effect tracks, effects missing or starting after their scene, and music that is missing, unreadable or too loud. They report only; re-record or change what they name, then re-make the video.
 

@@ -55,7 +55,7 @@ def edit_character(slug: str, cid: str, body: CharacterEdit):
         held = assets.locks(slug)
         ids = [i for i in ids if takes.scene_voice(i) not in held]          # locked voice-overs stay as they are
     if body.rerecord and ids:
-        pipeline.submit(slug, "voice", lambda: pipeline.record_voice(slug, ids))
+        pipeline.submit(slug, "voice", pipeline.Call("record_voice", slug, ids))
     return {"scenes": ids}
 
 
@@ -63,7 +63,7 @@ def edit_character(slug: str, cid: str, body: CharacterEdit):
 def recast(slug: str):
     d = _load(slug)
     _require_idle(d)
-    pipeline.submit(slug, "casting", lambda: pipeline.cast_characters(slug, only_missing=False))
+    pipeline.submit(slug, "casting", pipeline.Call("cast_characters", slug, only_missing=False))
     return {"ok": True}
 
 
@@ -104,7 +104,7 @@ def change_scene(slug: str, scene_id: int, body: SceneEdit):
         raise HTTPException(400, "A scene needs at least one spoken line - remove the scene instead")
     takes.require(slug, pipeline.remade_by_edit(d, scene_id, body.narration_hi, body.visual_en, body.redraw_images,
                                                 body.beats, body.space), f"Change scene {scene_id}")
-    pipeline.submit(slug, f"scene {scene_id}", lambda: pipeline.edit_scene(
+    pipeline.submit(slug, f"scene {scene_id}", pipeline.Call("edit_scene",
         slug, scene_id, body.narration_hi, body.visual_en, body.redraw_images, body.beats, body.space))
     return {"ok": True}
 
@@ -128,7 +128,7 @@ def new_scene(slug: str, body: NewScene):
     if not text:
         raise HTTPException(400, "Write at least one spoken line for the new scene")
     sid = pipeline.add_scene(slug, body.after_id, text, body.visual_en, body.beats, body.space)
-    pipeline.submit(slug, f"scene {sid}", lambda: pipeline.fill_new_scene(slug, sid))
+    pipeline.submit(slug, f"scene {sid}", pipeline.Call("fill_new_scene", slug, sid))
     return {"id": sid}
 
 
@@ -158,7 +158,7 @@ def assemble(slug: str, replace: bool = False):
     _confirm_replace(d, replace)
     if pipeline.pending_images(slug):
         raise HTTPException(409, "Some shots have no image yet - wait for them or redraw the failed ones")
-    pipeline.submit(slug, "assemble", lambda: pipeline.assemble(slug, replace=replace))
+    pipeline.submit(slug, "assemble", pipeline.Call("assemble", slug, replace=replace))
     return {"ok": True}
 
 
@@ -234,7 +234,7 @@ def _line(slug: str, scene_id: int, i: int) -> tuple:
 
 
 def _mix(slug: str, scene_id: int, again: frozenset = frozenset()) -> None:
-    pipeline.submit(slug, "voice", lambda: pipeline.record_voice(slug, [scene_id], again=again))
+    pipeline.submit(slug, "voice", pipeline.Call("record_voice", slug, [scene_id], again=sorted(again)))
 
 
 @router.get("/api/projects/{slug}/voice/scene/{scene_id}/lines")
@@ -317,7 +317,7 @@ def run_speech_check(slug: str):
         raise HTTPException(409, why)
     if not any(sc.get("audio") for sc in (d.get("script") or {}).get("scenes", [])):
         raise HTTPException(409, "Record the voice first")
-    pipeline.submit(slug, "speech check", lambda: speech_check.run(slug, lambda m: pipeline._set_job(slug, message=m)))
+    pipeline.submit(slug, "speech check", pipeline.Call("app.studio.speech_check:run_job", slug))
     return {"ok": True}
 
 

@@ -271,6 +271,7 @@ def record_voice(slug: str, scene_ids: Optional[List[int]] = None, fresh: bool =
                  again: frozenset = frozenset()) -> None:
     """Record the voice of all scenes (or `scene_ids`). Unchanged lines reuse their recording unless `fresh`, or unless
     their beat number is in `again` (a new take of single lines)."""
+    again = frozenset(again)          # a queued step stores it as a list
     d = storage.load(slug)
     voice = d["settings"].get("voice") or "Kore"
     fixes = d["settings"].get("pronunciations") or {}

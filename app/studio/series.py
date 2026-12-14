@@ -209,10 +209,10 @@ def start_part(series_slug: str, k: int) -> Optional[str]:
     storage.log(slug, f"Part {k} of {s['n']} of '{title}' (main project: {series_slug})"
                       + (" - inherits voices, characters and look from the earlier parts" if prev else ""))
     if s.get("research") and not own:
-        pipeline.submit(slug, "research", lambda: pipeline.run_research(slug))
+        pipeline.submit(slug, "research", pipeline.Call("run_research", slug))
     else:
         storage.update(slug, lambda x: x.update(research={"skipped": True, "reason": "part of a long video"}))
-        pipeline.submit(slug, "script", lambda: pipeline.write_script(slug))
+        pipeline.submit(slug, "script", pipeline.Call("write_script", slug))
     return slug
 
 

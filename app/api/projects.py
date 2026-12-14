@@ -167,7 +167,7 @@ def create(body: NewProject):
     storage.log(slug, f"Requirements confirmed: genre {g['label']}, duration {body.duration_min} min, "
                       f"style {body.language_style}, voice {body.voice}, audience '{body.audience or 'general'}'")
     if do_research:
-        pipeline.submit(slug, "research", lambda: pipeline.run_research(slug))
+        pipeline.submit(slug, "research", pipeline.Call("run_research", slug))
     else:
         def fn(x):
             x["research"] = {"skipped": True, "reason": "fiction genre" if g["fiction"] else "creator's choice"}
@@ -175,7 +175,7 @@ def create(body: NewProject):
                                                          "note": "fiction - no factual research needed" if g["fiction"] else "by user"}
         storage.update(slug, fn)
         storage.log(slug, "Research skipped: " + ("original fiction, nothing to fact-check" if g["fiction"] else "creator's choice"))
-        pipeline.submit(slug, "script", lambda: pipeline.write_script(slug))
+        pipeline.submit(slug, "script", pipeline.Call("write_script", slug))
     return {"slug": slug}
 
 
@@ -250,7 +250,7 @@ def review_script_now(slug: str):
     d = _load(slug)
     _require_idle(d)
     _require_stage(d, "script")
-    pipeline.submit(slug, "script review", lambda: pipeline.review_script(slug))
+    pipeline.submit(slug, "script review", pipeline.Call("review_script", slug))
     return {"ok": True}
 
 
@@ -516,5 +516,5 @@ def merge_parts(slug: str, replace: bool = False):
     if why:
         raise HTTPException(409, why)
     _confirm_replace(d, replace)            # Autopilot and BHIM never pass replace, so they can't replace one
-    pipeline.submit(slug, "complete video", lambda: series.build_complete(slug, replace=replace))
+    pipeline.submit(slug, "complete video", pipeline.Call("app.studio.series:build_complete", slug, replace=replace))
     return {"ok": True}

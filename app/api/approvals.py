@@ -44,7 +44,7 @@ def revise_research(slug: str, body: Feedback):
     d = _load(slug)
     _require_idle(d)
     _require_stage(d, "research")
-    pipeline.submit(slug, "research", lambda: pipeline.run_research(slug, body.feedback))
+    pipeline.submit(slug, "research", pipeline.Call("run_research", slug, body.feedback))
     return {"ok": True}
 
 
@@ -62,7 +62,7 @@ def skip_research(slug: str):
         x.setdefault("approvals", {})["research"] = {"status": "skipped", "at": time.time(), "note": "by user"}
         x.setdefault("log", []).append({"at": time.time(), "event": "USER SKIPPED research - script facts are not web-verified"})
     storage.update(slug, fn)
-    pipeline.submit(slug, "script", lambda: pipeline.write_script(slug))
+    pipeline.submit(slug, "script", pipeline.Call("write_script", slug))
     return {"ok": True}
 
 
@@ -74,7 +74,7 @@ def approve_research(slug: str):
     if not (d.get("research") or {}).get("facts"):
         raise HTTPException(409, "No research yet")
     pipeline.approve(slug, "research")
-    pipeline.submit(slug, "script", lambda: pipeline.write_script(slug))
+    pipeline.submit(slug, "script", pipeline.Call("write_script", slug))
     return {"ok": True}
 
 
@@ -117,7 +117,7 @@ def revise_script(slug: str, body: Feedback):
     _require_stage(d, "script")
     ids = sorted({i for i in body.scenes if any(sc["id"] == i for sc in (d.get("script") or {}).get("scenes", []))})
     lessons.from_redo("script", slug, body.feedback)
-    pipeline.submit(slug, "script", lambda: pipeline.write_script(slug, body.feedback, ids or None))
+    pipeline.submit(slug, "script", pipeline.Call("write_script", slug, body.feedback, ids or None))
     return {"ok": True}
 
 
@@ -137,7 +137,7 @@ def approve_script(slug: str):
         pipeline.script_markdown(d["script"], d.get("research")), encoding="utf-8")
     pipeline.approve(slug, "script", f"(draft v{d.get('script_version', 1)} + your edits) → script/script-approved.md")
     pipeline.set_stage(slug, "voice")
-    pipeline.submit(slug, "voice", lambda: pipeline.record_voice(slug))
+    pipeline.submit(slug, "voice", pipeline.Call("record_voice", slug))
     if d.get("part_of"):  # a long video: the next part starts now (it inherits this part's characters and look)
         series.on_script_approved(slug)
     return {"ok": True}
@@ -149,7 +149,7 @@ def rerecord_scene(slug: str, scene_id: int):
     _require_idle(d)
     _require_stage(d, "voice", "test_image", "images", "test_video", "clips", "review")
     takes.require(slug, [takes.scene_voice(scene_id)], f"Re-record scene {scene_id}")
-    pipeline.submit(slug, "voice", lambda: pipeline.record_voice(slug, [scene_id], fresh=True))  # new takes
+    pipeline.submit(slug, "voice", pipeline.Call("record_voice", slug, [scene_id], fresh=True))  # new takes
     return {"ok": True}
 
 
@@ -163,7 +163,7 @@ def rerecord_all(slug: str):
     if not ids:
         raise assets.Locked("Every scene's voice-over is locked. Nothing was recorded.")
     takes.require(slug, [takes.scene_voice(i) for i in ids], "Re-record all voices")
-    pipeline.submit(slug, "voice", lambda: pipeline.record_voice(slug, ids, fresh=True))
+    pipeline.submit(slug, "voice", pipeline.Call("record_voice", slug, ids, fresh=True))
     return {"ok": True}
 
 
@@ -217,7 +217,7 @@ def approve_voice(slug: str):
         raise HTTPException(409, "Some scenes have no voice-over yet")
     pipeline.approve(slug, "voice", f"(voice {d['settings'].get('voice')})")
     pipeline.set_stage(slug, "test_image")
-    pipeline.submit(slug, "test image", lambda: pipeline.plan_and_test_image(slug))
+    pipeline.submit(slug, "test image", pipeline.Call("plan_and_test_image", slug))
     return {"ok": True}
 
 
@@ -231,7 +231,7 @@ def reject_test_image(slug: str, body: Rejection):
     lessons.from_redo("pictures", slug, body.feedback)
     pipeline.delete_rejected(slug, ((d.get("test") or {}).get("image") or {}).get("file"), "test image")
     storage.update(slug, lambda x: x["test"]["image"].update(file=None, status="running"))
-    pipeline.submit(slug, "test image", lambda: pipeline.make_test_image(slug, body.feedback, body.prompt))
+    pipeline.submit(slug, "test image", pipeline.Call("make_test_image", slug, body.feedback, body.prompt))
     return {"ok": True}
 
 
@@ -256,14 +256,14 @@ def images_draw_now(slug: str, body: Optional[Confirm] = None):
         images.request_draw_now(slug)
         if not jobs.busy(slug):
             pending = pipeline.pending_images(slug)
-            pipeline.submit(slug, "images", lambda: pipeline.generate_images(slug, pending))
+            pipeline.submit(slug, "images", pipeline.Call("generate_images", slug, pending))
         return {"switching": True}
     pending = pipeline.pending_images(slug)
     if not pending:
         raise HTTPException(409, "There are no pictures waiting to be drawn")
     _require_idle(d)
     storage.update(slug, lambda x: x["settings"].__setitem__("image_mode", "now"))
-    pipeline.submit(slug, "images", lambda: pipeline.generate_images(slug, pending))
+    pipeline.submit(slug, "images", pipeline.Call("generate_images", slug, pending))
     return {"count": len(pending)}
 
 
@@ -284,7 +284,7 @@ def images_unchecked(slug: str, body: Unchecked):
         raise HTTPException(409, "Confirm your choice")
     economy.decide(slug, body.keep)
     pending = pipeline.pending_images(slug)
-    pipeline.submit(slug, "images", lambda: pipeline.generate_images(slug, pending))
+    pipeline.submit(slug, "images", pipeline.Call("generate_images", slug, pending))
     return {"count": len(pending)}
 
 
@@ -300,7 +300,7 @@ def approve_test_image(slug: str, body: Optional[DrawMode] = None):
     mode = "economy" if body and body.economy else "now"
     storage.update(slug, lambda x: x["settings"].__setitem__("image_mode", mode))
     rest = pipeline.approve_test_image(slug)
-    pipeline.submit(slug, "images", lambda: pipeline.generate_images(slug, rest))
+    pipeline.submit(slug, "images", pipeline.Call("generate_images", slug, rest))
     return {"count": len(rest), "mode": mode}
 
 
@@ -330,7 +330,7 @@ def reject_image(slug: str, shot_id: str, body: Rejection):
             raise HTTPException(409, "This shot is being generated right now")
         pipeline.reject_image_now(slug, shot_id)  # out of use immediately; kept in takes/
     lessons.from_redo("pictures", slug, body.feedback)
-    pipeline.submit(slug, f"image {shot_id}", lambda: pipeline.regenerate_image(slug, shot_id, body.feedback, body.prompt))
+    pipeline.submit(slug, f"image {shot_id}", pipeline.Call("regenerate_image", slug, shot_id, body.feedback, body.prompt))
     return {"ok": True}
 
 
@@ -339,7 +339,7 @@ def retry_failed_images(slug: str):
     d = _load(slug)
     _require_idle(d)
     ids = pipeline.pending_images(slug)
-    pipeline.submit(slug, "images", lambda: pipeline.generate_images(slug, ids))
+    pipeline.submit(slug, "images", pipeline.Call("generate_images", slug, ids))
     return {"count": len(ids)}
 
 
@@ -349,7 +349,7 @@ def preview(slug: str):
     _require_idle(d)
     if pipeline.pending_images(slug):
         raise HTTPException(409, "All images are needed for the preview")
-    pipeline.submit(slug, "preview", lambda: pipeline.assemble(slug, preview=True))
+    pipeline.submit(slug, "preview", pipeline.Call("assemble", slug, preview=True))
     return {"ok": True}
 
 
@@ -368,7 +368,7 @@ def approve_images(slug: str):
         _build_with_stills(slug, d)
         return {"ok": True}
     pipeline.set_stage(slug, "test_video")
-    pipeline.submit(slug, "test video", lambda: pipeline.start_test_video(slug))
+    pipeline.submit(slug, "test video", pipeline.Call("start_test_video", slug))
     return {"ok": True}
 
 
@@ -386,7 +386,7 @@ def _build_with_stills(slug: str, d: dict, replace: bool = False) -> None:
                                         "animated with zoom/pan (no cost)"})
         x["stage"] = "clips"
     storage.update(slug, fn)
-    pipeline.submit(slug, "assemble", lambda: pipeline.assemble(slug, replace=replace))
+    pipeline.submit(slug, "assemble", pipeline.Call("assemble", slug, replace=replace))
 
 
 @router.post("/api/projects/{slug}/use-stills")
@@ -419,7 +419,7 @@ def reject_test_video(slug: str, body: Rejection):
     costs.require_room(_clip_hold())   # nothing is thrown away when it couldn't be made again
     pipeline.delete_rejected(slug, ((d.get("test") or {}).get("video") or {}).get("file"), "test video")
     storage.update(slug, lambda x: x["test"]["video"].update(file=None, status="running"))
-    pipeline.submit(slug, "test video", lambda: pipeline.make_test_video(slug, body.feedback, body.prompt))
+    pipeline.submit(slug, "test video", pipeline.Call("make_test_video", slug, body.feedback, body.prompt))
     return {"ok": True}
 
 
@@ -432,7 +432,7 @@ def approve_test_video(slug: str):
     if ((d.get("test") or {}).get("video") or {}).get("status") != "ready":
         raise HTTPException(409, "No test video to approve yet")
     rest = pipeline.approve_test_video(slug)
-    pipeline.submit(slug, "videos", lambda: pipeline.generate_clips(slug, rest))
+    pipeline.submit(slug, "videos", pipeline.Call("generate_clips", slug, rest))
     return {"count": len(rest)}
 
 
@@ -450,7 +450,7 @@ def reject_clip(slug: str, shot_id: str, body: Rejection):
         if _shot(_load(slug), shot_id).get("clip_status") == "running":
             raise HTTPException(409, "This clip is being generated right now")
         pipeline.reject_clip_now(slug, shot_id)  # out of use immediately; kept
-    pipeline.submit(slug, f"clip {shot_id}", lambda: pipeline.regenerate_clip(slug, shot_id, body.feedback, body.prompt))
+    pipeline.submit(slug, f"clip {shot_id}", pipeline.Call("regenerate_clip", slug, shot_id, body.feedback, body.prompt))
     return {"ok": True}
 
 
@@ -461,7 +461,7 @@ def make_pending_clips(slug: str):
     _require_idle(d)
     _require_stage(d, "clips", "review")
     ids = pipeline.pending_clips(slug)
-    pipeline.submit(slug, "videos", lambda: pipeline.generate_clips(slug, ids))
+    pipeline.submit(slug, "videos", pipeline.Call("generate_clips", slug, ids))
     return {"count": len(ids)}
 
 
@@ -477,5 +477,5 @@ def approve_final(slug: str):
     if part_labels.problem(d):
         raise HTTPException(409, part_labels.problem(d))
     pipeline.approve(slug, "final", f"(publish/{d['final']['video'].split('?')[0].split('/')[-1]})")
-    pipeline.submit(slug, "finalize", lambda: pipeline.finalize(slug))
+    pipeline.submit(slug, "finalize", pipeline.Call("finalize", slug))
     return {"ok": True}

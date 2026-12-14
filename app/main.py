@@ -44,6 +44,10 @@ def recover_interrupted_jobs() -> None:
                 d["job"].update(state="error", message="Interrupted (server restarted). Click Resume.", interrupted=True,
                                 updated_at=time.time())
                 d.setdefault("log", []).append({"at": time.time(), "event": "Server restarted mid-step; marked for resume"})
+            if (d.get("job") or {}).get("state") == "stopped":
+                d["saved_queue"] = []
+            else:       # the step that was cut off is resumed from its checkpoint; the ones waiting stay saved
+                d["saved_queue"] = [e for e in d.get("saved_queue") or [] if e.get("state") != "running"]
             d["queue"] = []
             for s in storage.all_shots(d):
                 for k in ("image_status", "clip_status"):

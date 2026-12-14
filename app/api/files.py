@@ -24,7 +24,7 @@ def redo_thumbnail_title(slug: str, body: ThumbText):
     _require_idle(d)
     if not (storage.project_dir(slug) / "publish" / "thumbnail.jpg").exists():
         raise HTTPException(409, "Thumbnails are made when you approve the final video")
-    pipeline.submit(slug, "thumbnail", lambda: pipeline.redo_title_thumbnail(slug, body.text.strip()))
+    pipeline.submit(slug, "thumbnail", pipeline.Call("redo_title_thumbnail", slug, body.text.strip()))
     return {"ok": True}
 
 
@@ -34,7 +34,7 @@ def redo_social_thumbnails(slug: str):
     _require_idle(d)
     if not (storage.project_dir(slug) / "publish" / "thumbnail.jpg").exists():
         raise HTTPException(409, "Thumbnails are made when you approve the final video")
-    pipeline.submit(slug, "thumbnail", lambda: pipeline.redo_social(slug))
+    pipeline.submit(slug, "thumbnail", pipeline.Call("redo_social", slug))
     return {"ok": True}
 
 
@@ -84,6 +84,5 @@ def make_shorts(slug: str):
         raise HTTPException(409, "Make the video first - Shorts are cut from it")
     if d.get("kind") == "series":
         raise HTTPException(409, "Make Shorts from a part of the long video")
-    from app.pipeline import shorts
-    pipeline.submit(slug, "shorts", lambda: shorts.make_shorts(slug))
+    pipeline.submit(slug, "shorts", pipeline.Call("app.pipeline.shorts:make_shorts", slug))
     return {"ok": True}

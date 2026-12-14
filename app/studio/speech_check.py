@@ -76,6 +76,12 @@ def run(slug: str, progress=None) -> dict:
     return result
 
 
+def run_job(slug: str) -> None:
+    """The check as a queued step, saying what it is doing."""
+    from app import pipeline
+    run(slug, lambda m: pipeline._set_job(slug, message=m))
+
+
 def view(d: dict) -> dict:
     ok, note = transcribe.available()
     got = d.get("speech_check")

@@ -346,7 +346,7 @@ def t_edit_scene(slug: str, a: dict) -> str:
                                                            beats=a.get("beats")), f"Changing scene {sid}")
         if refused:
             return refused
-        pipeline.submit(slug, f"scene {sid}", lambda: pipeline.edit_scene(
+        pipeline.submit(slug, f"scene {sid}", pipeline.Call("edit_scene",
             slug, sid, a.get("narration_hi"), a.get("visual_en"), beats=a.get("beats")))
         return f"Scene {sid} is being updated (voice re-recorded; images redrawn if the visual changed). Re-assemble afterwards."
     if d.get("stage") != "script":

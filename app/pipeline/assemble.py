@@ -285,6 +285,12 @@ def assemble(slug: str, preview: bool = False, replace: bool = False) -> None:
                    + (f"Checks needing attention: {', '.join(failed)}" if failed else "All quality checks passed."))
 
 
+def redesign_sound(slug: str) -> None:
+    """New background sounds for a video already assembled: it is then out of date."""
+    design_sound(slug)
+    storage.update(slug, lambda x: x["final"].__setitem__("stale", True) if x.get("final") else None)
+
+
 def design_sound(slug: str) -> None:
     """AI sound designer: pick background layers for every scene (never fails the step)."""
     d = storage.load(slug)

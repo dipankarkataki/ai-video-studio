@@ -207,6 +207,8 @@ def studio(tmp_path, monkeypatch):
     import app.main as _main               # no background autopilot/backup loops from the app's start-up in tests
     monkeypatch.setattr(_main, "_start_autopilot", lambda: None)
     monkeypatch.setattr(_main, "_start_revive", lambda: None)
+    from app.studio import prefs as _prefs    # settings applied at once, without the start-up thread that could redo it
+    monkeypatch.setattr(_main, "_start_db", lambda: _prefs.apply())     # over what a test had set, at any later moment
     from app.studio import backup as _backup
     monkeypatch.setattr(_backup, "start_daily", lambda: None)
     monkeypatch.setattr(config, "BACKUP_DIR", str(tmp_path / "_backups"))

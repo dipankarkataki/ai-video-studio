@@ -10,6 +10,7 @@ from app.core.executors import KeyedSerialExecutor
 from typing import Callable, Dict, List, Optional
 
 from app.studio import channels
+from app.pipeline import saved
 from app.studio import assets, storage
 from app.core import cancel, costs, logs
 from app.core.errors import BudgetStop, QuotaExhausted, NeedsYou
@@ -85,6 +86,7 @@ def _after_stop(d: dict, why: str = "Stopped by you") -> None:
 
 def submit(slug: str, name: str, fn: Callable[[], None]) -> None:
     storage.update(slug, lambda d: d.setdefault("queue", []).append(name))
+    entry = saved.add(slug, name, fn, priority=1 if costs.automatic.get() or BY.get() else 0)     # kept across a restart
     import uuid
 
     from app.studio import tracking
@@ -103,6 +105,8 @@ def submit(slug: str, name: str, fn: Callable[[], None]) -> None:
             logs.get(f"job.{name}").info("[%s] project removed while '%s' was running - step ended", slug, name)
         finally:
             _active.pop(slug, None)
+            if not _gone(slug):
+                saved.finished(slug, entry)          # ended, however it ended (a kill never gets here)
 
     def _run():
         costs.project.set(slug)  # spend made by this job is recorded against this project
@@ -125,6 +129,7 @@ def submit(slug: str, name: str, fn: Callable[[], None]) -> None:
                                                updated_at=time.time())
             _active[slug] = name
             storage.update(slug, start)
+            saved.started(slug, entry)
             _step()
 
     def _step():
@@ -175,6 +180,22 @@ def submit(slug: str, name: str, fn: Callable[[], None]) -> None:
     QUEUE.submit(slug, wrapper)
 
 
+def requeue(slug: str) -> List[str]:
+    """After a restart: queue the saved steps that never started. Each is taken out of the saved queue first, so it
+    runs once. A step that could not be saved as data (or an upload) is dropped, and said so."""
+    done = []
+    for e in saved.take_waiting(slug):
+        call = saved.rebuild(e)
+        if not call:
+            storage.log(slug, f"'{e['name']}' was waiting when the studio stopped and is not repeated by itself")
+            continue
+        submit(slug, e["name"], call)
+        done.append(e["name"])
+    if done:
+        storage.log(slug, f"Queued again after the restart: {', '.join(done)}")
+    return done
+
+
 def _gone(slug: str) -> bool:
     """The project no longer exists (deleted, or its folder removed) - a running step has nothing left to update."""
     return not (storage.project_dir(slug) / "project.json").exists()
@@ -191,7 +212,7 @@ def stop(slug: str) -> dict:
     job, queued = d.get("job") or {}, list(d.get("queue") or [])
     running = job.get("state") == "running"
     cancel.stop(slug)
-    storage.update(slug, lambda x: x.__setitem__("queue", []))
+    storage.update(slug, lambda x: x.update(queue=[], saved_queue=[]))      # stopped stays stopped
     if running and slug in _active:
         _set_job(slug, message="Stopping… (the call already in progress finishes and is kept)")
     elif running:   # the record says running but no worker is alive (e.g. left over) - stopped at once

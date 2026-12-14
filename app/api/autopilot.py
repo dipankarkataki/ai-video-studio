@@ -127,7 +127,7 @@ def _redraw_missing(slug: str, d: dict) -> bool:
     if not missing:
         return False
     storage.update(slug, lambda x: x.__setitem__("autopilot_pictures", True))
-    pipeline.submit(slug, "images", lambda: pipeline.generate_images(slug, missing))
+    pipeline.submit(slug, "images", pipeline.Call("generate_images", slug, missing))
     return True
 
 

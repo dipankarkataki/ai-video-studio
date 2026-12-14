@@ -1,7 +1,9 @@
 """The production pipeline, one module per step. Every function runs in a project's background queue
 (jobs.submit) and saves its progress to project.json, so a crash, restart or quota stop never loses finished work.
 Callers use `pipeline.<name>`; the names are re-exported here."""
-from app.pipeline.jobs import (  # noqa: F401
+from app.pipeline.saved import Call
+from app.pipeline.jobs import (
+    requeue,  # noqa: F401
     _channel_brief,
     _log,
     _p,
@@ -40,6 +42,7 @@ from app.pipeline.assemble import (  # noqa: F401
     _write_quality_report,
     assemble,
     design_sound,
+    redesign_sound,
     set_scene_sound,
 )
 from app.pipeline.images import (  # noqa: F401

@@ -19,6 +19,7 @@ function bindTab() {
   bindImpact();
   loadStructure();
   bindLines();
+  loadSpeech();
   bindSceneEditor();
   if (TAB === "scenes") bindBoard();
   if (TAB === "takes") { bindTakeButtons(); loadTakes(); }
@@ -250,7 +251,7 @@ function tabVoice() {
   if (d.stage === "voice") return renderVoice();
   const scenes = d.script?.scenes || [];
   if (!scenes.some((s) => s.audio)) return `${castCard()}${waiting("The voice-over is recorded after you approve the script.")}`;
-  return `${voiceSettings(true)}${castCard()}
+  return `${voiceSettings(true)}${castCard()}${speechCard()}
     <h2>Scenes</h2>${scenes.map((s, i) => `<div class="card row"><b style="width:70px">Scene ${i + 1}</b>
       ${s.audio ? `<audio controls preload="none" src="${file(s.audio)}?v=${s.audio_v || 0}" style="flex:1"></audio>` : `<span class="meta grow">not recorded</span>`}
       <span class="meta">${s.audio_duration ? s.audio_duration.toFixed(1) + "s" : ""}</span>

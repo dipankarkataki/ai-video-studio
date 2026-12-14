@@ -480,6 +480,7 @@ studio/series:build_complete copyfile 1
 studio/series:build_complete copytree 1
 studio/series:build_complete rename 1
 studio/series:create rmtree 1
+studio/speech_check:run rmtree 2
 studio/storage:save rename 2
 studio/tracking:startup unlink 1
 studio/trash:move shutil.move 1

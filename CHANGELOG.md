@@ -2,6 +2,7 @@
 
 ## Unreleased — Tracking, failure reasons and agent memory
 
+- **Voice against captions** (off until you add the speech model): lines that don't sound like their caption are listed.
 - **Audio checks on every review copy:** missing or changed lines, long silences, clipping, effects and music. Free, run on your computer.
 - **Takes for single dialogue lines.** Delivery, pace and pronunciation per line; compare, use and approve takes. Approved lines survive a re-record; unchanged lines cost nothing (they are no longer listened to again either).
 - **Shot size, angle and place are planned with each shot,** and repetitive framing is listed per scene on the Continuity tab. No extra AI call.

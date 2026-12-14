@@ -180,6 +180,7 @@ function renderVoice() {
   return `
     ${voiceSettings(true)}
     <div class="meta">Narration length: <b>${(total / 60).toFixed(1)} min</b> (target ${data.settings.duration_min} min). The measured length of each scene sets how many video clips it needs.</div>
+    ${speechCard()}
     ${sc.scenes.map((s, i) => `
       <div class="card">
         <div class="scene-head"><span class="scene-num">Scene ${i + 1}</span>

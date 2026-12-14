@@ -7,7 +7,8 @@ from pydantic import BaseModel, Field
 
 from app.studio import dialogue
 from app import pipeline
-from app.studio import assets, lines, storage, takes
+from app.studio import assets, lines, speech_check, storage, takes
+from app.media import transcribe
 from app.media import titlecard
 from app.ai import voices
 from fastapi import APIRouter
@@ -295,5 +296,26 @@ def approve_line_take(slug: str, scene_id: int, i: int, body: LineTake):
         _mix(slug, scene_id)
     else:
         lines.approve(slug, row["key"], body.sha)
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------ does the voice match the captions? (PE5.3)
+
+@router.get("/api/projects/{slug}/speech-check")
+def speech_check_status(slug: str):
+    return speech_check.view(_load(slug))
+
+
+@router.post("/api/projects/{slug}/speech-check")
+def run_speech_check(slug: str):
+    """Listen to every line with the local model. Flags only; costs nothing."""
+    d = _load(slug)
+    _require_idle(d)
+    ok, why = transcribe.available()
+    if not ok:
+        raise HTTPException(409, why)
+    if not any(sc.get("audio") for sc in (d.get("script") or {}).get("scenes", [])):
+        raise HTTPException(409, "Record the voice first")
+    pipeline.submit(slug, "speech check", lambda: speech_check.run(slug, lambda m: pipeline._set_job(slug, message=m)))
     return {"ok": True}
 

@@ -145,6 +145,9 @@ Each video has a **Continuity** tab: pictures where the inspector found a charac
 ## Audio checks
 When the review copy is put together, the quality checks now also go through each scene's sound: lines missing or changed since recording, long silences, clipped voice or effect tracks, effects missing or starting after their scene, and music that is missing, unreadable or too loud. They report only; re-record or change what they name, then re-make the video.
 
+## Voice against captions
+**Voice & audio** has **Check the voice**: a speech model on your computer listens to every line and lists those that sound unlike their caption, with what it heard. It only flags; speech recognition makes mistakes, so listen before changing anything. It needs `whisper-cli` and a model file in `models/` (`ggml-large-v3-turbo-q5_0.bin`, 547 MiB), which the studio never downloads by itself.
+
 ## Voices
 
 ### 🎚 Single lines and takes

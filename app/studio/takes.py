@@ -585,3 +585,42 @@ def _adopt(slug: str) -> List[str]:
                 clip=v, clip_status="done", clip_seconds=n, error=None))
             done.append(f"the clip of shot {shot['id']} is in place")
     return done
+
+
+def delete_take(slug: str, path: str, sha: str) -> dict:
+    """Move one take you no longer want to the Trash (restorable for 30 days). Never the one in use, never of a locked
+    slot; an approved one only after you confirm."""
+    from app.studio import trash
+    d = storage.load(slug)
+    s = slot(d, path)
+    with _ops, assets.writing(slug, [path]):
+        assets.require_unlocked(slug, [path], "Delete a take")
+        if sha == current(slug, path):
+            raise Refused("That take is in use. Put another one in use first.")
+        found = _candidates(slug, s).get(sha)
+        if not found:
+            raise Refused("That take is no longer there - reload.")
+        events = assets.slot_events(slug, path)
+        got = _decisions(slug, path, sha, [a for a in assets.records(slug) if a["type"] == s["type"]], events)
+        if _standing(got, _brought_back(events, sha)) == "approved" and not CONFIRMED.get():
+            raise NeedsConfirm("This take is one you approved. Move it to the Trash anyway?")
+        # every kept copy of this content: named after the slot, or listed by this slot's records (a test picture's
+        # take is filed under the test's own name)
+        root = storage.project_dir(slug)
+        stem = Path(path).stem
+        folders = [root / assets.TAKES / Path(path).parent, root / Path(path).parent / "kept"]
+        listed = {name for a in assets.records(slug) if a["type"] == s["type"]
+                  for name in (a.get("take"), *a.get("copies", [])) if name}
+        listed.add(found["file"])
+        files = [f for folder in folders if folder.is_dir() for f in sorted(folder.iterdir())
+                 if f.is_file() and (f.name.startswith(f"{stem}-") or f.relative_to(root).as_posix() in listed)
+                 and assets._sha(f) == sha]
+        if not files:
+            raise Refused("That take is the only copy of what the video uses elsewhere, so it stays.")
+        for f in files:
+            rel = f.relative_to(root).as_posix()
+            trash.move_file(f, {"type": "project", "id": slug, "path": rel})
+        assets.slot_event(slug, path, "deleted", sha256=sha, by="creator")
+    storage.log(slug, f"A take of {s['label']} was moved to the Trash by you")
+    return {"moved": len(files)}
+

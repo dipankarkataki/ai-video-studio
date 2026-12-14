@@ -73,7 +73,7 @@ def test_the_storage_card_says_what_happens_to_files():
     text = " ".join(re.sub(r"<[^>]+>", " ", json.loads(html)).split())
     assert "removed automatically" not in text
     assert "Approving the final video deletes nothing" in text and "keep the earlier files too" in text
-    assert "until the video is deleted" in text and f"restored for {trash.TRASH_DAYS} days" in text
+    assert "you can remove takes on the Takes tab" in text and f"restored for {trash.TRASH_DAYS} days" in text
 
 
 def test_the_card_is_right_about_rejected_files(studio):

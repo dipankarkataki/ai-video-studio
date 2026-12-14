@@ -5,6 +5,8 @@ uploaded video, or none, set separately for the intro and the ending (the ending
 "same as intro"). The generated video goes between them at assembly.
 """
 import shutil
+import time
+import uuid
 from pathlib import Path
 from typing import BinaryIO, Optional
 
@@ -22,6 +24,16 @@ def _find(folder: Path, kind: str) -> Optional[Path]:
     if not folder.exists():
         return None
     return next((p for p in sorted(folder.glob(f"{kind}.*")) if p.suffix.lower() in VIDEO_EXT), None)
+
+
+def set_aside(f: Path) -> None:
+    """A replaced or removed intro, ending or logo is kept in previous/ beside it (nothing purges it)."""
+    if assets.locate(f):                    # inside a video: kept with the video's takes
+        assets.discard(f)
+        return
+    keep = f.parent / "previous"
+    keep.mkdir(exist_ok=True)
+    f.rename(keep / f"{f.stem}-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:4]}{f.suffix}")
 
 
 def default_file(kind: str) -> Optional[Path]:
@@ -76,7 +88,7 @@ def save(stream: BinaryIO, filename: str, folder: Path, kind: str) -> Path:
         tmp.unlink(missing_ok=True)
         raise ValueError(f"Couldn't read that video: {str(e)[:150]}") from e
     for old in folder.glob(f"{kind}.*"):
-        assets.discard(old)                # a project's earlier file is preserved
+        set_aside(old)                     # the earlier file is preserved
     dst = folder / f"{kind}{ext}"
     tmp.replace(dst)
     return dst
@@ -84,16 +96,16 @@ def save(stream: BinaryIO, filename: str, folder: Path, kind: str) -> Path:
 
 def copy_to_default(src: Path, kind: str) -> Path:
     DEFAULT_DIR.mkdir(parents=True, exist_ok=True)
-    for old in DEFAULT_DIR.glob(f"{kind}.*"):
-        old.unlink()
+    for old in list(DEFAULT_DIR.glob(f"{kind}.*")):
+        set_aside(old)
     dst = DEFAULT_DIR / f"{kind}{src.suffix.lower()}"
     shutil.copyfile(src, dst)
     return dst
 
 
 def remove_default(kind: str) -> None:
-    for old in DEFAULT_DIR.glob(f"{kind}.*"):
-        old.unlink()
+    for old in list(DEFAULT_DIR.glob(f"{kind}.*")):
+        set_aside(old)
 
 
 def resolve(d: dict, kind: str) -> Optional[Path]:

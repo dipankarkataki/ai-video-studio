@@ -455,6 +455,7 @@ studio/branding:copy_to_default unlink 1
 studio/branding:remove_default unlink 1
 studio/branding:save rename 1
 studio/branding:save unlink 2
+studio/branding:set_aside rename 1
 studio/calibration:record_length rename 1
 studio/channels:delete rmtree 1
 studio/channels:remove_media unlink 1

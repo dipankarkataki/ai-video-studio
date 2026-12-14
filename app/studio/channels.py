@@ -129,8 +129,9 @@ def save_media(cid: str, kind: str, stream: BinaryIO, filename: str) -> dict:
         tmp.write_bytes(stream.read(20 * 1024 * 1024 + 1)[:20 * 1024 * 1024])
         from PIL import Image
         Image.open(tmp).verify()  # raises if not an image
-        for old in d.glob("logo.*"):
-            old.unlink()
+        from app.studio import branding
+        for old in list(d.glob("logo.*")):
+            branding.set_aside(old)
         tmp.replace(d / f"logo{ext}")
     else:
         from app.studio import branding
@@ -141,7 +142,8 @@ def save_media(cid: str, kind: str, stream: BinaryIO, filename: str) -> dict:
 def remove_media(cid: str, kind: str) -> dict:
     f = media_file(cid, kind)
     if f:
-        f.unlink()
+        from app.studio import branding
+        branding.set_aside(f)
     return get(cid)
 
 

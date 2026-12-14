@@ -2,6 +2,7 @@
 
 ## Unreleased — Tracking, failure reasons and agent memory
 
+- **Delete takes you don't need** (to the Trash, restorable) and see what takes use. Replaced intros, endings and logos are kept. Two writers can no longer collide on a YouTube data file.
 - **Monitor on Runs & queue:** every video, part, scene and shot, its queue, and its cost by the ledger.
 - **Pause and tidy the queue.** Hold what is waiting, remove one waiting step, and an identical step is never queued twice. A picture step that waited through a restart draws only what is still missing.
 - **Queued steps survive a restart** and run once; stopped ones stay stopped.

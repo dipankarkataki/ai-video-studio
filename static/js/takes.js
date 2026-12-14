@@ -47,6 +47,7 @@ function takeCard(d, t, n) {
         ${t.current ? "" : `<button class="small primary tk-use" ${d.locked || busy() ? "disabled" : ""}>↩ Use this take</button>`}
         ${t.status === "approved" ? "" : `<button class="small tk-ok" ${busy() ? "disabled" : ""}>✓ Approve</button>`}
         ${t.current || t.status === "rejected" ? "" : `<button class="small tk-no" ${busy() ? "disabled" : ""}>✖ Reject</button>`}
+        ${t.current || d.locked ? "" : `<button class="small ghost danger tk-del" ${busy() ? "disabled" : ""}>🗑 Delete</button>`}
       </div>
     </div></div>`;
 }
@@ -112,5 +113,8 @@ function bindTakeButtons() {
       && send(approved ? "use?replace_approved=true" : "use", { sha256: sha, current: d.current }, "Back in use. Re-assemble to see it in the video.");
     if (ok) ok.onclick = () => send("approve", { sha256: sha }, "Approved");
     if (no) no.onclick = () => send("reject", { sha256: sha }, "Marked as rejected (the file is kept)");
+    const del = $(".tk-del", el);
+    if (del) del.onclick = () => confirm("Move this take to the Trash? It can be restored from Library → Trash for 30 days, then it is deleted for good.")
+      && send("delete", { sha256: sha }, "Moved to the Trash - restorable for 30 days");
   });
 }

@@ -24,6 +24,7 @@ import re
 import secrets
 import threading
 import time
+import uuid
 from datetime import date, timedelta
 from pathlib import Path
 from contextlib import contextmanager
@@ -98,8 +99,7 @@ def _write(name: str, data, private: bool = True) -> None:
     f.parent.mkdir(parents=True, exist_ok=True)
     for folder in {DIR, f.parent}:
         os.chmod(folder, 0o700)
-    tmp = f.with_suffix(".tmp")
-    tmp.unlink(missing_ok=True)
+    tmp = f.with_name(f".{f.stem}-{uuid.uuid4().hex}.tmp")      # its own: the sync and a request may write at once
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600 if private else 0o644)
     with os.fdopen(fd, "w", encoding="utf-8") as out:
         out.write(json.dumps(data, ensure_ascii=False, indent=1))

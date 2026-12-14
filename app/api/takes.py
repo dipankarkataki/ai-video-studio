@@ -77,6 +77,12 @@ def unlock(slug: str, body: SlotRef):
     return {"ok": True}
 
 
+@router.post("/api/projects/{slug}/takes/delete")
+def delete_take(slug: str, body: TakeRef):
+    _ready(slug)
+    return _do(lambda: takes.delete_take(slug, body.path, body.sha256))
+
+
 @router.post("/api/projects/{slug}/takes/use")
 def use(slug: str, body: UseTake):
     _ready(slug)

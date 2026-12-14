@@ -234,14 +234,17 @@ def edit_youtube(slug: str, body: YouTubeEdit):
 def project_storage(slug: str):
     _load(slug)
     root = storage.project_dir(slug)
-    final = working = 0
+    final = working = takes_size = 0
     for f in root.rglob("*"):
         if f.is_file():
-            if f.relative_to(root).parts[0] in ("publish", "script", "research", "production"):
+            parts = f.relative_to(root).parts
+            if parts[0] == "takes" or (len(parts) > 2 and parts[1] == "kept"):
+                takes_size += f.stat().st_size                 # earlier and rejected takes: you can remove them by hand
+            elif parts[0] in ("publish", "script", "research", "production"):
                 final += f.stat().st_size
             else:
                 working += f.stat().st_size
-    return {"final_mb": round(final / 1e6, 1), "working_mb": round(working / 1e6, 1)}
+    return {"final_mb": round(final / 1e6, 1), "working_mb": round(working / 1e6, 1), "takes_mb": round(takes_size / 1e6, 1)}
 
 
 # ---------------------------------------------------------------- deleting files from the Library

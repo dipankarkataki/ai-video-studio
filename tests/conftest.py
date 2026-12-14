@@ -6,6 +6,7 @@ project through the approval steps.
 import json
 import os
 import random
+import sys
 import subprocess
 import threading
 import time
@@ -273,6 +274,28 @@ class _NoRealAI:
 
     def __getattr__(self, name):
         raise RuntimeError("tests never call the real AI")
+
+
+# Rendering 1080p video is what makes the slow tests slow, and most of them don't care about the picture's size. So
+# tests render small and fast; a test about the picture itself is marked `fullsize` and renders as the studio does.
+SMALL = (640, 360)
+
+
+@pytest.fixture(autouse=True)
+def _small_renders(request, monkeypatch):
+    if request.node.get_closest_marker("fullsize"):
+        return
+    from app.media import ffmpeg as media
+    fast = list(media.V_ENC)
+    fast[fast.index("-preset") + 1] = "ultrafast"
+    for name, mod in list(sys.modules.items()):
+        if not (name == "app" or name.startswith("app.")) or mod is None:
+            continue
+        if getattr(mod, "WIDTH", None) == 1920:
+            monkeypatch.setattr(mod, "WIDTH", SMALL[0])
+            monkeypatch.setattr(mod, "HEIGHT", SMALL[1])
+        if hasattr(mod, "V_ENC"):
+            monkeypatch.setattr(mod, "V_ENC", fast)
 
 
 @pytest.fixture(autouse=True)

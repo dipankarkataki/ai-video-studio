@@ -1,5 +1,6 @@
 """Free quality measurement and the self-audit of instructions: script lint, per-video metrics, the picture-detail
 setting, the reference cap, and the audit that raises a concern when a new version of an instruction made things worse."""
+import pytest
 import io
 from types import SimpleNamespace
 
@@ -101,6 +102,7 @@ def test_a_sharper_picture_is_its_own_picture_in_the_memory_and_the_batch_reques
     assert batch_images._request("p", [], "16:9", "2K")["generation_config"]["image_config"] == {"aspect_ratio": "16:9", "image_size": "2K"}
 
 
+@pytest.mark.fullsize
 def test_an_image_size_the_model_rejects_falls_back_to_the_normal_size(tmp_path, monkeypatch):
     png = io.BytesIO()
     Image.new("RGB", (64, 36), (10, 20, 30)).save(png, "PNG")

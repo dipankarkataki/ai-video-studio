@@ -9,6 +9,7 @@ readme = "README.md"
 pythonpath = [".", "tests"]
 testpaths = ["tests"]
 addopts = "-q"
+markers = ["fullsize: renders at the real 1920x1080 and quality, for tests about the picture itself"]
 filterwarnings = ["ignore::DeprecationWarning"]
 
 [tool.ruff]

@@ -80,3 +80,7 @@ The browser polls the project and redraws: the step screen and the Advisor.
 - **Fake AI in tests:** add a fake to `tests/conftest.py` for any new AI call. Tests must never need a key.
 - **Errors for people:** messages say what happened and what to do. Tracebacks only go to the log.
 - **Lint:** `ruff check app tests` must pass (configured in `pyproject.toml`).
+
+## Tests
+
+`python scripts/test.py quick tests/test_x.py` while coding; `python scripts/test.py full` before committing (tests what is staged).

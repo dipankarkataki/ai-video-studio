@@ -18,3 +18,4 @@ backups/
 train-data/
 # local speech model (large; you put it there yourself)
 models/
+.test-timings.xml

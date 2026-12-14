@@ -1,10 +1,11 @@
 """A whole video from topic to final approval, plus research choices and the trash."""
 import time
 
+import pytest
+
 from app.api import approvals, projects
 from app.api.schemas import NewProject
 from app.studio import storage, trash
-
 from conftest import project_dir
 
 
@@ -15,6 +16,7 @@ def new(**kw):
     return projects.create(NewProject(**kw))["slug"]
 
 
+@pytest.mark.fullsize      # one whole video at the real size in every full run
 def test_full_video(studio):
     slug = new()
     d = studio.to_review(slug)

@@ -45,6 +45,7 @@ def _pixel(video, at, x=960, y=540):
     return tuple(raw[:3])
 
 
+@pytest.mark.fullsize
 def test_real_renders_dissolve_fade_white_and_darken_corners_at_the_planned_length(tmp_path):
     if not shutil.which("ffmpeg"):
         pytest.skip("ffmpeg is not installed")

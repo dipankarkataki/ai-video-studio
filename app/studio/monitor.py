@@ -63,7 +63,7 @@ def state_of(d: dict) -> tuple:
     if d.get("stage") == "done":
         return "done", "Approved"
     what = APPROVAL_STAGES.get(d.get("stage"))
-    if what and (d.get("stage") != "research" or d.get("research")):
+    if what and (d.get("stage") != "research" or d.get("research") and not d["research"].get("skipped")):
         return "needs you", f"Needs your approval of {what}"
     return "waiting", job.get("message") or ""
 

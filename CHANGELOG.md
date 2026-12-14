@@ -2,6 +2,8 @@
 
 ## Unreleased — Tracking, failure reasons and agent memory
 
+- **Resume never buys what you turned off.** Fixed: resuming before the first script ran web research on a video made without it, and resuming an interrupted merge wrote a script for the long video itself.
+- **A whole 18-minute production is rehearsed** with a fake Google and five forced stops (`scripts/rehearsal.py`).
 - **Delete takes you don't need** (to the Trash, restorable) and see what takes use. Replaced intros, endings and logos are kept. Two writers can no longer collide on a YouTube data file.
 - **Monitor on Runs & queue:** every video, part, scene and shot, its queue, and its cost by the ledger.
 - **Pause and tidy the queue.** Hold what is waiting, remove one waiting step, and an identical step is never queued twice. A picture step that waited through a restart draws only what is still missing.

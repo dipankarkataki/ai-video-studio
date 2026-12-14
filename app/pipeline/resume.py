@@ -9,6 +9,7 @@ from app.pipeline.images import _resume_test_image, generate_images, pending_ima
 from app.pipeline.jobs import _log, _set_job, submit
 from app.pipeline.publish import finalize
 from app.pipeline.research import run_research
+from app.pipeline.saved import Call
 from app.pipeline.script import write_script
 from app.pipeline.voice import record_voice
 
@@ -25,15 +26,22 @@ def resume(slug: str, paid: bool = False) -> str:
         _log(slug, "Resume: record reconciled with files - " + "; ".join(changes))
     d = storage.load(slug)
     stage = d.get("stage")
+    if d.get("kind") == "series":       # the container of a long video has no script or pictures of its own: only the merge
+        if (d.get("job") or {}).get("name") != "complete video":
+            return "nothing to resume"
+        _log(slug, "Resumed: joining the parts into the complete video")
+        submit(slug, "complete video", Call("app.studio.series:build_complete", slug))
+        return "complete video"
     test = d.get("test") or {}
     if stage in ("test_video", "clips") and not STILLS_MODE and (not paid or costs.automatic.get()):
         _set_job(slug, name="videos", state="paused", interrupted=False,
                  message="Paid AI video waits for you - press Resume to start it.")
         _log(slug, "Not resumed by itself: the next step makes paid AI video, so it waits for you to press Resume")
         return WAITS_FOR_YOU
-    if stage == "research":
+    # research you turned off is never run by a resume: before its first script such a video still says "research"
+    if stage == "research" and not (d.get("research") or {}).get("skipped"):
         name, fn = "research", lambda: run_research(slug)
-    elif stage == "script" or not d.get("script"):
+    elif stage in ("research", "script") or not d.get("script"):
         name, fn = "script", lambda: write_script(slug)
     elif stage == "voice":
         missing = [sc["id"] for sc in d["script"]["scenes"] if not sc.get("audio")]

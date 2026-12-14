@@ -2,6 +2,7 @@
 
 ## Unreleased — Tracking, failure reasons and agent memory
 
+- **Content calendar, watched channels over time, and Ask about your channel** (answers from stored records only, each point cited).
 - **The studio learns from its own misses:** predictions are compared with real results and corrected when that helps, instruction changes can be kept, tested and approved, and knowledge can be searched.
 - **Autopsy, packaging lab and fuller YouTube figures:** compare any video with your usual, try three thumbnail ideas (drawn only when you click), and read YouTube's own rules with their dates.
 - **Idea scores, genre figures, line rewrites and fact labels,** with no new AI call.

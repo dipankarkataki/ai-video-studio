@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
-from app.intelligence import autopsy, calibration, evidence, knowledge, models, retrieval, topics
+from app.intelligence import advisor, autopsy, calibration, evidence, knowledge, models, planner, retrieval, topics
 from app.core import logs, tasks
 from app.studio import channels, growth, playbook, storage, youtube
 from app.studio import ideas as story_ideas
@@ -131,7 +131,7 @@ def _overview(cid):
             "fixes": [{**f, "plan": _plan_flags(f)} for f in growth.fixes() if f["status"] == "open"],
             "fixed_recent": [f for f in growth.fixes() if f["status"] == "fixed" and f.get("applied")][:8],
             "demand": _demand_summary(),
-            "competitors": youtube.competitors(), "market": youtube.data().get("market", [])[:12] if st["connected"] else []}
+            "competitors": youtube.competitors(), "tracking": youtube.competitor_tracking(), "market": youtube.data().get("market", [])[:12] if st["connected"] else []}
 
 
 # ------------------------------------------------------------------ connecting YouTube
@@ -532,6 +532,74 @@ def selfcheck_get():
 @router.post("/api/selfcheck/run")
 def selfcheck_run():
     return _run("selfcheck")
+
+
+class Plan(BaseModel):
+    date: Optional[str] = Field(None, max_length=10)
+    title: Optional[str] = Field(None, max_length=200)
+    genre: Optional[str] = Field(None, max_length=40)
+    minutes: Optional[float] = None
+    note: Optional[str] = Field(None, max_length=600)
+    slug: Optional[str] = Field(None, max_length=120, pattern=r"^$|^[\w\-]+$")
+
+
+class Suggest(BaseModel):
+    count: int = Field(4, ge=1, le=12)
+    every_days: int = Field(7, ge=1, le=60)
+
+
+class Question(BaseModel):
+    question: str = Field(max_length=600)
+    earlier: str = Field("", max_length=600)
+
+
+def _plan(action):
+    try:
+        return action()
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    except KeyError:
+        raise HTTPException(404, "No such entry")
+
+
+@router.get("/api/calendar")
+def calendar():
+    return {"entries": planner.view(growth.active())}
+
+
+@router.post("/api/calendar")
+def plan_add(body: Plan):
+    _plan(lambda: planner.add(growth.active(), body.model_dump(exclude_none=True)))
+    return calendar()
+
+
+@router.post("/api/calendar/suggest")
+def plan_suggest(body: Suggest):
+    added = _plan(lambda: planner.suggest(growth.active(), body.count, body.every_days))
+    return {**calendar(), "added": len(added)}
+
+
+@router.patch("/api/calendar/{eid}")
+def plan_update(eid: str, body: Plan):
+    _plan(lambda: planner.update(growth.active(), eid, body.model_dump(exclude_none=True)))
+    return calendar()
+
+
+@router.delete("/api/calendar/{eid}")
+def plan_remove(eid: str):
+    _plan(lambda: planner.remove(growth.active(), eid))
+    return calendar()
+
+
+@router.post("/api/strategy/ask")
+def strategy_ask(body: Question):
+    """One AI call per question, only when you ask; none if nothing stored is about it."""
+    try:
+        return advisor.ask(body.question, growth.active(), body.earlier)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    except Exception as e:  # noqa: BLE001 - say why instead of a blank failure
+        raise HTTPException(502, f"The question could not be answered: {str(e)[:200]}")
 
 
 @router.get("/api/calibration")

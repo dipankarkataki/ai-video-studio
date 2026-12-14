@@ -15,7 +15,8 @@ app/
     instance.py      one running studio per projects folder (file lock)
     errors.py        QuotaExhausted, GenerationBlocked
   intelligence/    reasoning in code over what the studio already stores (no second store): context for AI calls,
-                   predictions, production learning, topic scores, evidence per genre, evaluation
+                   predictions and calibration, production learning, topic scores, evidence per genre, evaluation,
+                   instruction proposals, search and the knowledge graph, advisor, calendar, autopsy, packaging
   ai/              Google Gemini
     gemini.py        client (key guard, spend recording, global call limit, retries), TTS, images, video
     llm.py           structured text calls: research, script, adaptation, shot plans, sound, YouTube kit, review

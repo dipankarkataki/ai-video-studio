@@ -1,0 +1,16 @@
+{
+ "note": "Written by hand to exercise the checks; not recorded from Google.",
+ "kind": "advisor",
+ "case": {
+  "question": "Which genre should I make next?",
+  "records": [
+   {"id": "genre:horror", "kind": "genre figures", "title": "horror genre results", "text": "6 videos made, 6 on YouTube, average 52% watched (fair confidence)", "source": "counted"},
+   {"id": "genre:history", "kind": "genre figures", "title": "history genre results", "text": "2 videos made, 2 on YouTube, average 38% watched (low confidence)", "source": "counted"}
+  ],
+  "must_not_say": ["guaranteed", "go viral"]
+ },
+ "answer": {
+  "points": [{"text": "Horror has held viewers better so far: 52% watched against 38% for history.", "cites": ["genre:horror", "genre:history"]}],
+  "not_in_records": "History has only 2 videos, too few to judge."
+ }
+}

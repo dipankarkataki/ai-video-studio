@@ -53,6 +53,8 @@ DEFINITIONS = {                              # what each figure is, in YouTube A
     "traffic": "Views by where YouTube says they came from (insightTrafficSourceType)",
     "subscribed": "Views split by whether the viewer was subscribed when watching (subscribedStatus)",
 }
+MARKET_FRESH_HOURS = 12      # other channels are asked again only after this
+MARKET_HISTORY = 180         # days of their figures kept
 EXTRA_FRESH_DAYS = 3         # an older video's breakdown is asked for again only after this
 RETENTION_VIDEOS = 30                     # newest videos whose retention curve is pulled each sync
 log = logs.get("youtube")
@@ -437,21 +439,32 @@ def set_competitors(handles: List[str]) -> List[str]:
             h = "@" + h
         if re.fullmatch(r"@[\w.\-]{2,60}|UC[\w\-]{20,24}", h) and h not in clean:
             clean.append(h)
-    _write(_comp_name(), {"handles": clean[:10]})
+    _write(_comp_name(), {**(_read(_comp_name(), {}) or {}), "handles": clean[:10]})
     return clean[:10]
 
 
 def _market() -> List[dict]:
-    """Competitors' latest videos with an outlier score (views ÷ that channel's median): proven demand right now."""
+    """Competitors' latest videos with an outlier score (views ÷ that channel's median): proven demand right now.
+    Public figures only, about 3 quota units a channel, asked at most every MARKET_FRESH_HOURS; each day's figures are
+    kept so change can be seen."""
     import statistics
-    out = []
-    for h in competitors():
-        params = {"forHandle": h} if h.startswith("@") else {"id": h}
-        items = _get(f"{DATA_API}/channels", part="snippet,statistics,contentDetails", **params).get("items") or []
-        if not items:
+    watched = competitors()
+    saved = _read(_comp_name(), {}) or {}
+    if saved.get("fetched") == watched and time.time() - saved.get("fetched_at", 0) < MARKET_FRESH_HOURS * 3600:
+        return saved.get("market", [])
+    out, history, failed = [], saved.get("history") or {}, []
+    today = date.today().isoformat()
+    for h in watched:
+        try:
+            params = {"forHandle": h} if h.startswith("@") else {"id": h}
+            items = _get(f"{DATA_API}/channels", part="snippet,statistics,contentDetails", **params).get("items") or []
+            if not items:
+                continue
+            c = items[0]
+            vids = _videos(c["contentDetails"]["relatedPlaylists"]["uploads"], limit=25)
+        except Exception as e:  # noqa: BLE001 - one channel that can't be read doesn't lose the others
+            failed.append(f"{h}: {str(e)[:120]}")
             continue
-        c = items[0]
-        vids = _videos(c["contentDetails"]["relatedPlaylists"]["uploads"], limit=25)
         views = [v["views"] for v in vids if not v["short"]] or [1]
         med = max(1, statistics.median(views))
         for v in vids:
@@ -459,7 +472,37 @@ def _market() -> List[dict]:
                         "title": v["title"], "published": v["published"], "views": v["views"],
                         "minutes": round(v["duration"] / 60, 1), "short": v["short"],
                         "outlier": round(v["views"] / med, 2), "id": v["id"], "thumb": v["thumb"]})
-    return sorted(out, key=lambda x: -x["outlier"])
+        month = (date.today() - timedelta(days=28)).isoformat()
+        row = {"date": today, "channel": c["snippet"]["title"],
+               **{k: int(c["statistics"][n]) if n in c["statistics"] else None          # a hidden figure stays unknown
+                  for k, n in (("subs", "subscriberCount"), ("views", "viewCount"), ("videos", "videoCount"))},
+               "median_views": int(med), "uploads_28d": sum(v["published"] >= month for v in vids)}
+        history[h] = ([x for x in history.get(h, []) if x["date"] != today] + [row])[-MARKET_HISTORY:]
+    out = sorted(out, key=lambda x: -x["outlier"])
+    if failed and not out:
+        raise RuntimeError("; ".join(failed))
+    for f in failed:
+        _missing.get([]).append({"report": "competitor", "error": f})
+    _write(_comp_name(), {**saved, "handles": watched, "history": history, "market": out,
+                          "fetched": watched, "fetched_at": time.time() if not failed else 0})
+    return out
+
+
+def competitor_tracking() -> List[dict]:
+    """Each watched channel now, and against the oldest figures kept from the last 28 days."""
+    history = (_read(_comp_name(), {}) or {}).get("history") or {}
+    since = (date.today() - timedelta(days=28)).isoformat()
+    out = []
+    for h in competitors():
+        rows = history.get(h) or []
+        if not rows:
+            continue
+        now = rows[-1]
+        then = next((x for x in rows if x["date"] >= since and x["date"] < now["date"]), None)
+        change = {k: now[k] - then[k] if then and now.get(k) is not None and then.get(k) is not None else None
+                  for k in ("subs", "views", "videos")}
+        out.append({"handle": h, **now, "since": then["date"] if then else None, "change": change})
+    return out
 
 
 def sync(progress=None) -> dict:

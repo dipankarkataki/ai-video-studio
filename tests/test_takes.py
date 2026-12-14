@@ -468,6 +468,7 @@ studio/characters:remove rename 1
 studio/doctor:_write rename 1
 studio/growth:_write rename 1
 studio/growth:link unlink 1
+intelligence/planner:_save rename 1
 studio/guidelines:_save rename 1
 studio/lessons:_load rename 1
 studio/lessons:_save rename 1

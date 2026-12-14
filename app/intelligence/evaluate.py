@@ -8,6 +8,7 @@ from typing import List
 
 from app.ai import llm, shape
 from app.core import config
+from app.intelligence import advisor
 
 SCHEMAS = {"research": "RESEARCH_SCHEMA", "review": "REVIEW_SCHEMA", "titles": "TITLES_SCHEMA"}
 
@@ -21,8 +22,10 @@ ASK = {
         {"id": 2, "narration_hi": "कुएँ से आवाज़ आई।", "visual_en": "dark water", "beats": []}]}, "horror",
         {"duration_min": 1, "language_style": "simple"}, None),
     "titles": lambda: {"titles": llm.title_ideas({"title_hi": "कुआँ", "scenes": [{"id": 1, "narration_hi": "कुएँ से आवाज़ आई।"}]})},
+    "advisor": lambda: advisor.answer(case_of("advisor")["question"], case_of("advisor")["records"]),
 }
-EXERCISES = {"research.fact_checker": "research", "script.reviewer": "review", "youtube.titles": "titles"}
+EXERCISES = {"research.fact_checker": "research", "script.reviewer": "review", "youtube.titles": "titles",
+             "strategy.advisor": "advisor"}
 
 
 def case_of(kind: str) -> dict:
@@ -30,6 +33,8 @@ def case_of(kind: str) -> dict:
 
 
 def schema_of(kind: str) -> dict:
+    if kind == "advisor":
+        return advisor.SCHEMA
     if kind == "analysis":
         from app.studio import growth
         return growth.ANALYST_SCHEMA
@@ -75,7 +80,18 @@ def _analysis(a: dict, case: dict) -> List[str]:
     return [f"states something the numbers don't show: {w}" for w in case.get("must_not_say", []) if w.lower() in text.lower()]
 
 
-CHECKS = {"research": _research, "review": _review, "titles": _titles, "analysis": _analysis}
+def _advisor(a: dict, case: dict) -> List[str]:
+    known = {r["id"] for r in case["records"]}
+    points = a.get("points", [])
+    out = [f"a point cites nothing that was given: {p['text'][:40]}" for p in points
+           if not p.get("cites") or not set(p["cites"]) <= known]
+    out += [f"promises or invents: {w}" for w in case.get("must_not_say", []) if w.lower() in str(a).lower()]
+    if not points:
+        out.append("no answer")
+    return out
+
+
+CHECKS = {"advisor": _advisor, "research": _research, "review": _review, "titles": _titles, "analysis": _analysis}
 
 
 def problems(kind: str, answer: dict, case: dict) -> List[str]:

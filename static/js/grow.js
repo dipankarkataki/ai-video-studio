@@ -56,11 +56,13 @@ function growRender() {
     ${growSmarter()}
     ${evidenceCard(g)}
     ${productionCard()}
+    ${planningCards()}
     <div class="two-col"><div>${growPlaybook(g)}${yt.connected ? growMarket(g) : ""}</div><div class="side-col">${growReport(g)}${growTrends(ins)}</div></div>`;
   growBind();
   bindInsight();
   loadSmarter();
   loadProduction();
+  loadPlanning();
   bindAutopsy();
   loadAttention();
 }
@@ -264,8 +266,9 @@ function growMarket(g) {
     <div class="meta">Channels you compete with. Videos far above their channel's usual views show what audiences want right now.</div>
     <div class="row" style="margin:8px 0"><input id="compIn" class="grow" placeholder="@handle, @handle2 … (up to 10)" value="${esc((g.competitors || []).join(", "))}">
       <button class="small" id="compSave">Save</button></div>
-    ${m.length ? m.map((x) => `<div class="idea-row"><img src="${esc(x.thumb || "")}" class="yt-thumb" alt="">
-      <div class="grow"><a href="https://youtu.be/${esc(x.id)}" target="_blank" rel="noopener">${esc(x.title)}</a>
+    ${(g.tracking || []).map((t) => `<div class="row prod-row"><span class="grow">${esc(t.channel)}</span><span class="meta">${[["subs", "subscribers"], ["videos", "videos"]].map(([k, w]) => t[k] == null ? "" : `${fmtN(t[k])} ${w}${t.change[k] == null ? "" : ` (${t.change[k] >= 0 ? "+" : ""}${fmtN(t.change[k])} since ${esc(t.since)})`}`).filter(Boolean).join(" · ")} · ${t.uploads_28d} upload${t.uploads_28d === 1 ? "" : "s"} in 28 days</span></div>`).join("")}
+    ${m.length ? m.map((x) => `<div class="idea-row" style="flex-wrap:wrap"><img src="${esc(x.thumb || "")}" class="yt-thumb" alt="">
+      <div class="grow" style="min-width:160px"><a href="https://youtu.be/${esc(x.id)}" target="_blank" rel="noopener">${esc(x.title)}</a>
         <div class="meta">${esc(x.channel)} · ${fmtN(x.views)} views · <b>${x.outlier}×</b> their usual · ${esc(x.published)}</div></div></div>`).join("")
       : `<div class="meta">${(g.competitors || []).length ? "Shown after the next sync." : "Add a few channels to watch."}</div>`}</div>`;
 }

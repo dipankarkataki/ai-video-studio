@@ -518,6 +518,14 @@ If the AI can't spell the title correctly, the app draws it locally instead. Tha
 
 The ranking model on Grow stays off until 100 videos are linked, and after that unless it beats your usual figure.
 
+## Calendar, other channels and questions
+
+**Grow → Content calendar** is your plan: add, edit, remove, and pick the studio video for an entry to see its status. **Suggest from found stories** costs nothing.
+
+**Grow → Market watch** shows each watched channel's public subscribers and uploads and how they changed. It updates at a sync, at most every 12 hours.
+
+**Grow → Ask about your channel** answers from what the studio has stored and names the records used (one paid call a question). A point without a record is left out. Read the record before acting on it.
+
 ## Downloads
 
 Every project has a **⬇️ Downloads** card. It lists every file, grouped by folder (final video, subtitles, thumbnails, YouTube kit, research, script, voice, images, clips and so on), with single-file downloads, one ZIP per folder, or **Download everything (.zip)**. All files stay available after approval; they're deleted only when the project is deleted.

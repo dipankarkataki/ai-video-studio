@@ -8,8 +8,8 @@ from typing import List, Optional
 
 from app import db
 from app.core import logs
-from app.intelligence import knowledge, production
-from app.studio import lessons, playbook
+from app.intelligence import evidence, knowledge, production
+from app.studio import growth, lessons, playbook, youtube
 
 log = logs.get("retrieval")
 _WORD = re.compile(r"[A-Za-z0-9ऀ-ॿ]+")          # \w would split Hindi at its vowel signs
@@ -39,13 +39,26 @@ def documents(cid: Optional[str] = None) -> List[dict]:
     out += [{"id": f"mistake:{x['id']}", "kind": "repeated mistake", "title": x["area"],
              "text": f"{x['mistake'] or ''} {x['correct'] or ''}".strip(), "source": f"seen {x['count']} times"}
             for x in lessons.listing()]
+    genres = [g["genre"] for g in evidence.by_genre(cid)["genres"]]
+    for g in evidence.by_genre(cid)["genres"]:
+        figures = [f"{g['videos']} videos made", f"{g['videos_on_youtube']} on YouTube", f"{g['views']} views"]
+        figures += [f"average {g['avg_pct']}% watched"] if g["avg_pct"] is not None else []
+        figures += [f"{g['subs_per_1000']} subscribers per 1,000 views"] if g["subs_per_1000"] is not None else []
+        out.append({"id": f"genre:{g['genre']}", "kind": "genre figures", "title": f"{g['genre']} genre results",
+                    "text": ", ".join(figures) + f" ({g['confidence']} confidence)", "source": "counted from your videos"})
     for r in production.rows(cid):
         figures = [f"{r['genre']} video", f"{r['minutes']} minutes"]
         figures += [f"{r['views']} views"] if r.get("views") is not None else ["no YouTube figures"]
         figures += [f"{r['avg_pct']}% watched"] if r.get("avg_pct") is not None else []
         figures += [f"cost ${r['usd']}"] if r.get("usd") else []
         out.append({"id": f"video:{r['slug']}", "kind": "your video", "title": str(r.get("title") or r["slug"]),
-                    "text": ", ".join(figures), "source": "studio records and YouTube figures"})
+                    "text": ", ".join(figures), "source": "studio records and YouTube figures",
+                    "links": [f"genre:{r['genre']}"] if r.get("genre") in genres else []})
+    with growth.scope(cid):
+        market = youtube.data().get("market", [])[:25]
+    out += [{"id": f"market:{m['id']}", "kind": "another channel's video", "title": m["title"],
+             "text": f"by {m['channel']}: {m['views']} views, {m['outlier']} times their usual, {m['minutes']} minutes, {m['published']}",
+             "source": f"https://youtu.be/{m['id']}"} for m in market]
     return out
 
 

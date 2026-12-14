@@ -422,10 +422,8 @@ function renderDone() {
     ${yt ? `<div class="card">
       <h3 style="margin-top:0">YouTube upload kit <span class="meta">(edit freely before copying; also in publish/youtube-metadata.md)</span></h3>
       ${f.thumbnail ? `<div class="thumbs">
-        <div><img src="${file(f.thumbnail_title || f.thumbnail)}" /><div class="row"><b>With title</b><span class="grow"></span>
+        <div><img src="${file(f.thumbnail_title || f.thumbnail)}" /><div class="row"><b>Thumbnail</b><span class="grow"></span>
           <a href="${file(f.thumbnail_title || f.thumbnail)}" download="thumbnail-title.jpg"><button class="small">⬇️ Download</button></a></div></div>
-        <div><img src="${file(f.thumbnail)}" /><div class="row"><b>Without title</b><span class="grow"></span>
-          <a href="${file(f.thumbnail)}" download="thumbnail.jpg"><button class="small">⬇️ Download</button></a></div></div>
       </div>
       ${socialThumbs(f)}
       ${f.thumbnail_title && !f.title_ok ? `<div class="err">The AI's title lettering couldn't be verified - check the spelling, or redraw it below.</div>` : ""}

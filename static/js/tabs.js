@@ -309,10 +309,10 @@ function tabPublish() {
       <textarea id="ytPin" class="hi" rows="2">${esc(yt.pinned_comment || "")}</textarea></div>
     <div class="card"><h3>Thumbnails</h3>
       ${f.thumbnail ? `<div class="thumbs">
-        <figure class="on"><img src="${file(f.thumbnail_title || f.thumbnail)}"><figcaption>A · with title <a href="${file(f.thumbnail_title || f.thumbnail)}" download style="float:right">⬇</a></figcaption></figure>
-        <figure><img src="${file(f.thumbnail)}"><figcaption>B · clean <a href="${file(f.thumbnail)}" download style="float:right">⬇</a></figcaption></figure></div>
+        <figure class="on"><img src="${file(f.thumbnail_title || f.thumbnail)}"><figcaption>Used for YouTube <a href="${file(f.thumbnail_title || f.thumbnail)}" download style="float:right">⬇</a></figcaption></figure></div>
         ${f.thumbnail_title ? `<div class="row" style="margin-top:12px"><input id="thumbText" class="hi grow" value="${esc(f.thumbnail_title_text || "")}" />
           <button id="redoThumb" ${busy() ? "disabled" : ""}>Redraw title</button></div>` : ""}` : `<div class="meta">No thumbnail.</div>`}
+      <div id="thumbChoices"></div>
       <div style="margin-top:14px">${socialThumbs(f)}</div></div>
       ${d.kind === "series" && !d.final ? "" : `<div id="uploadCard"></div>`}
       ${d.kind === "series" ? "" : shortsCard(f)}

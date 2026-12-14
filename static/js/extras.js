@@ -158,6 +158,21 @@ function soundEditor(sc) {
     <span class="meta">Add your own files to <code>assets/sounds/</code> to choose them here.</span></details>`;
 }
 
+// ------------------------------------------------------------------ choose the thumbnail
+
+async function showThumbChoices() {
+  const slug = data.slug, P = `/api/projects/${encodeURIComponent(slug)}`;
+  let got;
+  try { got = await api("GET", `${P}/thumbnail-choices`); } catch (e) { return; }
+  const box = $("#thumbChoices");
+  if (!box || data.slug !== slug || !got.choices.length) return;
+  box.innerHTML = `<h3 style="margin-top:14px">Choose another picture</h3>
+    <div class="meta">Every thumbnail made for this video. Using one is free; YouTube changes only when you upload.</div>
+    <div class="thumbs">${got.choices.map((p) => `<figure><img src="${file(p)}" loading="lazy"><figcaption>${p.startsWith("uploads/") ? "Added picture" : p.includes("concept") ? "Concept" : "Earlier version"}
+      <button class="small" data-thumb="${esc(p)}" style="float:right" ${busy() ? "disabled" : ""}>Use this</button></figcaption></figure>`).join("")}</div>`;
+  $$("[data-thumb]", box).forEach((b) => (b.onclick = () => act(() => api("POST", `${P}/thumbnail`, { path: b.dataset.thumb }), "Thumbnail changed")));
+}
+
 // ------------------------------------------------------------------ Instagram / WhatsApp Status thumbnails
 
 function socialThumbs(f) {

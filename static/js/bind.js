@@ -137,6 +137,8 @@ function bind() {
   ["#titleCard", "#titleText"].forEach((s) => { const el = $(s); if (el) el.addEventListener("change", () => saveSettings().then(() => toast("Saved - re-assemble to apply"))); });
   on("#makeSocial", () => act(() => api("POST", `${P}/social-thumbnails`), "Making Instagram & WhatsApp Status thumbnails…"));
 
+  if ($("#thumbChoices")) showThumbChoices();
+
   on("#redoThumb", () => {
     const t = $("#thumbText").value.trim();
     if (!t) return toast("Type the title text");

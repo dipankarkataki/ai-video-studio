@@ -430,9 +430,9 @@ pipeline/publish:_social_plain image-save 1
 pipeline/publish:_social_plain unlink 1
 pipeline/publish:add_title rename 1
 pipeline/publish:add_title unlink 3
-pipeline/publish:draw_concept unlink 1
+pipeline/publish:draw_titled rename 1
+pipeline/publish:draw_titled unlink 4
 pipeline/publish:launch_check unlink 1
-pipeline/publish:make_thumbnails unlink 1
 pipeline/shorts:make_shorts rename 1
 pipeline/voice:_record_beats rmtree 2
 pipeline/voice:_record_scene rmtree 2
@@ -539,7 +539,7 @@ def test_no_unreviewed_code_deletes_or_writes_over_files():
 
 
 # The functions that handle generated files must preserve before they act (the list above can't tell that).
-PRESERVES = {"pipeline/publish": ["_save_jpg", "_fit_jpg", "_social_plain", "add_title"], "studio/assistant": ["_to_png"],
+PRESERVES = {"pipeline/publish": ["_save_jpg", "_fit_jpg", "_social_plain", "add_title", "draw_titled"], "studio/assistant": ["_to_png"],
              "pipeline/economy": ["_collect", "decide"], "pipeline/jobs": ["delete_rejected"], "pipeline/voice": ["_record_scene"]}
 
 

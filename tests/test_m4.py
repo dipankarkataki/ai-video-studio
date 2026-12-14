@@ -189,8 +189,9 @@ def test_concepts_are_drawn_only_when_you_ask_and_nothing_is_lost(studio, finish
     assert web.post(f"{url}/1/use").status_code == 409 and web.post(f"{url}/9/draw").status_code == 404
     assert web.post(f"{url}/2/draw").status_code == 200
     studio.wait(finished)
-    assert len(IMAGE_CALLS) == before + 1 and "idea 2" in IMAGE_CALLS[-1]["prompt"]
-    thumb = storage.project_dir(finished) / "publish" / "thumbnail.jpg"
+    per = len(IMAGE_CALLS) - before                     # the fake never reads the lettering back right, so it retries
+    assert per and "idea 2" in IMAGE_CALLS[-1]["prompt"]
+    thumb = storage.project_dir(finished) / "publish" / "thumbnail-title.jpg"
     old = thumb.read_bytes()
     drawn = storage.project_dir(finished) / "publish" / "thumbnail-concept-2.jpg"
     from PIL import Image
@@ -201,9 +202,9 @@ def test_concepts_are_drawn_only_when_you_ask_and_nothing_is_lost(studio, finish
     assert drawn.read_bytes() != first and any(f.read_bytes() == first for f in (storage.project_dir(finished) / "takes" / "publish").glob("thumbnail-concept-2-*.jpg"))
     assert web.post(f"{url}/2/use").status_code == 200
     assert thumb.read_bytes() == (storage.project_dir(finished) / "publish" / "thumbnail-concept-2.jpg").read_bytes() != old
-    assert any(f.read_bytes() == old for f in (storage.project_dir(finished) / "takes" / "publish").glob("thumbnail-*.jpg"))
+    assert any(f.read_bytes() == old for f in (storage.project_dir(finished) / "takes" / "publish").glob("thumbnail-title-*.jpg"))
     history = web.get(url).json()["history"]
-    assert history[-1]["why"] == "concept 2 put in use" and history[-1]["ctr"] is None and len(IMAGE_CALLS) == before + 2
+    assert history[-1]["why"] == "concept 2 put in use" and history[-1]["ctr"] is None and len(IMAGE_CALLS) == before + 2 * per
 
 
 def test_the_figures_of_the_time_go_with_each_version(studio, finished, monkeypatch):

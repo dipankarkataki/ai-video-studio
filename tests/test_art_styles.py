@@ -14,12 +14,15 @@ def make(studio, **kw) -> str:
     return slug
 
 
-def test_every_genre_has_a_recommendation_and_every_style_a_look():
+def test_every_genre_has_a_recommendation_and_every_style_a_look(monkeypatch, tmp_path):
+    monkeypatch.setattr(art_styles, "SAMPLES", tmp_path)
     assert set(art_styles.BEST) == set(genres.GENRES)
     assert all(ids and set(ids) <= set(art_styles.STYLES) for ids in art_styles.BEST.values())
     assert all(label and about and len(look) > 60 for label, about, look in art_styles.STYLES.values())
     shown = {x["id"]: x for x in art_styles.public()}
     assert "horror" in shown["realistic"]["best"] and "horror" in shown["anime"]["also"] and shown["anime"]["sample"] is None
+    (tmp_path / "anime.jpg").write_bytes(b"x")
+    assert {x["id"]: x["sample"] for x in art_styles.public()}["anime"].endswith("anime.jpg")
 
 
 def test_the_chosen_style_is_the_look_of_the_script_and_the_writer_is_told(studio, monkeypatch):

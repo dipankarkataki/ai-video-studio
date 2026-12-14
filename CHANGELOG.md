@@ -2,6 +2,8 @@
 
 ## Unreleased — Tracking, failure reasons and agent memory
 
+- **Episodes are named like a web series** ("Series | एपिसोड 2: Episode name"), and the episode number is no longer dropped from titles.
+- **One thumbnail, with the title in it.** No separate clean copy is drawn, and on Publish you can switch to any earlier or added picture.
 - **Choose the picture style** (realistic, anime, hand-painted anime, 3D, cartoon and more) on New video, in a pop-up before the first picture is drawn, or later under Details. The styles that suit the genre are marked; Auto keeps the genre's own look.
 - **Content calendar, watched channels over time, and Ask about your channel** (answers from stored records only, each point cited).
 - **The studio learns from its own misses:** predictions are compared with real results and corrected when that helps, instruction changes can be kept, tested and approved, and knowledge can be searched.

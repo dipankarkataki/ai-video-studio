@@ -19,11 +19,40 @@ class ThumbText(BaseModel):
     text: str = Field(min_length=1, max_length=120)
 
 
+class ThumbPick(BaseModel):
+    path: str = Field(min_length=1, max_length=200)
+
+
+def _has_thumbnail(slug: str) -> bool:
+    pub = storage.project_dir(slug) / "publish"
+    return (pub / "thumbnail-title.jpg").exists() or (pub / "thumbnail.jpg").exists()
+
+
+@router.get("/api/projects/{slug}/thumbnail-choices")
+def thumbnail_choices(slug: str):
+    _load(slug)
+    return {"choices": pipeline.thumbnail_choices(slug)}
+
+
+@router.post("/api/projects/{slug}/thumbnail")
+def choose_thumbnail(slug: str, body: ThumbPick):
+    """Use a picture already in the project as the thumbnail. Free: nothing is drawn."""
+    d = _load(slug)
+    _require_idle(d)
+    if not (d.get("final") or {}).get("video"):
+        raise HTTPException(409, "Make the video first")
+    try:
+        pipeline.choose_thumbnail(slug, body.path)
+    except FileNotFoundError as e:
+        raise HTTPException(404, str(e))
+    return {"ok": True}
+
+
 @router.post("/api/projects/{slug}/thumbnail-title")
 def redo_thumbnail_title(slug: str, body: ThumbText):
     d = _load(slug)
     _require_idle(d)
-    if not (storage.project_dir(slug) / "publish" / "thumbnail.jpg").exists():
+    if not _has_thumbnail(slug):
         raise HTTPException(409, "Thumbnails are made when you approve the final video")
     pipeline.submit(slug, "thumbnail", pipeline.Call("redo_title_thumbnail", slug, body.text.strip()))
     return {"ok": True}
@@ -33,7 +62,7 @@ def redo_thumbnail_title(slug: str, body: ThumbText):
 def redo_social_thumbnails(slug: str):
     d = _load(slug)
     _require_idle(d)
-    if not (storage.project_dir(slug) / "publish" / "thumbnail.jpg").exists():
+    if not _has_thumbnail(slug):
         raise HTTPException(409, "Thumbnails are made when you approve the final video")
     pipeline.submit(slug, "thumbnail", pipeline.Call("redo_social", slug))
     return {"ok": True}

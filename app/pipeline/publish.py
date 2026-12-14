@@ -58,6 +58,7 @@ def finalize(slug: str) -> None:
             "# Credits\n\nSound effects (Creative Commons Attribution):\n\n"
             + "\n".join(f"- {c}" for c in meta["credits"]) + "\n", encoding="utf-8")
     meta = fit_youtube(meta)
+    meta["title"] = part_labels.named(d, d["script"].get("title_hi", "")) or part_labels.title(d, meta.get("title") or "")
     meta["title_options"] = [part_labels.title(d, t) for t in meta.get("title_options") or []]
     if d["settings"].get("disclaimer"):
         from app.studio import policy
@@ -71,7 +72,7 @@ def finalize(slug: str) -> None:
     thumbs = make_thumbnails(slug, d, meta)
     _progress(slug, 1, 3, "Launch check: would people click? (thumbnail on a phone + every title)…")
     thumbs["launch"] = launch_check(slug, d, meta)
-    _log(slug, "Publishing materials saved: publish/youtube-metadata.md, publish/thumbnail.jpg, "
+    _log(slug, "Publishing materials saved: publish/youtube-metadata.md, "
                f"publish/thumbnail-title.jpg (title text check: {'passed' if thumbs['title_ok'] else 'NEEDS A LOOK'}). "
                "Instagram/Status versions: on request (Publish tab)")
 
@@ -80,7 +81,7 @@ def finalize(slug: str) -> None:
     info = media.probe(final)
     if float(info["format"]["duration"]) < 1:
         raise RuntimeError("Final video failed verification")
-    for f in (pub / "thumbnail.jpg", pub / "thumbnail-title.jpg", pub / "youtube-metadata.md"):
+    for f in (pub / "thumbnail-title.jpg", pub / "youtube-metadata.md"):
         if not f.exists() or f.stat().st_size == 0:
             raise RuntimeError(f"{f.name} is missing")
 
@@ -209,7 +210,8 @@ def add_title(slug: str, text: str, tries: int = 3, base: Optional[Path] = None,
     """Draw `text` onto a no-title thumbnail (default: the YouTube one → publish/thumbnail-title.jpg).
     Re-reads the result and retries until the spelling matches. Returns True if the text was verified."""
     pub = _p(slug) / "publish"
-    base = base or pub / "thumbnail.jpg"
+    base = base or _picture(slug)
+    lettered = base.name == "thumbnail-title.jpg"
     out = out or pub / "thumbnail-title.jpg"
     out_png = out.parent / f".{out.stem}.png"
     portrait = size[1] > size[0]
@@ -220,7 +222,8 @@ def add_title(slug: str, text: str, tries: int = 3, base: Optional[Path] = None,
         try:
             with assets.about(purpose=f"title on {where}"):
                 gemini.image(
-                f"Add this exact title text to this {where}: \"" + text + "\". Copy every letter and "
+                (f"Replace the title text on this {where} with exactly this: \"" if lettered
+                 else f"Add this exact title text to this {where}: \"") + text + "\". Copy every letter and "
                 "matra exactly as given (it is Hindi in Devanagari script - do not translate, transliterate or "
                 "change it). Make it large, bold and readable on a phone: bright yellow or white letters with a "
                 f"thick dark outline, {place}. Keep the rest of the picture and its shape unchanged. No other text.",
@@ -235,7 +238,8 @@ def add_title(slug: str, text: str, tries: int = 3, base: Optional[Path] = None,
             break
         _log(slug, f"{where} title attempt {attempt}: text read back as '{seen[:60]}' - retrying" if attempt < tries
              else f"{where} title: text still reads '{seen[:60]}' after {tries} tries - please check it")
-    if not ok and media.thumbnail_with_text(base, text, out_png.with_suffix(".jpg"), size):
+    # local lettering goes only on a picture without text, or it would be written over the old title
+    if not ok and not lettered and media.thumbnail_with_text(base, text, out_png.with_suffix(".jpg"), size):
         assets.keep(out)
         out_png.with_suffix(".jpg").replace(out)  # exact local text rendering
         out_png.unlink(missing_ok=True)
@@ -245,6 +249,47 @@ def add_title(slug: str, text: str, tries: int = 3, base: Optional[Path] = None,
     _fit_jpg(out_png, out, size)
     assets.became(out_png, out)
     out_png.unlink(missing_ok=True)
+    return ok
+
+
+def _picture(slug: str) -> Path:
+    """The picture other versions are made from: an older video's clean thumbnail, else the titled one."""
+    pub = _p(slug) / "publish"
+    return pub / "thumbnail.jpg" if (pub / "thumbnail.jpg").exists() else pub / "thumbnail-title.jpg"
+
+
+def draw_titled(slug: str, prompt: str, title: str, out: Path, label: str = "Thumbnail", tries: int = 3) -> bool:
+    """One picture with the title already in it. The lettering is read back; if it stays wrong, a picture without
+    text is drawn and the title is written on it here. Returns True if the text is verified."""
+    raw = out.parent / f".{out.stem}.png"
+    ask = (f"{prompt}\nWrite this exact title text large in the picture: \"{title}\". Copy every letter and matra "
+           "exactly as given (Hindi in Devanagari script - do not translate, transliterate or change it). Bright "
+           "yellow or white letters with a thick dark outline, readable on a phone. No other text.")
+    ok = False
+    for attempt in range(1, tries + 1):
+        with assets.about(purpose=label.lower()):
+            image_or_reword(slug, label, ask, raw)
+        seen = gemini.read_text_in_image(raw)
+        ok = _norm_text(seen) == _norm_text(title)
+        if ok:
+            break
+        _log(slug, f"{label}: text read back as '{seen[:60]}'" + (" - drawing again" if attempt < tries else ""))
+    if not ok:
+        plain = out.parent / f".{out.stem}-plain.png"
+        local = raw.with_suffix(".jpg")
+        with assets.about(purpose=label.lower()):
+            image_or_reword(slug, label, f"{prompt}\nNo text, letters or logos in the picture.", plain)
+        if media.thumbnail_with_text(plain, title, local, (1280, 720)):
+            assets.keep(out)
+            local.replace(out)                    # exact local text rendering
+            raw.unlink(missing_ok=True)
+            plain.unlink(missing_ok=True)
+            return True
+        plain.unlink(missing_ok=True)
+        _log(slug, f"{label}: the title could not be verified - please check the spelling")
+    _save_jpg(raw, out)
+    assets.became(raw, out)
+    raw.unlink(missing_ok=True)
     return ok
 
 
@@ -299,7 +344,7 @@ def make_social(slug: str, title: str, redo_plain: bool = True) -> dict:
     """Instagram post + WhatsApp Status/Instagram Story versions, each with and without the title.
     publish/social/<name>.jpg and <name>-title.jpg. A failure here never blocks the YouTube kit."""
     pub = _p(slug) / "publish"
-    src = pub / "thumbnail.jpg"
+    src = _picture(slug)
     sdir = pub / "social"
     sdir.mkdir(parents=True, exist_ok=True)
     v = int(time.time())
@@ -325,40 +370,35 @@ def launch_check(slug: str, d: dict, meta: dict) -> dict:
     pub = _p(slug) / "publish"
     titles = [t for t in dict.fromkeys([meta.get("title"), *(meta.get("title_options") or [])]) if t]
     promise = (d.get("brief") or {}).get("promise", "")
-    r = inspect.thumbnail_check(pub / "thumbnail.jpg", titles, promise)
+    r = inspect.thumbnail_check(pub / "thumbnail-title.jpg", titles, promise)
     if r.get("score") is not None and r["score"] < 5 and r.get("fix_prompt"):
         _log(slug, f"Launch check: thumbnail {r['score']}/10 ({'; '.join(r.get('issues', []))[:160]}) - redrawing once")
-        raw = pub / ".thumbnail.png"
-        with assets.about(purpose="thumbnail, redrawn after the launch check"):
-            gemini.image(f"{d['script']['style_bible']}\n\nYouTube thumbnail, bold, high contrast, one clear subject, "
-                         f"strong emotion readable on a phone. {meta['thumbnail_prompt_en']}\nImprove: {r['fix_prompt']}", raw)
-        _save_jpg(raw, pub / "thumbnail.jpg")
-        assets.became(raw, pub / "thumbnail.jpg")
-        raw.unlink(missing_ok=True)
-        title = part_labels.title(d, d["settings"].get("thumbnail_title") or d["script"]["title_hi"])
-        add_title(slug, title)
-        r2 = inspect.thumbnail_check(pub / "thumbnail.jpg", titles, promise)
+        title = _thumbnail_text(d)
+        draw_titled(slug, f"{d['script']['style_bible']}\n\nYouTube thumbnail, bold, high contrast, one clear subject, "
+                    f"strong emotion readable on a phone. {meta['thumbnail_prompt_en']}\nImprove: {r['fix_prompt']}",
+                    title, pub / "thumbnail-title.jpg", "Thumbnail, redrawn after the launch check")
+        r2 = inspect.thumbnail_check(pub / "thumbnail-title.jpg", titles, promise)
         r = {**r2, "redrawn_from": r.get("score")} if r2.get("score") is not None else r
     if r.get("best_title"):
         _log(slug, f"Launch check: thumbnail {r.get('score')}/10 · best title: {r['best_title'][:90]}")
     return r
 
 
+def _thumbnail_text(d: dict) -> str:
+    """What you typed for the thumbnail, else the episode's web-series name, else the script's title."""
+    own, script = d["settings"].get("thumbnail_title"), d["script"]["title_hi"]
+    return part_labels.title(d, own) if own else part_labels.named(d, script) or part_labels.title(d, script)
+
+
 def make_thumbnails(slug: str, d: dict, meta: dict) -> dict:
-    """Two copies: publish/thumbnail.jpg (no text) and publish/thumbnail-title.jpg (with the video title)."""
+    """One picture: publish/thumbnail-title.jpg, drawn with the video title in it."""
     pub = _p(slug) / "publish"
-    raw = pub / ".thumbnail.png"
-    with assets.about(purpose="thumbnail"):
-        image_or_reword(slug, "Thumbnail", f"{d['script']['style_bible']}\n\nYouTube thumbnail, bold, high contrast, "
-                        f"dramatic lighting. {meta['thumbnail_prompt_en']}", raw)
-    _save_jpg(raw, pub / "thumbnail.jpg")
-    assets.became(raw, pub / "thumbnail.jpg")
-    raw.unlink(missing_ok=True)
-    title = part_labels.title(d, d["settings"].get("thumbnail_title") or d["script"]["title_hi"])
-    ok = add_title(slug, title)
+    title = _thumbnail_text(d)
+    ok = draw_titled(slug, f"{d['script']['style_bible']}\n\nYouTube thumbnail, bold, high contrast, dramatic lighting. "
+                     f"{meta['thumbnail_prompt_en']}", title, pub / "thumbnail-title.jpg")
     social = {}   # Instagram / Status versions are made only when asked for (Publish tab) - 2-8 more paid images
     v = int(time.time())
-    return {"thumbnail": f"publish/thumbnail.jpg?v={v}", "thumbnail_title": f"publish/thumbnail-title.jpg?v={v}",
+    return {"thumbnail": f"publish/thumbnail-title.jpg?v={v}", "thumbnail_title": f"publish/thumbnail-title.jpg?v={v}",
             "thumbnail_title_text": title, "title_ok": ok, "social": social}
 
 
@@ -368,14 +408,9 @@ def draw_concept(slug: str, n: int) -> None:
     concept = packaging.concepts(d)[n - 1]
     _progress(slug, 0, 1, f"Drawing thumbnail concept {n}…")
     pub = _p(slug) / "publish"
-    raw = pub / f".concept-{n}.png"
-    with assets.about(purpose=f"thumbnail concept {n}"):
-        image_or_reword(slug, f"Thumbnail concept {n}", f"{d['script']['style_bible']}\n\nYouTube thumbnail, bold, high contrast, "
-                        f"one clear subject, readable on a phone, no text. {concept['prompt_en']}", raw)
     out = pub / f"thumbnail-concept-{n}.jpg"
-    _save_jpg(raw, out)
-    assets.became(raw, out)
-    raw.unlink(missing_ok=True)
+    draw_titled(slug, f"{d['script']['style_bible']}\n\nYouTube thumbnail, bold, high contrast, one clear subject, "
+                f"readable on a phone. {concept['prompt_en']}", concept["text_hi"], out, f"Thumbnail concept {n}")
     rel = f"publish/{out.name}"
     storage.update(slug, lambda x: x["final"].setdefault("packaging", {}).setdefault("images", {}).__setitem__(str(n), rel))
 
@@ -388,9 +423,43 @@ def use_concept(slug: str, n: int) -> None:
     if not rel or not src.is_file():
         raise FileNotFoundError("Draw that concept first")
     packaging.note(slug, "before changing the thumbnail")
-    assets.put(src, _p(slug) / "publish" / "thumbnail.jpg")
-    storage.update(slug, lambda x: x["final"].__setitem__("thumbnail", f"publish/thumbnail.jpg?v={int(time.time())}"))
+    assets.put(src, _p(slug) / "publish" / "thumbnail-title.jpg")
+    _in_use(slug)
     packaging.note(slug, f"concept {n} put in use")
+
+
+def _in_use(slug: str) -> None:
+    rel = f"publish/thumbnail-title.jpg?v={int(time.time())}"
+    storage.update(slug, lambda x: x["final"].update(thumbnail=rel, thumbnail_title=rel, title_ok=True))
+
+
+def thumbnail_choices(slug: str) -> list:
+    """Every thumbnail this project has: earlier versions, drawn concepts, and pictures you or BHIM added. Newest
+    first, each picture once, without the one in use."""
+    root = _p(slug)
+    found = [f for f in (root / "uploads").glob("*") if f.suffix.lower() in (".jpg", ".jpeg", ".png")]
+    found += (root / "publish").glob("thumbnail*.jpg")
+    found += (root / "takes" / "publish").glob("thumbnail*.jpg")
+    current = root / "publish" / "thumbnail-title.jpg"
+    seen = {current.read_bytes()} if current.is_file() else set()
+    out = []
+    for f in sorted((f for f in found if f.is_file() and not f.is_symlink()), key=lambda f: -f.stat().st_mtime):
+        data = f.read_bytes()
+        if data not in seen:
+            seen.add(data)
+            out.append(f.relative_to(root).as_posix())
+    return out
+
+
+def choose_thumbnail(slug: str, path: str) -> None:
+    """Make a picture you picked the thumbnail (1280x720). The one it replaces is kept; YouTube is not changed."""
+    if path not in thumbnail_choices(slug):
+        raise FileNotFoundError("That picture is not in this project")
+    packaging.note(slug, "before changing the thumbnail")
+    _fit_jpg(_p(slug) / path, _p(slug) / "publish" / "thumbnail-title.jpg", (1280, 720))
+    _in_use(slug)
+    packaging.note(slug, "a picture you picked put in use")
+    _log(slug, f"Thumbnail changed to {path}")
 
 
 def redo_title_thumbnail(slug: str, text: str) -> None:

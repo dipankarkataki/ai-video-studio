@@ -7,6 +7,7 @@ YouTube video); from then on it never changes, so it can be compared with what r
 import time
 from typing import Optional
 
+from app.media import frame
 from app.core import config
 from app.studio import guidelines, storage
 
@@ -18,16 +19,10 @@ def published(d: dict) -> bool:
                 or any(isinstance(u, dict) and u.get("video_id") for u in (d.get("uploads") or {}).values()))
 
 
-def _checked() -> int:
-    """How many published videos have both a prediction and a measured result."""
-    n = 0
-    for row in storage.list_projects():
-        try:
-            pm = storage.load(row["slug"]).get("postmortem") or {}
-        except (OSError, ValueError):
-            continue
-        n += pm.get("predicted_avg_pct") is not None and pm.get("real_avg_pct") is not None
-    return n
+def _checked(shape: str) -> int:
+    """How many published videos have both a prediction and a measured result (counted by the calibration)."""
+    from app.intelligence import calibration
+    return len(calibration.usable([r for r in calibration.pairs() if r.get("shape") == shape]))
 
 
 def record(slug: str, impact: dict) -> Optional[dict]:
@@ -39,7 +34,8 @@ def record(slug: str, impact: dict) -> Optional[dict]:
         return None
     got = {"at": time.time(), "script_version": d.get("script_version"),
            **{k: impact.get(k) for k in ("overall", "hook", "retention_30s", "avg_view_percent")},
-           "confidence": "uncalibrated" if _checked() < CHECKED_ENOUGH else "measured",
+           "shape": frame.of(d),
+           "confidence": "uncalibrated" if _checked(frame.of(d)) < CHECKED_ENOUGH else "measured",
            "model": config.GEMINI_TEXT_MODEL, "reviewer_version": guidelines.version("script.reviewer"),
            "guidelines": d.get("guidelines") or {}, "frozen": False}
     storage.update(slug, lambda x: x.__setitem__("prediction", got))

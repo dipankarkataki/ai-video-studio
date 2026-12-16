@@ -39,7 +39,7 @@ GENRES: Dict[str, dict] = {
     },
     "horror": {
         "label": "👻 Horror", "fiction": True, "voice": "Algenib",
-        "wpm": 115, "tempo": 0.93, "pause": 1.3, "kb": 0.07, "fade": 0.8, "bed": 0.32,
+        "wpm": 124, "tempo": 1.0, "pause": 1.0, "kb": 0.07, "fade": 0.8, "bed": 0.32,
         "script": "A Hindi horror story told at night. OPEN INSIDE THE THREAT at 0:00 - a sudden real sound and a "
                   "danger the listener feels - never a slow, atmospheric build-up before the hook. After the hook: "
                   "short sentences, pauses written as '…', small eerie details and sounds, the second person "

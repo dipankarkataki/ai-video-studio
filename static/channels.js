@@ -77,6 +77,8 @@ function renderChannelForm(c) {
         <label>Genre</label><select data-f="genre">${SYS.genres.map((g) => `<option value="${g.id}" ${g.id === genre ? "selected" : ""}>${esc(g.label)}</option>`).join("")}</select>
         <label>Language</label><select data-f="language_style">${[["conversational", "Conversational Hindi"], ["hinglish", "Hinglish"], ["shuddh", "Shuddh / formal Hindi"]]
           .map(([v, l]) => `<option value="${v}" ${v === (c.language_style || "conversational") ? "selected" : ""}>${l}</option>`).join("")}</select>
+        <label>Video orientation</label><select data-f="orientation">${[["", "As in Settings"], ["vertical", "Vertical 9:16 (Shorts, Reels)"], ["horizontal", "Horizontal 16:9"]]
+          .map(([v, l]) => `<option value="${v}" ${v === (c.orientation || "") ? "selected" : ""}>${l}</option>`).join("")}</select>
         <label>Length (min)</label><input data-f="duration_min" type="number" min="0.5" max="30" step="0.5" value="${c.duration_min || 3}"></div>
     </div></div>`;
   const collect = () => Object.fromEntries($$("#chForm [data-f]").map((el) => [el.dataset.f, el.value]));

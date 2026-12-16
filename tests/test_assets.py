@@ -137,7 +137,7 @@ def test_every_generated_file_of_a_whole_video_has_a_record(studio, web, net, mo
     pictures = [a for a in got if a["type"] == "picture" and a["shot"] and a["state"] == "available"]
     voices = [a for a in got if a["type"] == "voice"]
     assert voices and all(a["scene"] and a["settings"]["voice"] and a["purpose"].startswith("voice line") for a in voices)
-    assert pictures and all(a["settings"]["aspect"] == "16:9" and a["decision"]["status"] == "approved" for a in pictures)
+    assert pictures and all(a["settings"]["aspect"] == "9:16" and a["decision"]["status"] == "approved" for a in pictures)
     assert all(a["decision"]["status"] == "approved" for a in voices)
     test = next(a for a in pictures if a["purpose"] == "test picture")          # followed to its final name
     assert test["path"].startswith("images/scene-001") and [h["event"] for h in test["history"]][1:3] == ["made", "moved"]

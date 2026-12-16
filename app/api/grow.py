@@ -7,6 +7,8 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
+from app.studio import genres
+from app.media import frame
 from app.intelligence import advisor, autopsy, calibration, evidence, knowledge, models, planner, retrieval, topics
 from app.core import logs, tasks
 from app.studio import channels, growth, playbook, storage, youtube
@@ -48,14 +50,20 @@ def _demand_summary() -> dict:
 
 
 @router.get("/api/attention")
-def attention_get(genre: str = "", channel_id: str = ""):
+def attention_get(genre: str = "", channel_id: str = "", shape: str = ""):
+    """The timing model for one video shape (default: what the channel makes now)."""
     from app.studio import attention
     if genre:
-        return attention.cached(genre, channel_id)
+        shape = shape if shape in frame.ORIENTATIONS else channels.orientation(channel_id or growth.active())
+        return attention.cached(genre, channel_id, shape)
     with growth.scope(growth.studio_channel()):
         prof = growth.studio_channel() or ""
+        shape = shape if shape in frame.ORIENTATIONS else channels.orientation(prof or None)
         c = growth._read(f"attention-{prof or 'all'}.json", {}) or {}
-        return c if c.get("genres") else {"at": None, "genres": attention.model()}
+        got = c.get("vertical" if shape == frame.VERTICAL else "genres")
+        if not got:
+            got = {g["id"]: attention.compute(g["id"], shape) for g in genres.public()}
+        return {"at": c.get("at"), "shape": shape, "genres": got}
 
 
 @router.post("/api/attention/recompute")
@@ -447,7 +455,7 @@ def fix_status(fid: str, body: FixStatus):
 
 def _lesson_use(cid) -> dict:
     """Which lessons reach the AI (id → "used") and which wait, with the reason (id → why)."""
-    sel = playbook.selection(cid)
+    sel = playbook.selection(cid, channels.orientation(cid))
     return {**{x["id"]: "used" for x in sel["used"]}, **{x["id"]: x["why"] for x in sel["left_out"]}}
 
 
@@ -603,12 +611,14 @@ def strategy_ask(body: Question):
 
 
 @router.get("/api/calibration")
-def prediction_calibration():
-    """Predictions against results, and whether the ranking model is in use. Counted in code."""
-    cid = growth.active()
-    got = calibration.report(cid)
+def prediction_calibration(channel: str = "", shape: str = ""):
+    """Predictions against results, and whether the ranking model is in use. Counted in code, per video shape
+    (default: the shape the channel makes now)."""
+    cid = channel or growth.active()
+    shape = shape if shape in frame.ORIENTATIONS else calibration.shape_to_show(cid, channels.orientation(cid))
+    got = calibration.report(cid, shape)
     calibration.raise_concern(got)
-    return {**got, "model": models.report(cid)}
+    return {**got, "model": models.report(cid, shape)}
 
 
 @router.get("/api/knowledge/search")

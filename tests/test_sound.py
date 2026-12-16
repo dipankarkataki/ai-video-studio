@@ -1,52 +1,52 @@
-"""Sound effects fall back to a similar sound; the mix keeps the narrator on top and the background audible."""
-import re
-import subprocess
+"""Background music when there is none, narration speed, and a free stand-in for an effect that wasn't found."""
+import importlib
+import wave
 
-from app.ai import llm
-from app.media import ffmpeg as media
-from app.media import sfx
+import pytest
 
+from app.media import score
+from app.pipeline import voice
+from app.studio import prefs
 
-def _lufs(path, start=0.0, dur=None):
-    args = ["ffmpeg", "-hide_banner", "-ss", str(start)] + (["-t", str(dur)] if dur else []) + ["-i", str(path), "-af", "ebur128", "-f", "null", "-"]
-    return float(re.findall(r"I:\s+(-?[\d.]+) LUFS", subprocess.run(args, capture_output=True, text=True).stderr)[-1])
-
-
-def test_similar_sound_when_the_exact_one_is_missing(monkeypatch, tmp_path):
-    monkeypatch.setattr(sfx, "FOUND", tmp_path)
-    monkeypatch.setattr(sfx, "INDEX", tmp_path / "index.json")
-    monkeypatch.setattr(sfx, "library", lambda: [{"id": "lib:door.wav", "desc": "old wooden door creak", "file": tmp_path / "door.wav"}])
-    monkeypatch.setattr(llm, "_json", lambda *a, **k: {"items": [
-        {"sound": "iron gate creak", "match": "", "keywords": "iron gate creak", "broad_keywords": "metal creak", "similar": "lib:door.wav"},
-        {"sound": "dragon roar", "match": "", "keywords": "dragon roar", "broad_keywords": "monster roar", "similar": ""}]})
-    searched = []
-    monkeypatch.setattr(sfx, "_search", lambda kw: searched.append(kw) or [])     # nothing online at all
-    out = sfx.resolve_many(["iron gate creak", "dragon roar"])
-    assert out["iron gate creak"]["similar"] and out["iron gate creak"]["path"].endswith("door.wav")   # library stand-in
-    assert out["dragon roar"] is None                                                                   # nothing close
-    assert sorted(searched) == sorted(["iron gate creak", "metal creak", "dragon roar", "monster roar"])               # one broader try each
+assemble = importlib.import_module("app.pipeline.assemble")      # the package also has a function of this name
 
 
-def test_mix_levels(tmp_path):
-    run = lambda *a: subprocess.run(["ffmpeg", "-loglevel", "error", *a], check=True)   # noqa: E731
-    run("-f", "lavfi", "-i", "sine=f=220:d=3,volume=0.05", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono",
-        "-filter_complex", "[0:a]aresample=48000[a];[1:a]atrim=duration=3[b];[a][b]concat=n=2:v=0:a=1", "-ac", "1", str(tmp_path / "v.wav"))
-    run("-f", "lavfi", "-i", "anoisesrc=color=pink:amplitude=0.9:d=6", str(tmp_path / "b.wav"))
-    run("-f", "lavfi", "-i", "color=c=gray:s=320x180:d=6:r=30", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(tmp_path / "c.mp4"))
-    media.build_scene([tmp_path / "c.mp4"], tmp_path / "v.wav", 6.0, tmp_path / "s.mp4", bed=tmp_path / "b.wav", bed_volume=1.0)
-    speaking, bed_only = _lufs(tmp_path / "s.mp4", 0.5, 2.0), _lufs(tmp_path / "s.mp4", 3.8, 1.8)
-    assert -18 <= speaking <= -14                 # a very quiet voice is brought up to the narration level
-    assert -31 <= bed_only <= -25                 # a loud background is brought down, but stays audible
-    assert speaking - bed_only >= 9               # the narrator is clearly on top
+@pytest.mark.parametrize("genre, mood", [("horror", "tense"), ("devotional", "sacred"), ("educational", "calm"), ("kids", "light")])
+def test_each_genre_gets_a_loop_that_is_heard_and_repeats_cleanly(tmp_path, monkeypatch, genre, mood):
+    import numpy as np
+    monkeypatch.setattr(score, "DIR", tmp_path / "music")
+    path = score.track(genre)
+    assert mood in path.name and score.track(genre) == path
+    with wave.open(str(path)) as f:
+        assert f.getframerate() == 44100 and f.getnframes() == 32 * 44100
+        data = np.frombuffer(f.readframes(f.getnframes()), dtype="<i2").reshape(-1, 2).astype(float)
+    assert 0.3 * 32767 < np.abs(data).max() < 0.6 * 32767
+    assert abs(data[0, 0] - data[-1, 0]) < 1500                                   # no click where it starts again
 
 
-def test_find_similar_asks_again_for_the_main_sound_only(monkeypatch, tmp_path):
-    monkeypatch.setattr(sfx, "FOUND", tmp_path)
-    monkeypatch.setattr(sfx, "INDEX", tmp_path / "index.json")
-    monkeypatch.setattr(sfx, "library", lambda: [])
-    monkeypatch.setattr(llm, "_json", lambda *a, **k: {"items": []})
-    asked = []
-    monkeypatch.setattr(sfx, "_fetch", lambda desc, kw, broad="": asked.append((desc, kw, broad)))
-    full = "heavy footsteps on wet mud and bamboo snapping"
-    assert sfx.resolve_many([full], similar_first=True)[full] is None
-    assert asked[-1] == ("heavy footsteps on wet mud", "heavy footsteps on wet mud", "footsteps mud")
+def test_your_own_music_comes_first_and_can_be_switched_off(tmp_path, monkeypatch):
+    monkeypatch.setattr(score, "DIR", tmp_path / "studio")
+    monkeypatch.setattr(assemble, "MUSIC_DIR", tmp_path / "mine")
+    monkeypatch.setattr(prefs, "load", lambda: {})
+    (tmp_path / "mine").mkdir()
+    assert assemble._pick_music(tmp_path, "horror").name == "studio-tense-v1.wav"
+    (tmp_path / "mine" / "song.mp3").write_bytes(b"x")
+    assert assemble._pick_music(tmp_path, "horror").name == "song.mp3"
+    (tmp_path / "mine" / "song.mp3").unlink()
+    monkeypatch.setattr(prefs, "value", lambda key: False)
+    assert assemble._pick_music(tmp_path, "horror") is None
+    monkeypatch.setattr(prefs, "load", lambda: {"music_file": "none"})            # "no music" chosen in the Library
+    monkeypatch.setattr(prefs, "value", lambda key: True)
+    assert assemble._pick_music(tmp_path, "horror") is None
+
+
+def test_narration_speed_is_the_videos_own_setting(monkeypatch):
+    monkeypatch.setattr(prefs, "value", lambda key: 1.0)
+    assert voice._speed({"settings": {"studio": {"NARRATION_SPEED": 1.1}}}) == 1.1 and voice._speed({}) == 1.0
+
+
+def test_a_missing_effect_takes_a_close_sound_or_stays_missing():
+    have = [{"desc": "heavy wooden door creaks open", "file": "/x/door.wav", "licence": "your file"}]
+    assert voice._closest("old wooden door creaks", have)["similar"] is True
+    assert voice._closest("wooden bowl set down", have) is None                   # one shared word is not enough
+    assert voice._closest("thunder crack", []) is None

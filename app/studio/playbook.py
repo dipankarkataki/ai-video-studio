@@ -26,6 +26,8 @@ from app.core.config import ROOT
 DIR = ROOT / "workspace" / "playbook"
 AREAS = ("hook", "pacing", "structure", "topic", "title", "thumbnail", "visuals", "voice", "length", "audience")
 PINNED_SOURCES = ("creator", "fix", "inspector")   # your rules, Fix rules, picture guardrails (each defect = a paid redraw)
+# what holds for one video shape only; a lesson about the topic, voice, hook or look holds for both
+FORMAT_BOUND = ("length", "pacing", "structure", "thumbnail")
 MAX_LESSONS = 80          # stored per channel (superseded/switched-off ones are dropped first)
 MAX_PROMPT = 20           # lessons sent to the AI per step
 MAX_PINNED = 12           # of which pinned
@@ -79,9 +81,10 @@ def _keep(lessons: List[dict]) -> List[dict]:
 
 
 def add(cid: Optional[str], area: str, lesson: str, evidence: str = "", confidence: float = 0.6,
-        source: str = "creator", replaces: Iterable[str] = ()) -> dict:
+        source: str = "creator", replaces: Iterable[str] = (), shape: Optional[str] = None) -> dict:
     """Add a lesson. The same lesson again (or a near-duplicate) strengthens the existing one; `replaces` names
-    older lessons this one supersedes (they are switched off and kept for the record)."""
+    older lessons this one supersedes (they are switched off and kept for the record).
+    `shape`: "vertical" / "horizontal" when learned from videos of that shape, "both", or None."""
     lesson = " ".join(str(lesson).split())[:400]
     if not lesson:
         raise ValueError("Empty lesson")
@@ -93,6 +96,10 @@ def add(cid: Optional[str], area: str, lesson: str, evidence: str = "", confiden
             next((x for x in live if overlap(x["lesson"], lesson) >= SAME), None)
         now = time.time()
         if same:
+            if shape and shape_of(same) not in (None, shape):
+                same["shape"] = "both"                        # seen in both shapes: it holds for both
+            elif shape and not same.get("shape") and shape_of(same) == shape:
+                same["shape"] = shape
             if same["lesson"].lower() != lesson.lower():
                 same.setdefault("merged", []).append(same["lesson"])
                 same["merged"] = same["merged"][-5:]
@@ -106,7 +113,7 @@ def add(cid: Optional[str], area: str, lesson: str, evidence: str = "", confiden
         else:
             item = {"id": uuid.uuid4().hex[:10], "area": area, "lesson": lesson, "evidence": evidence[:600],
                     "confidence": round(min(1.0, max(0.0, confidence)), 2), "source": source, "at": now,
-                    "active": True}
+                    "active": True, **({"shape": shape} if shape else {})}
             if source in PINNED_SOURCES:
                 item["pinned"] = True
             data["lessons"].append(item)
@@ -135,6 +142,8 @@ def consolidate(cid: Optional[str], groups: Iterable[dict]) -> int:
                 for rid in g.get("retire") or []:
                     old = live.get(str(rid))
                     if old and old is not keep and not is_pinned(old):
+                        if shape_of(old) != shape_of(keep):
+                            keep["shape"] = "both"
                         old["superseded_by"], old["superseded_at"] = keep["id"], now
                         keep["confidence"] = round(min(1.0, max(keep["confidence"], old["confidence"]) + 0.02), 2)
                         live.pop(old["id"])
@@ -184,13 +193,26 @@ def _score(x: dict, now: Optional[float] = None) -> float:
     return x.get("confidence", 0.5) * 0.5 ** (age_days / HALF_LIFE_DAYS)
 
 
-def selection(cid: Optional[str]) -> Dict[str, List[dict]]:
-    """Which lessons the AI gets, and which are left out and why (shown on the Grow page)."""
+def shape_of(x: dict) -> Optional[str]:
+    """The only video shape a lesson is for, or None for both. A lesson learned from YouTube before shapes were kept
+    apart came from horizontal videos: its advice on length, pacing, structure or thumbnails stays with those."""
+    if is_pinned(x) or x.get("shape") == "both":
+        return None
+    if x.get("shape"):
+        return x["shape"]
+    return "horizontal" if x.get("source") == "youtube" and x.get("area") in FORMAT_BOUND else None
+
+
+def selection(cid: Optional[str], shape: Optional[str] = None) -> Dict[str, List[dict]]:
+    """Which lessons the AI gets for a video of this shape, and which are left out and why (shown on the Grow page)."""
     pool = active(cid, 10_000)
+    other = [x for x in pool if shape and shape_of(x) not in (None, shape)]
+    pool = [x for x in pool if x not in other]
     pinned = [x for x in pool if is_pinned(x)]
     learned = sorted((x for x in pool if not is_pinned(x)), key=lambda x: -_score(x))
     used, out, per = list(pinned[:MAX_PINNED]), [], {}
     out += [{**x, "why": f"over the {MAX_PINNED} always-used rules"} for x in pinned[MAX_PINNED:]]
+    out += [{**x, "why": f"learned from {shape_of(x)} videos, not used for {shape} ones"} for x in other]
     for x in learned:          # studio-wide rules (e.g. the inspector's picture rules) have their own budget
         slot = (bool(x.get("studio")), x["area"])
         if per.get(slot, 0) >= PER_AREA:
@@ -203,8 +225,8 @@ def selection(cid: Optional[str]) -> Dict[str, List[dict]]:
     return {"used": used, "left_out": out}
 
 
-def for_prompt(cid: Optional[str]) -> str:
-    items = selection(cid)["used"]
+def for_prompt(cid: Optional[str], shape: Optional[str] = None) -> str:
+    items = selection(cid, shape)["used"]
     if not items:
         return ""
     return ("LESSONS LEARNED FROM THIS CHANNEL'S PAST VIDEOS (apply them; [rule] = the creator's own rule):\n"

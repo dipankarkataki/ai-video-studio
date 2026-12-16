@@ -93,7 +93,7 @@ def test_picture_takes_show_what_made_them_and_which_is_in_use(studio, web, made
     now, before = got["takes"][0], next(t for t in got["takes"] if t["sha256"] == sha(first))
     assert now["current"] and not before["current"] and now["sha256"] == got["current"] == sha(read(made, path))
     for t in (now, before):
-        assert t["prompt"] and t["model"] and t["settings"]["aspect"] == "16:9" and t["at"] and t["billing"]["usd"] > 0
+        assert t["prompt"] and t["model"] and t["settings"]["aspect"] == "9:16" and t["at"] and t["billing"]["usd"] > 0
         assert sha(read(made, t["file"])) == t["sha256"]
     assert before["status"] == "rejected" and before["approved_before"] and now["status"] is None
     listed = {s["path"]: s for s in web.get(f"/api/projects/{made}/takes").json()["slots"]}

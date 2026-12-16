@@ -18,13 +18,14 @@ from typing import Dict, List, Optional
 from google.genai import types
 from PIL import Image
 
+from app.media import frame
 from app.core import config
 from app.studio import dialogue, guidelines
 from app.studio import genres
 from app.media import sounds
 from app.studio import assets, storage, takes
 from app.studio.dialogue import EMOTIONS
-from app.ai.gemini import _fit_16x9, _retry, client
+from app.ai.gemini import _fit_frame, _retry, client
 from app.core.errors import BudgetStop
 
 MAX_UPLOAD_MB = 20
@@ -414,9 +415,9 @@ def t_edit_shot_prompt(slug: str, a: dict) -> str:
     return f"Shot {a['shot_id']} prompt updated. Propose reject_image to redraw it with the new prompt."
 
 
-def _to_png(src: Path, dst: Path, fit: bool) -> None:
+def _to_png(src: Path, dst: Path, fit: bool, aspect: str = "16:9") -> None:
     img = Image.open(src).convert("RGB")
-    img = _fit_16x9(img) if fit else img   # what it replaces (e.g. a drawn character sheet) is preserved
+    img = _fit_frame(img, aspect) if fit else img   # what it replaces (e.g. a drawn character sheet) is preserved
     assets.write(dst, lambda part: img.save(part, "PNG"))
 
 
@@ -458,7 +459,7 @@ def t_use_upload(slug: str, a: dict) -> str:
 
     if purpose == "style_reference":
         dst = pdir / "images" / f"style-upload-{u['id']}.png"
-        _to_png(src, dst, fit=True)
+        _to_png(src, dst, fit=True, aspect=frame.aspect(d))
         storage.update(slug, lambda x: x.__setitem__("style_ref", storage.rel(dst, slug, bust=False)))
         storage.log(slug, f"Video Assistant: style reference set from {u['name']}")
         return "Style reference set. Every image drawn from now on copies its look; redraw existing images to apply it."
@@ -494,13 +495,13 @@ def t_use_upload(slug: str, a: dict) -> str:
             if sh.get("clip"):
                 pipeline.delete_rejected(slug, sh["clip"], f"clip of shot {target} (its image was replaced)")
             dst = storage.image_file(slug, sh)
-            _to_png(src, dst, fit=True)
+            _to_png(src, dst, fit=True, aspect=frame.aspect(d))
 
             def fn(x):
                 storage.find_shot(x, target).update(image=storage.rel(dst, slug), image_status="done",
                                                     clip=None, clip_status="pending", error=None)
             storage.update(slug, fn)
-        return f"Shot {target} now uses your image (cropped to 16:9). Re-assemble to see it in the video."
+        return f"Shot {target} now uses your image (cropped to {frame.aspect(d)}). Re-assemble to see it in the video."
 
     if purpose == "reference_material":
         data = src.read_bytes()

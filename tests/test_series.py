@@ -5,7 +5,7 @@ from fastapi import HTTPException
 from app.ai import llm
 from app.api import approvals, projects
 from app.api.schemas import NewProject
-from app.studio import series, storage
+from app.studio import series, storage, prefs
 
 from conftest import project_dir
 
@@ -109,6 +109,8 @@ def test_split_text_keeps_every_word():
 def test_long_story_as_separate_episodes(studio, monkeypatch):
     """Over 15 min → parts of ≤ 15 min, each its own video: channel intro/ending, title card, recap, teaser, kit."""
     monkeypatch.setattr(llm, "adapt_script", adapt)
+    usual = prefs.value
+    monkeypatch.setattr(prefs, "value", lambda key: True if key == "PLAY_INTRO" else usual(key))     # intro switched on
     r = projects.create(NewProject(topic="राजा की कहानी", script_text=SCRIPT, genre="devotional"))
     main = r["slug"]
     m = storage.load(main)
@@ -117,7 +119,7 @@ def test_long_story_as_separate_episodes(studio, monkeypatch):
     d1 = studio.wait(p1)
     assert d1["settings"]["intro_mode"] != "none" and d1["settings"]["title_card"]
     assert "its OWN video" in d1["settings"]["notes"] and "cliffhanger" in d1["settings"]["notes"]
-    assert "separate episodes" in refused(lambda: projects.merge_parts(main))
+    assert "Not all parts" in refused(lambda: projects.merge_parts(main))        # episodes can be joined too, later
     approvals.approve_script(p1)
     studio.wait(p1)
     if storage.load(p1)["stage"] != "review":

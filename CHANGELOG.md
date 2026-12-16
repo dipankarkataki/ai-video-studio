@@ -2,6 +2,21 @@
 
 ## Unreleased — Tracking, failure reasons and agent memory
 
+- **Claude can run the studio:** an MCP server (`scripts/studio_mcp.py`, registered in `.mcp.json`) lets Claude Code or Claude Desktop look, make videos, approve steps, instruct BHIM and use every other feature, through the running studio on this computer only.
+- **Earnings page (sidebar):** revenue as YouTube reports it (needs one reconnect, and only for channels in the Partner Program), and the road to monetization: subscribers, watch hours, Shorts views and uploads against each tier (including the doubled figures from 1 Feb 2027), with a date at your current pace, what one more video brings, and the requirements you tick yourself.
+- **Vertical and horizontal videos are learned apart:** predictions against results, attention timing, length and pacing lessons and recent results only use videos of the same shape. A vertical video up to 3 minutes counts as a Short.
+- **No long video needed:** complete a long video with its parts, without joining them (undo any time). "Needs you" no longer shows the same button twice.
+- **Vertical videos (9:16) are now the default.** Settings → Video defaults → Video orientation; a channel profile can set its own, and New video can change it for one video. Pictures, AI clips, captions, title card, disclaimer and thumbnail all take the video's shape. Videos made before this keep 16:9. A horizontal intro or ending is left out of a vertical video, and the checks say so.
+- **Shorts captions are visible.** Fixed: the captions burned into Shorts were placed above the top of the picture.
+- **Long thumbnail titles fit.** Fixed: when the studio lettered a thumbnail itself (the AI having misspelt the Hindi), a long title ran off the top and bottom. It now shrinks and wraps until it fits.
+- **Longer watch time:** one hard term per scene, no chapter numbers aloud, no second teaser; every video runs a short disclaimer, the story, then your intro and ending, and scripts must open on the hook, never on a recap or part number.
+- **Sound:** soft studio music when you have no music file (made locally, yours used first), at least one effect per scene, a free fallback for effects not found, a narration speed setting, and faster horror narration.
+- **Knowledge library:** pages and PDFs that research cites are saved (robots rules obeyed; login, paid and no-copy pages stay links), your books can be added, and research searches this before the web.
+- **Create full video:** the parts of a long story are joined only when you click. Separate episodes can be joined too, with one intro and one ending; Autopilot no longer joins by itself.
+- **More honest predictions:** the script check's "share watched" is corrected with your own YouTube figures (from 3 videos with 50 views), and the checker also looks for things that lose viewers.
+- **Fewer rewrites:** the script writer is told to avoid the problems you kept asking it to fix.
+- **Uploads no longer fail on tags:** tags are counted the way YouTube counts them (spaces and commas included) and trimmed to its 500 before upload.
+- **No more rewrite loops:** a paid fix is offered once per point; a rewrite that changes nothing is not saved or re-checked; the checker is told what the studio writes itself (episode titles, the closing "next part" line); and a suggestion about a scene you have since changed has no button until you check again.
 - **Episodes are named like a web series** ("Series | एपिसोड 2: Episode name"), and the episode number is no longer dropped from titles.
 - **One thumbnail, with the title in it.** No separate clean copy is drawn, and on Publish you can switch to any earlier or added picture.
 - **Choose the picture style** (realistic, anime, hand-painted anime, 3D, cartoon and more) on New video, in a pop-up before the first picture is drawn, or later under Details. The styles that suit the genre are marked; Auto keeps the genre's own look.
@@ -42,7 +57,7 @@
 - **Catch-up reviews no longer run by themselves.** Grow shows how many are due and the most they can cost, with a button.
 - **Pacing needs enough videos.** Scene and picture time are learned only from 5 linked videos up (provisional until 10), each video counting once; below that the defaults stay.
 - **Grow shows how fresh the YouTube data is** and what is missing. YouTube files are readable by you only.
-- **Parts always say which part they are.** Every episode gets **भाग N** on its title, thumbnail and YouTube titles, and a short spoken part line if the script has none. A line that names the wrong part ("watch episode two" at the end of episode two) stops approval and Autopilot until you edit it. No AI cost. Videos already finished are not changed.
+- **Parts always say which part they are.** Every episode gets **भाग N** on its title, thumbnail and YouTube titles, and a short closing line pointing to the next part if the script has none. No "this is part N" line is added at the start: it cost viewers, and the app kept putting it back after the check asked for it to go. A line that names the wrong part ("watch episode two" at the end of episode two) stops approval and Autopilot until you edit it. No AI cost. Videos already finished are not changed.
 - **An English script is not narrated.** Pasting English as your own script is refused with what to do instead (Hindi and Hinglish scripts are unaffected). A script call that ran out of room while thinking now retries with more instead of failing.
 - **Research stops when there is enough.** In a BHIM chat, searching ends once 15 sources back the facts (Settings → *Stop researching after this many sources*), 15 facts are confirmed twice, or 5 searches were made; the agents then write from what they have.
 - **The BHIM chat stays free while agents work.** A question gets an answer straight away (one quick light-model call), a change is passed to the agents, unrelated work starts in its own chat and runs alongside, and **stop** takes effect at once.

@@ -29,7 +29,15 @@ def test_suggest_ideas_reaches_the_ai_for_any_genre(monkeypatch):
     assert genres.get("horror+mystery")["about"] and "Genre:" in seen["user"]
 
 
-def test_script_suggestions_can_be_applied(studio, client):
+def test_script_suggestions_can_be_applied(studio, client, monkeypatch):
+    same = llm.revise_scenes
+
+    def reworded(script, ids, feedback, **k):       # a real rewrite changes something; an unchanged one is not saved
+        blocks = same(script, ids, feedback, **k)
+        for beat in (b for block in blocks for sc in block["scenes"] for b in sc.get("beats") or []):
+            beat["text_hi"] = f"{beat.get('text_hi', '')} अब।"
+        return blocks
+    monkeypatch.setattr(llm, "revise_scenes", reworded)
     slug = projects.create(NewProject(topic="owls", duration_min=0.5, research=False))["slug"]
     d = studio.wait(slug)
     issue = {"scene_id": 1, "severity": "warn", "category": "hook", "problem": "Slow start", "suggestion": "Open on the owl's cry"}

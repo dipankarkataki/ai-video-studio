@@ -21,6 +21,7 @@ class ChannelBody(BaseModel):
     language_style: str = "conversational"
     genre: str = genres.DEFAULT_GENRE
     voice: str = ""
+    orientation: Optional[str] = None      # vertical | horizontal | "" (the studio's setting); None = leave as it is
     duration_min: float = 3
     visual_style: str = ""
     cta: str = ""

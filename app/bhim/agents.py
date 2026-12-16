@@ -23,7 +23,7 @@ from app.bhim.tools import BHIM, CONTENT, CREATOR, MEDIA, TOOLS_MGR, Cancelled, 
 AGENTS: Dict[str, dict] = {
     CONTENT: {
         "name": "Content Writing Agent", "emoji": "✍️", "rounds": 16,
-        "tools": ["web_research", "fact_check", "read_file", "save_text", "list_files", "inspect_file",
+        "tools": ["search_library", "web_research", "fact_check", "read_file", "save_text", "list_files", "inspect_file",
                   "video_project_info"],
         "role": """You are the Content Writing Agent of BHIM Studio: a world-class researcher, critical thinker and
 writer. Specialities: research-backed articles, books, reports, scripts and storytelling.

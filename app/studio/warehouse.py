@@ -29,7 +29,7 @@ def ingest_channel() -> int:
     db.executemany(
         """INSERT INTO yt_videos (video_id, channel_id, title, published, duration_s, is_short, project_slug, genre)
            VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
-           ON CONFLICT (video_id) DO UPDATE SET title=EXCLUDED.title, duration_s=EXCLUDED.duration_s,
+           ON CONFLICT (video_id) DO UPDATE SET title=EXCLUDED.title, duration_s=EXCLUDED.duration_s, is_short=EXCLUDED.is_short,
              project_slug=COALESCE(EXCLUDED.project_slug, yt_videos.project_slug), genre=COALESCE(EXCLUDED.genre, yt_videos.genre)""",
         [(v["id"], ch, v["title"], v.get("published") or None, v.get("duration"), bool(v.get("short")), links.get(v["id"]),
           _genre(links.get(v["id"]))) for v in vids])

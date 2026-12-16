@@ -61,7 +61,7 @@ function bumperCard() {
   return `<details class="card" id="bumperCard">
     <summary><b>🎬 Intro & ending</b> <span class="meta">- ${summary}. The generated video plays between them.</span></summary>
     <div class="bumpers">${col("intro")}${col("outro")}</div>
-    <div class="meta">Changes apply the next time the video is assembled${["review"].includes(data.stage) ? " - click Re-assemble" : ""}. Any size or shape is fitted to 16:9; videos without sound get silence.</div>
+    <div class="meta">Changes apply the next time the video is assembled${["review"].includes(data.stage) ? " - click Re-assemble" : ""}. ${data.settings.orientation === "vertical" ? "Use vertical clips: a horizontal intro or ending is left out of a vertical video." : "Any size or shape is fitted to 16:9."} Videos without sound get silence.</div>
   </details>`;
 }
 

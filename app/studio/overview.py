@@ -53,9 +53,9 @@ def attention(d: dict) -> Optional[dict]:
         if stage == "done":
             return None
         from app.studio import series
-        if series.can_merge(d) is None:
-            return {"kind": "merge", "text": "All parts are approved - merge them into the complete video",
-                    "action": series.merge_action(d, "Merge all parts", "Merge all parts into one complete video?")}
+        if series.can_merge(d) is None and not series.is_episodes(d.get("series")):
+            return {"kind": "merge", "text": "All parts are approved - you can create the full video",
+                    "action": series.merge_action(d, "Create full video", "Create the full video? The parts are joined on your computer. Its upload title, description and thumbnail use a small paid AI call.")}
         nxt = next((p["k"] for p in d["series"]["parts"] if not p.get("slug")), None)
         if nxt and series.can_start(d, nxt) is None:
             return {"kind": "start", "text": f"Part {nxt} can be started (it continues from part {nxt - 1})",
@@ -89,7 +89,11 @@ def card(d: dict) -> dict:
         "episode": {k: v for k, v in (d.get("episode") or {}).items() if k != "story"} or None,
     }
     if d.get("kind") == "series":
+        from app.studio import series
         parts = d["series"]["parts"]
+        out["full_video_skipped"] = series.full_video_skipped(d)
+        # every part approved and no full video yet: you can say none is needed
+        out["can_skip_full"] = stage != "done" and all(p["status"] in ("done", "joined") for p in parts)
         done = sum(1 for p in parts if p["status"] in ("done", "joined"))
         out["parts"] = [{"k": p["k"], "slug": p.get("slug"), "status": p["status"]} for p in parts]
         out["publish_as"] = d["series"].get("publish_as", "one")

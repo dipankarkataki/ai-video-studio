@@ -5,13 +5,24 @@ import subprocess
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
-from app.core.config import (BURN_SUBTITLES, FFMPEG, FFPROBE, FONTS_DIR, FPS, HEIGHT, SUBTITLE_FONT_NAME,
-                     TITLE_FONT_FILE, WIDTH, pillow_can_shape_devanagari)
+from app.core.config import (BURN_SUBTITLES, FFMPEG, FFPROBE, FONTS_DIR, FPS, SUBTITLE_FONT_NAME,
+                     TITLE_FONT_FILE, pillow_can_shape_devanagari)
+from app.media import frame
 
 V_ENC = ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(FPS)]
 A_ENC = ["-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2"]
-SCALE = (f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase,"
-         f"crop={WIDTH}:{HEIGHT},setsar=1,fps={FPS},format=yuv420p")
+
+
+def _scale() -> str:
+    """Fill the video's frame (centre crop, never stretched)."""
+    w, h = frame.size()
+    return f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1,fps={FPS},format=yuv420p"
+
+
+def _oversized() -> str:
+    """A still at twice the frame, filling it: room for a smooth move, and no stretching whatever its shape."""
+    w, h = frame.size()
+    return f"scale={w * 2}:{h * 2}:force_original_aspect_ratio=increase,crop={w * 2}:{h * 2}"
 
 
 def run(cmd: List[str], cwd: Optional[Path] = None) -> None:
@@ -42,7 +53,7 @@ def last_frame(clip: Path, out_png: Path) -> None:
 
 def normalize_clip(src: Path, dst: Path) -> None:
     """Same size/fps/codec for every clip, Veo's own audio dropped (narration is the soundtrack)."""
-    run(["-i", str(src), "-an", "-vf", SCALE, *V_ENC, str(dst)])
+    run(["-i", str(src), "-an", "-vf", _scale(), *V_ENC, str(dst)])
 
 
 KEN_BURNS = ("in", "out", "right", "left")
@@ -111,8 +122,9 @@ def still_to_clip(image: Path, seconds: float, dst: Path, motion: str = "in", am
         "static": (f"1+{still}*{p}", "iw/2-(iw/zoom/2)", mid_y),
     }.get(motion, (f"1+{amount}*{p}", "iw/2-(iw/zoom/2)", mid_y))
     # upscale first so the slow move is smooth (no pixel jitter)
-    vf = (f"scale={WIDTH * 2}:-2,zoompan=z='{z}':x='{x}':y='{y}':"
-          f"d={frames}:s={WIDTH}x{HEIGHT}:fps={FPS},format=yuv420p")
+    w, h = frame.size()
+    vf = (f"{_oversized()},zoompan=z='{z}':x='{x}':y='{y}':"
+          f"d={frames}:s={w}x{h}:fps={FPS},format=yuv420p")
     run(["-loop", "1", "-i", str(image), "-vf", vf, "-frames:v", str(frames), *V_ENC, str(dst)])
 
 
@@ -148,7 +160,8 @@ def still_edit(image: Path, seconds: float, dst: Path, motion: str = "in", amoun
         else:
             frames = max(1, int(secs * FPS))
             z, x, y = _punch(boxes[(i - 1) % len(boxes)], amount, frames)
-            vf = (f"scale={WIDTH * 2}:-2,zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s={WIDTH}x{HEIGHT}:fps={FPS},"
+            w, h = frame.size()
+            vf = (f"{_oversized()},zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s={w}x{h}:fps={FPS},"
                   "format=yuv420p")
             run(["-loop", "1", "-i", str(image), "-vf", vf, "-frames:v", str(frames), *V_ENC, str(out)])
         outs.append(out)
@@ -214,7 +227,7 @@ def build_scene(clips: List[Path], audio: Path, total: float, dst: Path, fade: f
     mixes, k = ["[voice]"], 2
     if melt:
         inputs += ["-loop", "1", "-framerate", str(FPS), "-t", f"{melt:.3f}", "-i", str(dissolve_from)]
-        vf += (f"[base];[{k}:v]{SCALE},format=yuva420p,fade=t=out:st=0:d={melt:.3f}:alpha=1[old];"
+        vf += (f"[base];[{k}:v]{_scale()},format=yuva420p,fade=t=out:st=0:d={melt:.3f}:alpha=1[old];"
                f"[base][old]overlay=eof_action=pass,{','.join(['format=yuv420p', *fades])}")
         k += 1
     vf += f"[v];{audio_chain}"
@@ -275,6 +288,18 @@ def concat_scenes(scenes: List[Path], dst: Path) -> None:
     run(["-f", "concat", "-safe", "0", "-i", str(list_file), "-c", "copy", "-movflags", "+faststart", str(dst)])
 
 
+def keep_ranges(src: Path, ranges: List[Tuple[float, float]], dst: Path) -> None:
+    """A copy of `src` with only these (start, end) seconds, in order (to leave out a part's own intro or ending)."""
+    chains = []
+    for i, (a, b) in enumerate(ranges):
+        chains.append(f"[0:v]trim=start={a:.3f}:end={b:.3f},setpts=PTS-STARTPTS,setsar=1,fps={FPS},format=yuv420p[v{i}]")
+        chains.append(f"[0:a]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS,aresample=48000,"
+                      f"aformat=channel_layouts=stereo[a{i}]")
+    chains.append("".join(f"[v{i}][a{i}]" for i in range(len(ranges))) + f"concat=n={len(ranges)}:v=1:a=1[v][a]")
+    run(["-i", str(src), "-filter_complex", ";".join(chains), "-map", "[v]", "-map", "[a]",
+         *V_ENC, *A_ENC, "-movflags", "+faststart", str(dst)])
+
+
 def mix_music(video: Path, music: Path, dst: Path, music_volume: float = 0.18) -> None:
     """Loop background music under the narration (about 10 dB under the voice at the default level) and dip it
     gently (~3 dB) while someone speaks - it stays audible, the narrator stays clearly on top.
@@ -301,8 +326,11 @@ def master(video: Path, dst: Path) -> None:
 def burn_subtitles(video: Path, srt: Path, dst: Path) -> bool:
     if not BURN_SUBTITLES:
         return False
-    style = (f"FontName={SUBTITLE_FONT_NAME},FontSize=20,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,"
-             f"BorderStyle=1,Outline=2,Shadow=1,MarginV=40")
+    # sizes are in libass' 288-line space: on a tall frame the same number is much bigger on screen, and the captions
+    # sit above the app's buttons
+    font_size, margin_v = (11, 70) if frame.vertical() else (20, 40)
+    style = (f"FontName={SUBTITLE_FONT_NAME},FontSize={font_size},PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,"
+             f"BorderStyle=1,Outline={1 if frame.vertical() else 2},Shadow=1,MarginV={margin_v}")
     # run inside the video folder so filter paths need no escaping
     run(["-i", video.name, "-vf", f"subtitles={srt.resolve()}:fontsdir={FONTS_DIR.resolve()}:force_style='{style}'",
          *V_ENC, "-c:a", "copy", "-movflags", "+faststart", str(dst.resolve())], cwd=video.parent)
@@ -341,7 +369,7 @@ def make_srt(scenes: List[dict], dst: Path, offset: float = 0.0, offset_from: fl
     offset shifts the cues from `offset_from` on (e.g. by the intro's length; a cold open before it stays put)."""
     lines, idx = [], 1
     for sc in scenes:
-        chunks = _split_chunks(sc["narration_hi"])
+        chunks = _split_chunks(sc["narration_hi"], 40 if frame.vertical() else 70)     # a narrow frame: short cues
         total_chars = sum(len(c) for c in chunks) or 1
         t = sc["start"] + (offset if sc["start"] >= offset_from - 0.01 else 0.0)
         for c in chunks:
@@ -364,20 +392,28 @@ def thumbnail_with_text(bg: Path, text: str, dst: Path, size=(1280, 720)) -> boo
         from PIL import Image, ImageDraw, ImageFont
         img = Image.open(bg).convert("RGB").resize(size)
         draw = ImageDraw.Draw(img)
-        fs = int(W * (0.105 if portrait else 0.094))
-        font = ImageFont.truetype(str(TITLE_FONT_FILE), fs, layout_engine=ImageFont.Layout.RAQM)
+        # as large as fits: a long title shrinks and wraps again until every word and every line is inside the picture
+        fs = int(W * 0.105 if portrait else H * 0.167)
         maxw = W * (0.86 if portrait else 0.48)
-        words, lines, cur = text.split(), [], ""
-        for w in words:
-            trial = (cur + " " + w).strip()
-            if draw.textlength(trial, font=font) > maxw and cur:
-                lines.append(cur)
-                cur = w
-            else:
-                cur = trial
-        lines.append(cur)
-        step = int(fs * 1.17)
-        y = int(H * 0.60) if portrait else H // 2 - len(lines) * step // 2
+        room = H * (0.60 if portrait else 0.88)
+        while True:
+            font = ImageFont.truetype(str(TITLE_FONT_FILE), fs, layout_engine=ImageFont.Layout.RAQM)
+            words, lines, cur = text.split(), [], ""
+            for w in words:
+                trial = (cur + " " + w).strip()
+                if draw.textlength(trial, font=font) > maxw and cur:
+                    lines.append(cur)
+                    cur = w
+                else:
+                    cur = trial
+            lines.append(cur)
+            step = int(fs * 1.17)
+            if fs <= 24 or (len(lines) * step <= room and all(draw.textlength(x, font=font) <= maxw for x in lines)):
+                break
+            fs = int(fs * 0.92)
+        tall = len(lines) * step
+        # portrait: from the lower middle, moved up as needed to stay above the app's bottom bar
+        y = min(int(H * 0.60), int(H * 0.80) - tall) if portrait else (H - tall) // 2
         for line in lines:
             x = (W - draw.textlength(line, font=font)) / 2 if portrait else W * 0.04
             draw.text((x, y), line, font=font, fill=(255, 230, 0), stroke_width=max(6, fs // 15), stroke_fill=(0, 0, 0))
@@ -429,8 +465,12 @@ def quality_check(video: Path, expected_seconds: float, requested_seconds: float
                    "detail": f"{len(vs)} video + {len(aus)} audio stream(s)"})
     if vs:
         w, h = vs[0].get("width"), vs[0].get("height")
-        checks.append({"name": "Resolution / aspect ratio", "ok": (w, h) == (WIDTH, HEIGHT),
-                       "detail": f"{w}x{h} (expected {WIDTH}x{HEIGHT}, 16:9)"})
+        want_w, want_h = frame.size()
+        checks.append({"name": "Resolution / aspect ratio", "ok": (w, h) == (want_w, want_h),
+                       "detail": f"{w}x{h} (expected {want_w}x{want_h}, {frame.aspect()})"})
+    if frame.vertical():
+        checks.append({"name": "Short enough for YouTube Shorts", "ok": dur <= frame.SHORTS_MAX_S + 0.5,
+                       "detail": f"{dur:.0f}s (a vertical video is treated as a Short up to {frame.SHORTS_MAX_S}s)"})
     checks.append({"name": "Audio/video sync (length matches narration plan)", "ok": abs(dur - expected_seconds) < 1.0,
                    "detail": f"{dur:.1f}s actual vs {expected_seconds:.1f}s planned"})
     diff = dur - requested_seconds
@@ -478,6 +518,14 @@ def has_audio(path: Path) -> bool:
     return any(st["codec_type"] == "audio" for st in probe(path)["streams"])
 
 
+def is_portrait(path: Path) -> bool:
+    """A video that is taller than it is wide (a phone's rotation flag counts)."""
+    st = next((s for s in probe(path)["streams"] if s["codec_type"] == "video"), {})
+    w, h = st.get("width") or 0, st.get("height") or 0
+    turned = any(abs(int(x.get("rotation") or 0)) % 180 == 90 for x in st.get("side_data_list") or [])
+    return (w > h) if turned else (h > w)
+
+
 def check_video(path: Path) -> float:
     """Raise if the file isn't a playable video; return its duration."""
     info = probe(path)
@@ -489,30 +537,20 @@ def check_video(path: Path) -> float:
     return dur
 
 
-def join_with_bumpers(intro: Optional[Path], main: Path, outro: Optional[Path], dst: Path,
-                      after_intro: Optional[Path] = None, cold_open: float = 0.0) -> None:
-    """intro + (disclaimer) + main + outro → one 1920x1080/30fps file. Any size/fps/aspect is letterboxed to 16:9;
-    a part without sound gets silence so the audio track stays continuous.
-    cold_open > 0: the first `cold_open` seconds of main (the hook) play BEFORE the intro, the rest after it."""
-    cut = cold_open if cold_open > 0 and (intro or after_intro) else 0.0
-    segs = ([(main, (0.0, cut)), (intro, None), (after_intro, None), (main, (cut, None)), (outro, None)] if cut else
-            [(intro, None), (after_intro, None), (main, None), (outro, None)])
-    segs = [(p, tr) for p, tr in segs if p]
+def join_with_bumpers(before: List[Optional[Path]], main: Path, after: List[Optional[Path]], dst: Path) -> None:
+    """`before` + main + `after` (the empty ones left out) → one file of the video's size at 30fps. Any size/fps/aspect
+    is letterboxed to it; a part without sound gets silence so the audio track stays continuous."""
+    segs = [p for p in (*before, main, *after) if p]
     args, chains = [], []
-    for p, _ in segs:
+    for p in segs:
         args += ["-i", str(p)]
     n = len(segs)
-    for i, (p, tr) in enumerate(segs):
-        vtrim = atrim = ""
-        if tr:   # a piece of main: the hook (ends with a short sound fade) or the rest (starts with one)
-            a, b = tr
-            vtrim = f"trim=start={a:.3f}" + (f":end={b:.3f}" if b else "") + ",setpts=PTS-STARTPTS,"
-            atrim = (f"atrim=start={a:.3f}" + (f":end={b:.3f}" if b else "") + ",asetpts=PTS-STARTPTS,"
-                     + (f"afade=t=out:st={max(0.0, b - a - 0.25):.3f}:d=0.25," if b else "afade=t=in:d=0.25,"))
-        chains.append(f"[{i}:v]{vtrim}scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=decrease,"
-                      f"pad={WIDTH}:{HEIGHT}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={FPS},format=yuv420p[v{i}]")
+    w, h = frame.size()
+    for i, p in enumerate(segs):
+        chains.append(f"[{i}:v]scale={w}:{h}:force_original_aspect_ratio=decrease,"
+                      f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={FPS},format=yuv420p[v{i}]")
         if has_audio(p):
-            chains.append(f"[{i}:a]{atrim}aresample=48000,aformat=channel_layouts=stereo[a{i}]")
+            chains.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo[a{i}]")
         else:
             dur = duration(p)
             chains.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={dur:.3f}[a{i}]")

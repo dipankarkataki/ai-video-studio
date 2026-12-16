@@ -281,7 +281,7 @@ function growReport(g) {
     <dt>Pictures auto-fixed</dt><dd>${r.auto_fixed_pictures ?? 0}${kinds ? `<div class="meta">${esc(kinds)}</div>` : ""}</dd>
     <dt>Pictures you rejected</dt><dd>${r.pictures_rejected_by_you ?? 0}</dd>
     <dt>Script rewrites</dt><dd>${r.script_rewrites ?? 0}</dd>
-    <dt>Prediction accuracy</dt><dd>${r.predictions_checked ? `${r.prediction_bias > 0 ? "+" : ""}${r.prediction_bias} points vs real (${r.predictions_checked} videos)` : "checked once videos are on YouTube"}</dd>
+    <dt>Prediction accuracy</dt><dd>${r.predictions_checked ? `${r.prediction_bias > 0 ? "+" : ""}${r.prediction_bias} points vs real on ${esc(r.prediction_shape || "")} videos (${r.predictions_checked} videos)` : "checked once videos are on YouTube"}</dd>
     <dt>AI spend this month</dt><dd>${r.spend?.usd != null ? money(r.spend.usd) : "-"}</dd></dl></div>`;
 }
 

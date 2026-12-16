@@ -22,6 +22,7 @@ from app.studio import branding, guidelines
 from app.studio import genres
 from app.ai import llm
 from app.media import ffmpeg as media
+from app.media import frame
 from app.studio import assets, characters, episodes, storage, structure, world
 from app.core.config import MAX_VIDEO_MIN, STILLS_MODE, VIDEO_TARGET_MIN
 
@@ -149,9 +150,9 @@ def _part_notes(s: dict, k: int, prev_tail: str) -> str:
         if s.get("outline"):
             out.append("The series: " + " | ".join(f"{i + 1}. {p['title_en']}: {p['covers']}" for i, p in enumerate(s["outline"])))
             out.append(f"THIS EPISODE covers: {s['outline'][k - 1]['covers']}")
-        out.append("Open with the series' hook and introduction." if k == 1 else
-                   f"Open with a gripping 10-20 second recap of the story so far ('पिछले भाग में…'), as a hook for "
-                   f"new viewers, then continue from where episode {k - 1} ended: «{prev_tail}».")
+        out.append("Open inside the most gripping moment or question: no greeting and no introduction." if k == 1 else
+                   f"Open inside a gripping moment from where episode {k - 1} ended: «{prev_tail}». Never start with "
+                   "'पिछले भाग में'; after the hook, tell a new viewer what they need in ONE short sentence.")
         out.append("End with the series' satisfying conclusion, then a light like/subscribe line." if k == n else
                    "End on a strong cliffhanger, then one line teasing the next episode ('अगले भाग में…'), then a "
                    "light like/subscribe line.")
@@ -160,7 +161,7 @@ def _part_notes(s: dict, k: int, prev_tail: str) -> str:
     if s.get("outline"):
         out.append("Whole video: " + " | ".join(f"{i + 1}. {p['title_en']}: {p['covers']}" for i, p in enumerate(s["outline"])))
         out.append(f"THIS PART covers only: {s['outline'][k - 1]['covers']}")
-    out.append("Start with the video's hook and introduction." if k == 1 else
+    out.append("Start inside the most gripping moment or question: no greeting and no introduction." if k == 1 else
                f"Continue directly from where part {k - 1} ended: «{prev_tail}». No new introduction or greeting.")
     out.append("End the video properly: conclusion, then a light like/subscribe line." if k == n else
                "Do NOT conclude and do NOT add a like/subscribe line - end on a transition into the next part.")
@@ -377,15 +378,50 @@ def set_publish_as(series_slug: str, mode: str) -> None:
                                                 else "parts joined into one long video"))
 
 
-def can_merge(m: dict) -> Optional[str]:
-    if is_episodes(m.get("series")):
-        return "These parts are published as separate episodes - each one is uploaded on its own (Publish page)."
+def _waiting(m: dict) -> Optional[str]:
     left = [str(p["k"]) for p in m["series"]["parts"] if p["status"] not in ("done", "joined")]
-    if left:
-        return "Not all parts are approved yet (waiting for part " + ", ".join(left) + ")."
-    if m.get("stage") == "done":
+    return "Not all parts are approved yet (waiting for part " + ", ".join(left) + ")." if left else None
+
+
+def full_video_skipped(m: dict) -> bool:
+    """You said this long video needs no joined full video: it is complete with its parts."""
+    return (m.get("series") or {}).get("full_video") == "skipped"
+
+
+def can_merge(m: dict) -> Optional[str]:
+    if _waiting(m):
+        return _waiting(m)
+    if m.get("stage") == "done" and not full_video_skipped(m):
         return "The complete video has already been made."
     return None
+
+
+def skip_full_video(series_slug: str) -> None:
+    """No full video needed: the long video counts as complete. Nothing is made, spent or deleted, and it can be
+    brought back. ValueError when it can't be."""
+    m = storage.load(series_slug)
+    if _waiting(m):
+        raise ValueError(_waiting(m))
+    if m.get("stage") == "done":
+        raise ValueError("This long video is already complete.")
+
+    def fn(x):
+        x["series"]["full_video"] = "skipped"
+        x["stage"] = "done"
+    storage.update(series_slug, fn)
+    storage.log(series_slug, "No full video needed (your choice) - completed with its parts. Nothing was made or deleted.")
+
+
+def want_full_video(series_slug: str) -> None:
+    """Undo "no full video needed"."""
+    if not full_video_skipped(storage.load(series_slug)):
+        raise ValueError("This long video was not marked that way.")
+
+    def fn(x):
+        x["series"].pop("full_video", None)
+        x["stage"] = "parts"
+    storage.update(series_slug, fn)
+    storage.log(series_slug, "Back in progress: the full video can be made after all.")
 
 
 def merge_action(d: dict, label: str, question: str) -> dict:
@@ -396,6 +432,24 @@ def merge_action(d: dict, label: str, question: str) -> dict:
         url += "?replace=true"
         question = "This replaces your finished complete video. A copy of the old one is kept in publish/previous. Continue?"
     return {"label": label, "method": "POST", "url": url, "confirm": question}
+
+
+def without_repeats(part: dict, first: bool, last: bool, seconds: float) -> tuple:
+    """What to keep of a part inside the full video: the intro only from the first part, the ending only from the last.
+    Returns (ranges or None when the whole part stays, where the cut-out intro began, its length)."""
+    f = part["final"]
+    intro = 0.0 if first else float(f.get("intro_seconds") or 0)
+    outro = 0.0 if last else float(f.get("outro_seconds") or 0)
+    if not intro and not outro:
+        return None, 0.0, 0.0
+    cold, end = float(f.get("cold_open_seconds") or 0), seconds - outro
+    ranges = [(0.0, cold), (cold + intro, end)] if intro else [(0.0, end)]
+    return [(a, b) for a, b in ranges if b - a > 0.05], cold, intro
+
+
+def full_title(part_title: str) -> str:
+    """The first part's title without its part number."""
+    return re.sub(r"\s*[-–:|(•·]?\s*(भाग|part)\s*\d+\)?\s*$", "", part_title, flags=re.I)
 
 
 def on_script_approved(slug: str) -> None:
@@ -414,7 +468,7 @@ def on_part_done(slug: str) -> None:
         x["series"]["parts"][p["k"] - 1]["status"] = "done"
     m = storage.update(p["id"], fn)
     storage.log(p["id"], f"Part {p['k']}/{p['n']} approved"
-                + (" - all parts are ready: merge them into the complete video" if can_merge(m) is None else ""))
+                + (" - all parts are ready: you can now create the full video" if can_merge(m) is None else ""))
 
 
 def _read_srt(path: Path, offset: float) -> List[tuple]:
@@ -457,36 +511,54 @@ def build_complete(series_slug: str, replace: bool = False) -> None:
             raise RuntimeError(f"A part's video is missing: {v.name}")
 
     pipeline._progress(series_slug, 0, 3, f"Joining {len(videos)} parts into one video…")
+    cuts = []                                                    # (where an intro was taken out, its length) per part
+    for i, p in enumerate(parts):
+        ranges, at, gone = without_repeats(p, i == 0, i == len(parts) - 1, media.duration(videos[i]))
+        cuts.append((at, gone))
+        if ranges:
+            trimmed = work / f"part-{i + 1}-for-full.mp4"
+            media.keep_ranges(videos[i], ranges, trimmed)
+            videos[i] = trimmed
     joined = work / "joined-parts.mp4"
     media.concat_scenes(videos, joined)
-    intro, outro = branding.resolve(m, "intro"), branding.resolve(m, "outro")
-    intro_s = round(media.duration(intro), 3) if intro else 0.0
-    outro_s = round(media.duration(outro), 3) if outro else 0.0
+    head, tail = parts[0]["final"], parts[-1]["final"]       # separate episodes already carry their intro and ending
+    own_intro, own_outro = float(head.get("intro_seconds") or 0), float(tail.get("outro_seconds") or 0)
+    from app.pipeline.assemble import bumpers
+    with frame.use(frame.of(m)):
+        intro, outro, _ = (None, None, "") if own_outro else bumpers(m)   # parts that carry an ending carry the intro too
+    if branding.same_clip(intro, outro):
+        outro = None
+    intro_s = 0.0
+    outro_s = round(sum(media.duration(p) for p in (intro, outro) if p), 3)
     first = parts[0]["script"]
     name = (first.get("slug_en") or series_slug).rsplit("-part", 1)[0]
     final = mdir / "publish" / f"{name}.mp4"
     building = work / "complete-new.mp4"      # swapped in at the end: an interruption keeps the old video whole
     disc = None
-    if m["settings"].get("disclaimer"):
+    if m["settings"].get("disclaimer") and not own_intro:                     # the first part may carry it already
         from app.media import disclaimer
         from app.studio import prefs
         try:
-            disc = disclaimer.make({**parts[0], "settings": {**parts[0]["settings"], **m["settings"]}}, work,
-                                   voice_on=bool(prefs.value("DISCLAIMER_VOICE")))
+            with frame.use(frame.of(m)):
+                disc = disclaimer.make({**parts[0], "settings": {**parts[0]["settings"], **m["settings"]}}, work,
+                                       voice_on=bool(prefs.value("DISCLAIMER_VOICE")))
         except Exception:  # noqa: BLE001
             disc = None
     if intro or outro or disc:
-        pipeline._progress(series_slug, 1, 3, "Adding the intro, disclaimer and ending…")
-        media.join_with_bumpers(intro, joined, outro, building, after_intro=disc)
-        intro_s += media.duration(disc) if disc else 0.0
+        pipeline._progress(series_slug, 1, 3, "Adding the disclaimer, intro and ending…")
+        with frame.use(frame.of(m)):
+            media.join_with_bumpers([disc], joined, [intro, outro], building)
+        intro_s = round(media.duration(disc), 3) if disc else 0.0
     else:
         shutil.copyfile(joined, building)
 
     # subtitles: every part's cues, shifted to where the part starts in the complete video
     cues, t = [], intro_s
-    for v, s in zip(videos, srts, strict=True):
+    for v, s, (at, gone) in zip(videos, srts, cuts, strict=True):
         if s.exists():
-            cues += _read_srt(s, t)
+            for a, b, text in _read_srt(s, 0):
+                shift = t - (gone if gone and a >= at + gone - 0.01 else 0.0)
+                cues.append((a + shift, b + shift, text))
         t += media.duration(v)
     srt = mdir / "publish" / f"{name}.hi.srt"
     keep_previous(list(dict.fromkeys(p for p in (finished_video(m), final, srt) if p)))
@@ -502,7 +574,7 @@ def build_complete(series_slug: str, replace: bool = False) -> None:
         for sc in p["script"]["scenes"]:
             sid += 1
             scenes.append({**{x: y for x, y in sc.items() if x not in ("shots", "audio", "sfx_audio")}, "id": sid, "part": k})
-    title_hi = re.sub(r"\s*[-–:|(]?\s*(भाग|part)\s*\d+\)?\s*$", "", first["title_hi"], flags=re.I)
+    title_hi = full_title(first["title_hi"])
     script = {**{x: first.get(x) for x in ("title_en", "slug_en", "style_bible")}, "title_hi": title_hi,
               "characters": list(chars.values()), "scenes": scenes}
     research = None
@@ -521,10 +593,17 @@ def build_complete(series_slug: str, replace: bool = False) -> None:
             if src.exists():
                 shutil.copytree(src, mdir / sub / f"part-{k}", dirs_exist_ok=True)
 
+    cold_s, intro_name, outro_name = 0.0, intro.name if intro else None, outro.name if outro else None
+    if own_intro:
+        intro_s, cold_s, intro_name = own_intro, float(head.get("cold_open_seconds") or 0), head.get("intro")
+    if own_outro:
+        outro_s, outro_name = own_outro, tail.get("outro")
+
     pipeline._progress(series_slug, 2, 3, "Checking the complete video…")
     total = media.duration(final)
-    checks = media.quality_check(final, total, m["settings"]["duration_min"] * 60 + intro_s + outro_s,
-                                 stills=STILLS_MODE)
+    with frame.use(frame.of(m)):
+        checks = media.quality_check(final, total, m["settings"]["duration_min"] * 60 + intro_s + outro_s,
+                                     stills=STILLS_MODE)
     checks.insert(0, {"name": "All parts joined, in order", "ok": True,
                       "detail": f"{len(parts)} parts, {len(scenes)} scenes"})
 
@@ -533,10 +612,11 @@ def build_complete(series_slug: str, replace: bool = False) -> None:
         x["research"] = research or {"skipped": True}
         x["final"] = {"video": storage.rel(final, series_slug), "srt": storage.rel(srt, series_slug, bust=False),
                       "duration": round(total, 1), "subtitles_burned": bool(parts[0]["final"].get("subtitles_burned")),
-                      "intro": intro.name if intro else None, "intro_seconds": intro_s,
-                      "outro": outro.name if outro else None, "outro_seconds": outro_s, "checks": checks,
+                      "intro": intro_name, "intro_seconds": intro_s, "cold_open_seconds": cold_s,
+                      "outro": outro_name, "outro_seconds": outro_s, "checks": checks,
                       "music": parts[0]["final"].get("music")}
         x["stage"] = "review"
+        x["series"].pop("full_video", None)        # a full video was made after all
         x.setdefault("approvals", {})["final"] = {"status": "approved", "at": time.time(),
                                                   "note": "every part was approved"}
     storage.update(series_slug, fn)

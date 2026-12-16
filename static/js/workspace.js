@@ -64,14 +64,18 @@ function drawProjects() {
   // the switcher's channel: only its videos need attention here (a part follows its long video's channel)
   const chOf = (slug) => { const x = OVERVIEW.projects.find((p) => p.slug === slug); return x?.channel_id ?? null; };
   const att = (OVERVIEW.attention || []).filter((a) => !PFILTER.ch || PFILTER.ch === "none" ? true : chOf(a.slug || a.project) === PFILTER.ch);
-  const series = mains.map((m) => {
+  const listed = new Set(att.map((a) => a.slug));    // already has its button in "Needs attention": not repeated below
+  const onlyNeeds = f.tab === "you" && att.length;    // the "Needs you" tab is that list itself
+  const series = (onlyNeeds ? [] : mains).map((m) => {
     const parts = m.parts.map((x) => ({ ...x, card: x.slug ? card(x.slug) : null }));
     const visible = match(m) || parts.some((x) => x.card && match(x.card));
     if (!visible) return "";
-    const mergeOrStart = m.attention && ["start", "merge"].includes(m.attention.kind) ? m.attention.action : null;
-    return `<div class="group-h">Long video <b>${esc(projectTitle(m))}</b> · ${m.parts.length} parts, joined into one video
-        <a href="#p/${m.slug}" class="meta">open</a><span class="series-actions">${actBtn(mergeOrStart, "small primary")}</span></div>
-      <div class="pgrid">${m.stage === "done" ? projectCard(m, "✓ Complete video") : ""}
+    const mergeOrStart = m.attention && ["start", "merge"].includes(m.attention.kind) && !listed.has(m.slug) ? m.attention.action : null;
+    const how = m.publish_as === "episodes" ? "published as episodes" : m.full_video_skipped ? "no full video needed" : "joined into one video";
+    return `<div class="group-h">Long video <b>${esc(projectTitle(m))}</b> · ${m.parts.length} parts, ${how}
+        <a href="#p/${m.slug}" class="meta">open</a><span class="series-actions">${m.can_skip_full && !listed.has(m.slug) ? actBtn(noFullVideo(m.slug), "small") : ""}${actBtn(mergeOrStart, "small primary")}${
+          m.full_video_skipped ? `<span class="pill ok">✓ Complete</span>` : ""}</span></div>
+      <div class="pgrid">${m.stage === "done" && !m.full_video_skipped ? projectCard(m, "✓ Complete video") : ""}
         ${parts.map((x) => x.card ? projectCard(x.card, `Part ${x.k}`)
           : `<div class="pcard" style="cursor:default"><div class="thumb add">Part ${x.k} - not started</div>
               <div class="body"><div class="title">Part ${x.k}</div><div class="meta">Starts after part ${x.k - 1}'s script is approved</div>
@@ -82,7 +86,7 @@ function drawProjects() {
     ${att.length ? `<div class="card flush attn"><div class="card-head">Needs attention <span class="tag">${att.length}</span></div>
       ${att.map((a) => `<div class="row-item"><span class="lead k-${esc(a.kind)}"></span>
         <a href="#p/${esc(a.slug)}" class="t" style="text-decoration:none">${esc(a.title)}${a.part_of ? ` - Part ${a.part_of.k}` : ""}</a>
-        <span class="x grow">${esc(a.text)}</span>${a.action.open ? `<a href="#p/${esc(a.action.open)}"><button class="small">${esc(a.action.label)}</button></a>` : actBtn(a.action)}</div>`).join("")}</div>` : ""}
+        <span class="x grow">${esc(a.text)}</span>${a.kind === "merge" ? actBtn(noFullVideo(a.slug)) : ""}${a.action.open ? `<a href="#p/${esc(a.action.open)}"><button class="small">${esc(a.action.label)}</button></a>` : actBtn(a.action)}</div>`).join("")}</div>` : ""}
     <div class="toolbar">
       <div class="seg" id="pTabs">${[["all", `All ${count(() => true)}`], ["progress", `In progress ${count((p) => p.stage !== "done")}`],
         ["you", `Needs you ${att.length}`], ["done", `Complete ${count((p) => p.stage === "done")}`]]
@@ -94,20 +98,20 @@ function drawProjects() {
       <select id="pSort"><option value="edited">Last edited</option><option value="created" ${f.sort === "created" ? "selected" : ""}>Newest</option>
         <option value="title" ${f.sort === "title" ? "selected" : ""}>Title</option></select></div>
     ${series}
-    ${Object.entries(epGroups).filter(([, g]) => g.some(match)).map(([, g]) => {
+    ${Object.entries(epGroups).filter(([, g]) => !onlyNeeds && g.some(match)).map(([, g]) => {
       const last = g[g.length - 1];
       const name = g.find((x) => x.episode)?.episode.series_title || projectTitle(g[0]);
       return `<div class="group-h">Episodes <b>${esc(name)}</b> · ${g.length} so far
           <span class="series-actions"><a href="#new/next/${esc(last.slug)}"><button class="small primary">＋ Next episode</button></a></span></div>
         <div class="pgrid">${g.map((p) => projectCard(p, `Episode ${p.episode?.n || 1}`)).join("")}</div>`;
     }).join("")}
-    ${singles.length ? `<div class="group-h">${series || Object.keys(epGroups).length ? "Other projects" : "Videos"}</div>${singles.map((p) => {
+    ${singles.length && !onlyNeeds ? `<div class="group-h">${series || Object.keys(epGroups).length ? "Other projects" : "Videos"}</div>${singles.map((p) => {
       const [cls, st] = stateOf(p);
       return `<div class="prow" data-open="${esc(p.slug)}"><div class="pthumb" style="${p.thumb ? `background-image:url('${esc(p.thumb)}')` : ""}"></div>
         <div class="grow"><div class="title">${esc(projectTitle(p))}</div>
           <div class="meta">${esc((p.genre_label || "").replace(/^\S+\s/, ""))} · ${esc(chName(p.channel_id))} · ${p.final_duration ? fmtDur(p.final_duration) : `${p.duration_min} min`} · ${esc(edited(p.updated).toLowerCase())}</div></div>
         <span class="pill ${cls === "run" ? "run" : cls === "wait" ? "wait" : cls === "bad" ? "bad" : cls === "done" ? "ok" : ""}">${esc(st)}</span>
-        ${p.attention ? (p.attention.action.open ? `<button class="small">${esc(p.attention.action.label)}</button>` : actBtn(p.attention.action)) : ""}</div>`;
+        ${p.attention && !listed.has(p.slug) ? (p.attention.action.open ? `<button class="small">${esc(p.attention.action.label)}</button>` : actBtn(p.attention.action)) : ""}</div>`;
     }).join("")}` : ""}
     ${!all.length ? `<div class="empty">No videos yet. <a href="#new">Make your first video →</a></div>` : ""}`;
   $$("[data-open]").forEach((el) => (el.onclick = (e) => { if (!e.target.closest("[data-action]")) openProject(el.dataset.open); }));

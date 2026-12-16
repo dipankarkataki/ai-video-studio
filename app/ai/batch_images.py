@@ -157,8 +157,8 @@ def results(name: str) -> Dict[str, object]:
 def save_png(data: bytes, out: Path, aspect: str = "16:9") -> None:
     img = Image.open(io.BytesIO(data))
     out.parent.mkdir(parents=True, exist_ok=True)
-    if aspect == "16:9":
-        img = gemini._fit_16x9(img)
+    if aspect in ("16:9", "9:16"):
+        img = gemini._fit_frame(img, aspect)
     part = out.with_name(out.name + ".part")
     img.convert("RGB").save(part, "PNG")
     part.replace(out)            # the file is either whole or not there

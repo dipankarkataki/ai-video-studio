@@ -10,6 +10,7 @@ from app.studio import branding
 from app.studio import genres
 from app.ai import llm
 from app.media import ffmpeg as media
+from app.media import frame
 from app.media import sounds
 from app.studio import storage
 from app.pipeline import looks
@@ -26,7 +27,8 @@ def _beat(d: dict, g: dict) -> float:
         return 5.5 if g["kb"] <= 0.08 else 4.5
     try:
         from app.studio import attention
-        return float(attention.cached(d["settings"].get("genre", ""), d["settings"].get("channel_id") or "")["beat_s"])
+        return float(attention.cached(d["settings"].get("genre", ""), d["settings"].get("channel_id") or "",
+                                      frame.of(d))["beat_s"])
     except Exception:  # noqa: BLE001
         return 5.5 if g["kb"] <= 0.08 else 4.5
 
@@ -90,6 +92,28 @@ def keep_previous(paths: List[Path]) -> None:
 
 
 def assemble(slug: str, preview: bool = False, replace: bool = False) -> None:
+    with frame.use(frame.of(storage.load(slug))):
+        _assemble(slug, preview, replace)
+
+
+def bumpers(d: dict) -> tuple:
+    """(intro, ending, what was left out). A clip made for the other shape would sit in a small box between black
+    bars on a vertical video, so it is left out there and said."""
+    intro, outro = branding.resolve(d, "intro"), branding.resolve(d, "outro")
+    left = []
+    if frame.of(d) == frame.VERTICAL:
+        if intro and not media.is_portrait(intro):
+            left.append("intro")
+            intro = None
+        if outro and not media.is_portrait(outro):
+            left.append("ending")
+            outro = None
+    note = (f"your {' and '.join(left)} {'are' if len(left) > 1 else 'is'} horizontal - left out of this vertical video "
+            "(upload a vertical one on the channel)") if left else ""
+    return intro, outro, note
+
+
+def _assemble(slug: str, preview: bool, replace: bool) -> None:
     """preview=True builds a free animatic from the still images (no Veo needed).
     A finished video is only replaced with replace=True, which only the creator's confirmation sets. Clips that
     already exist are used in every video mode: the mode decides what is bought, not what is used."""
@@ -184,7 +208,7 @@ def assemble(slug: str, preview: bool = False, replace: bool = False) -> None:
     joined = work / f"joined{suffix}.mp4"
     media.concat_scenes(scene_files, joined)
 
-    usual = _pick_music(pdir)
+    usual = _pick_music(pdir, d["settings"].get("genre", ""))
     cues = music_cues.plan(d, usual)          # scenes with their own music; None = one track for the whole video
     music = music_cues.bed(cues, work / f"music_bed{suffix}.wav") if cues else usual
     tracks = list(dict.fromkeys(t for _, t in cues if t)) if cues else [usual] if usual else []
@@ -199,8 +223,7 @@ def assemble(slug: str, preview: bool = False, replace: bool = False) -> None:
     current = mastered
 
     out_dir = work if preview else pdir / "publish"
-    intro = None if preview else branding.resolve(d, "intro")
-    outro = None if preview else branding.resolve(d, "outro")
+    intro, outro, left_out = (None, None, "") if preview else bumpers(d)
     disc = None
     if not preview and d["settings"].get("disclaimer"):
         _progress(slug, total, total, "Making the disclaimer clip…")
@@ -210,12 +233,16 @@ def assemble(slug: str, preview: bool = False, replace: bool = False) -> None:
             disc = disclaimer.make(d, work, voice_on=bool(prefs.value("DISCLAIMER_VOICE")))
         except Exception as e:  # noqa: BLE001
             _log(slug, f"Disclaimer clip skipped: {str(e)[:150]}")
-    intro_s = round((media.duration(intro) if intro else 0.0) + (media.duration(disc) if disc else 0.0), 3)
-    # cold open: the hook (scene 1) plays before the intro and disclaimer - viewers are in the story at 0:00
+    # the order: short disclaimer, the story, your intro, your ending. "Intro at the end" off = the intro before the story.
     from app.studio import prefs as _prefs
-    cold = (round(float(scenes[0]["scene_duration"]), 3)
-            if intro_s and len(scenes) > 1 and _prefs.for_video(d, "COLD_OPEN") else 0.0)
-    outro_s = round(media.duration(outro), 3) if outro else 0.0
+    at_end = bool(_prefs.for_video(d, "COLD_OPEN"))
+    if at_end and branding.same_clip(intro, outro):     # intro and ending are one clip: once is enough
+        outro = None
+    front = [disc, None if at_end else intro]
+    back = [intro if at_end else None, outro]
+    intro_s = round(sum(media.duration(p) for p in front if p), 3)     # seconds before the story starts
+    outro_s = round(sum(media.duration(p) for p in back if p), 3)      # seconds after it ends
+    cold = 0.0
 
     main_srt = work / f"main{suffix}.hi.srt"  # timed for the generated part (burned into it)
     media.make_srt(srt_scenes, main_srt)
@@ -233,7 +260,7 @@ def assemble(slug: str, preview: bool = False, replace: bool = False) -> None:
         shutil.copyfile(current, main_out)
     if intro or outro or disc:
         _progress(slug, total, total, "Adding intro, disclaimer and ending…")
-        media.join_with_bumpers(intro, main_out, outro, building, after_intro=disc, cold_open=cold)
+        media.join_with_bumpers(front, main_out, back, building)
     if not preview:
         old = finished_video(d)
         keep_previous(list(dict.fromkeys([p for p in (old, final, srt) if p])))
@@ -263,11 +290,12 @@ def assemble(slug: str, preview: bool = False, replace: bool = False) -> None:
                                          if fallbacks else f"{len(scenes)} scenes, {len(storage.all_shots(d))} clips")})
         checks.append({"name": "Subtitles match approved narration", "ok": True,
                        "detail": "generated directly from the approved script text"
-                                 + (f"; .srt shifted {intro_s:.1f}s for the intro" if intro_s else "")})
+                                 + (f"; .srt shifted {intro_s:.1f}s for what plays before the story" if intro_s else "")})
         checks.append({"name": "Intro / ending", "ok": True,
-                       "detail": (f"cold open: the story's first {cold:.0f}s play before the intro · " if cold else "")
-                                 + (f"intro {intro.name} ({intro_s:.1f}s)" if intro else "no intro") + " · "
-                                 + (f"ending {outro.name} ({outro_s:.1f}s)" if outro else "no ending")})
+                       "detail": ("short disclaimer first · " if disc else "")
+                                 + (f"intro {intro.name} {'after the story' if at_end else 'before the story'}" if intro else "no intro")
+                                 + " · " + (f"ending {outro.name}" if outro else "no ending")
+                                 + (f" · {left_out}" if left_out else "")})
         used = [f"{joins.count(k)} {n}" for k, n in looks.NAMES.items() if k in joins]
         used += [f"{looks.LAYERS[k]} on {n} scene(s)" for k in looks.LAYERS if (n := sum(k in x for x in layers))]
         checks.append({"name": "Transitions and atmosphere", "ok": True, "detail": " · ".join(used) or "one scene, no layers"})
@@ -367,7 +395,7 @@ def _write_quality_report(slug: str, checks: List[dict], result: dict) -> None:
     (_p(slug) / "production" / "quality-checks.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def _pick_music(pdir: Path):
+def _pick_music(pdir: Path, genre: str = ""):
     """The project's own music file first; then the one chosen in Library → Music & sounds (or none)."""
     from app.studio import prefs
     for ext in ("mp3", "m4a", "wav", "aac", "ogg"):
@@ -384,4 +412,8 @@ def _pick_music(pdir: Path):
             found = sorted(folder.glob(f"*.{ext}"))
             if found:
                 return found[0]
+    if prefs.value("STUDIO_MUSIC"):             # no file of yours: the studio's own soft loop (free, made here)
+        from app.media import score
+        from app.studio import genres
+        return score.track(genres.get(genre)["id"])
     return None

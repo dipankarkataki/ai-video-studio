@@ -4,6 +4,7 @@ Defaults live in assets/branding/ (used by every project). A project can use the
 uploaded video, or none, set separately for the intro and the ending (the ending can also be
 "same as intro"). The generated video goes between them at assembly.
 """
+import filecmp
 import shutil
 import time
 import uuid
@@ -106,6 +107,11 @@ def copy_to_default(src: Path, kind: str) -> Path:
 def remove_default(kind: str) -> None:
     for old in list(DEFAULT_DIR.glob(f"{kind}.*")):
         set_aside(old)
+
+
+def same_clip(a: Optional[Path], b: Optional[Path]) -> bool:
+    """The same video, even when it was uploaded twice under two names: it mustn't play twice in a row."""
+    return bool(a and b) and (a == b or filecmp.cmp(a, b, shallow=False))
 
 
 def resolve(d: dict, kind: str) -> Optional[Path]:

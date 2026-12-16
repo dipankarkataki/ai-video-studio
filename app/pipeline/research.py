@@ -46,7 +46,7 @@ def _write_research_files(slug: str, b: dict) -> None:
         src += [f"## {s['id']}. {s['title']}",
                 f"- Publisher/author: {s['publisher']}", f"- Date: {s['date'] or 'unknown'}",
                 f"- URL: {s['url']}", f"- Supports: {s['supports']}",
-                f"- Found in actual search results: {'yes' if s.get('seen_in_search') else 'NO - verify manually'}", ""]
+                f"- Found in actual search results: {'saved in your library' if s.get('from_library') else 'yes' if s.get('seen_in_search') else 'NO - verify manually'}", ""]
     (_p(slug) / "research" / "sources.md").write_text("\n".join(src), encoding="utf-8")
     notes = ["# Research notes", "", b["summary_md"], "", "## Facts", ""]
     notes += [f"- **{f['id']}** ({f['status'].replace('_', ' ')}; {', '.join(f['source_ids'])}): {f['claim']}"

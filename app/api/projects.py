@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from app.ai import english
 from app.studio import branding
 from app.studio import channels
+from app.media import frame
 from app.core import config, costs
 from app.studio import genres
 from app import pipeline
@@ -15,6 +16,7 @@ from app.studio import series
 from app.studio import assets, characters, storage, world
 from app.studio import continuity as continuity_check
 from app.studio import structure
+from app.studio import fixes as fix_gate
 from app.studio import readiness
 from app.ai import voices
 from fastapi import APIRouter
@@ -92,6 +94,7 @@ def create(body: NewProject):
     mode = body.story_mode if body.story_mode in policy.MODES else (
         (body.brief or {}).get("story_mode") if (body.brief or {}).get("story_mode") in policy.MODES
         else policy.default_mode(body.genre))
+    orientation = body.orientation or (ch or {}).get("orientation") or prefs.value("VIDEO_ORIENTATION")
     disclaimer = prefs.value("DISCLAIMER_DEFAULT") if body.disclaimer is None else bool(body.disclaimer)
     do_research = policy.MODES[mode]["research"] if body.research is None else body.research
     episode = None
@@ -113,12 +116,12 @@ def create(body: NewProject):
     if body.duration_min > config.VIDEO_TARGET_MIN:  # over 15 min: made in parts of ≤ 15 min
         base = {"topic": body.topic.strip(), "settings": {
             "language_style": body.language_style, "audience": body.audience, "notes": body.notes, "voice": body.voice,
-            "pronunciations": {}, "burn_subtitles": bool(prefs.value("BURN_SUBTITLES")), "music_volume": 0.18, "title_card": True,
+            "orientation": orientation, "pronunciations": {}, "burn_subtitles": bool(prefs.value("BURN_SUBTITLES")), "music_volume": 0.18, "title_card": True,
             "studio": prefs.snapshot(), "story_mode": mode, "disclaimer": disclaimer, "autopilot": body.autopilot,
-            "intro_mode": "channel" if ch and ch.get("intro") else "default",
+            "intro_mode": _intro_mode(ch),
             "outro_mode": "channel" if ch and ch.get("outro") else "default",
             "genre": body.genre, "art_style": art_styles.known(body.art_style), "ambience_volume": g["bed"], "channel_id": ch["id"] if ch else None,
-            "still_seconds": body.still_seconds or _learned_picture_s(body.genre, ch)}}
+            "still_seconds": body.still_seconds or _learned_picture_s(body.genre, ch, orientation)}}
         if episode:
             base["episode"] = episode["record"]
         if costs.enforced() and not own:          # the outline is paid at once, so the amount must be there first
@@ -135,13 +138,13 @@ def create(body: NewProject):
         "topic": body.topic.strip(),
         "stage": "research",
         "settings": {"duration_min": body.duration_min, "language_style": body.language_style,
-                     "audience": body.audience, "notes": body.notes, "voice": body.voice,
+                     "audience": body.audience, "notes": body.notes, "voice": body.voice, "orientation": orientation,
                      "pronunciations": {}, "burn_subtitles": bool(prefs.value("BURN_SUBTITLES")), "music_volume": 0.18,
                      "studio": prefs.snapshot(), "story_mode": mode, "disclaimer": disclaimer, "autopilot": body.autopilot,
-                     "intro_mode": "channel" if ch and ch.get("intro") else "default",
+                     "intro_mode": _intro_mode(ch),
                      "outro_mode": "channel" if ch and ch.get("outro") else "default",
                      "genre": body.genre, "art_style": art_styles.known(body.art_style), "ambience_volume": g["bed"], "channel_id": ch["id"] if ch else None,
-                     "still_seconds": body.still_seconds or _learned_picture_s(body.genre, ch)},
+                     "still_seconds": body.still_seconds or _learned_picture_s(body.genre, ch, orientation)},
         "approvals": {},
         "job": {"state": "idle"},
         **({"episode": episode["record"]} if episode else {}),
@@ -179,13 +182,13 @@ def create(body: NewProject):
     return {"slug": slug}
 
 
-def _learned_picture_s(genre: str, ch: Optional[dict]) -> float:
+def _learned_picture_s(genre: str, ch: Optional[dict], orientation: str) -> float:
     """How long each picture stays on screen: the attention model for this genre and channel (else the default)."""
     if not prefs.value("USE_ATTENTION_MODEL"):
         return float(prefs.value("STILL_SECONDS"))
     try:
         from app.studio import attention
-        return float(attention.cached(genre, (ch or {}).get("id") or "")["picture_s"])
+        return float(attention.cached(genre, (ch or {}).get("id") or "", orientation)["picture_s"])
     except Exception:  # noqa: BLE001
         return config.STILL_SECONDS
 
@@ -208,6 +211,8 @@ def get(slug: str):
     d["branding"] = branding.project_status(d)
     d["spend_gate"] = spend_approval.brief(slug)
     d["advice"] = advisor.review(d)
+    if d.get("review"):
+        d["review"] = fix_gate.review(d)
     d["locks"] = sorted(assets.locks(slug))
     return d
 
@@ -337,11 +342,26 @@ def choose_art_style(slug: str, body: ArtStyle):
     return {"ok": True, "drawn": drawn}
 
 
+def _intro_mode(ch: Optional[dict]) -> str:
+    if not prefs.value("PLAY_INTRO"):
+        return "none"
+    return "channel" if ch and ch.get("intro") else "default"
+
+
 @router.patch("/api/projects/{slug}/settings")
 def update_settings(slug: str, body: Settings):
     _load(slug)
 
     vals = body.model_dump(exclude_none=True)
+    if "orientation" in vals:
+        cur = _load(slug)
+        if vals["orientation"] == frame.of(cur):
+            del vals["orientation"]
+        elif (cur.get("series") or cur.get("part_of") or cur.get("test") or cur.get("image_batch")
+              or any(s.get("image") or s.get("image_status") == "running" for s in storage.all_shots(cur))
+              or (cur.get("job") or {}).get("state") == "running" or cur.get("queue")):
+            raise HTTPException(409, "The orientation can only change before any picture is drawn (and not on a long "
+                                     "video in parts). Make a new video to get the other shape.")
     if "voice" in vals and not voices.is_valid(vals["voice"]):
         raise HTTPException(400, "Unknown voice")
     if "genre" in vals:
@@ -535,6 +555,7 @@ def reopen(slug: str):
                     p["status"] = "done"
             if m.get("stage") in ("review", "done"):
                 m["stage"] = "parts"                      # merge again after the part is approved
+                m["series"].pop("full_video", None)
                 (m.get("approvals") or {}).pop("final", None)
         storage.update(part["id"], fm)
         storage.log(part["id"], f"Part {part['k']} re-opened for editing - merge the parts again after approving it")
@@ -550,6 +571,33 @@ def start_part(slug: str, k: int):
     if why:
         raise HTTPException(409, why)
     return {"slug": series.start_part(slug, k)}
+
+
+@router.post("/api/projects/{slug}/parts/no-full-video")
+def no_full_video(slug: str):
+    """"No long video needed": the long video is complete with its parts. Free, and it can be undone."""
+    d = _load(slug)
+    _require_idle(d)
+    if d.get("kind") != "series":
+        raise HTTPException(409, "This video is not made in parts.")
+    try:
+        series.skip_full_video(slug)
+    except ValueError as e:
+        raise HTTPException(409, str(e)) from e
+    return {"ok": True}
+
+
+@router.post("/api/projects/{slug}/parts/want-full-video")
+def want_full_video(slug: str):
+    d = _load(slug)
+    _require_idle(d)
+    if d.get("kind") != "series":
+        raise HTTPException(409, "This video is not made in parts.")
+    try:
+        series.want_full_video(slug)
+    except ValueError as e:
+        raise HTTPException(409, str(e)) from e
+    return {"ok": True}
 
 
 @router.post("/api/projects/{slug}/parts/merge")

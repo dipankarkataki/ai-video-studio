@@ -228,7 +228,7 @@ def test_bhim_starts_studio_agents_through_the_hub_and_never_twice(studio, monke
     assert r1["ok"] and r1["result"]["task"] == r2["result"]["task"]       # joined, not started twice
     st = bridge.studio_status(ctx)["result"]["tasks"]
     assert any(t["kind"] == "selfcheck" and t["state"] in ("queued", "running") for t in st)
-    assert "selfcheck (" in orchestrator._agents_context()                  # the planner sees it is running
+    assert "selfcheck (" in orchestrator._running_context()                  # the planner sees it is running
     assert not bridge.run_studio_agent(ctx, "nonsense")["ok"]
     gate.set()
 

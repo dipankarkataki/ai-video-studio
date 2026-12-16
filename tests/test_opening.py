@@ -1,11 +1,11 @@
-"""The first 30 seconds: the story starts at 0:00 (cold open before the intro), a new picture every few seconds in the
+"""The first 30 seconds: the story starts right after a short disclaimer, a new picture every few seconds in the
 opening, and mandatory twist markers in the script (from the channel's retention data)."""
 import subprocess
 
 from app.ai import llm
 from app.media import ffmpeg as media
 from app.pipeline.jobs import shots_for
-from app.studio import growth
+from app.studio import branding, growth
 
 
 def _colour(path, t):
@@ -17,19 +17,16 @@ def _colour(path, t):
     return "red" if r > b else "blue"
 
 
-def test_cold_open_plays_the_hook_before_the_intro(tmp_path):
-    main, intro = tmp_path / "main.mp4", tmp_path / "intro.mp4"
-    for path, colour, secs in ((main, "red", 6), (intro, "blue", 2)):
+def test_the_order_is_disclaimer_story_intro_ending(tmp_path):
+    clips = {}
+    for name, colour, secs in (("disc", "blue", 2), ("main", "red", 3), ("intro", "blue", 2), ("outro", "red", 2)):
+        clips[name] = tmp_path / f"{name}.mp4"
         media.run(["-f", "lavfi", "-i", f"color=c={colour}:s=320x180:d={secs}:r=30", "-f", "lavfi",
-                   "-i", f"sine=f=440:d={secs}", "-shortest", *media.V_ENC, *media.A_ENC, str(path)])
+                   "-i", f"sine=f=440:d={secs}", "-shortest", *media.V_ENC, *media.A_ENC, str(clips[name])])
     out = tmp_path / "final.mp4"
-    media.join_with_bumpers(intro, main, None, out, cold_open=3.0)
-    assert abs(media.duration(out) - 8.0) < 0.2                            # nothing lost, nothing doubled
-    assert [_colour(out, t) for t in (1.0, 4.0, 6.5)] == ["red", "blue", "red"]   # hook → intro → the rest
-
-    plain = tmp_path / "plain.mp4"
-    media.join_with_bumpers(intro, main, None, plain)                       # setting off: intro first, as before
-    assert [_colour(plain, t) for t in (1.0, 4.0)] == ["blue", "red"]
+    media.join_with_bumpers([clips["disc"], None], clips["main"], [clips["intro"], clips["outro"]], out)
+    assert abs(media.duration(out) - 9.0) < 0.3                            # nothing lost, nothing doubled
+    assert [_colour(out, t) for t in (1.0, 3.5, 6.0, 8.0)] == ["blue", "red", "blue", "red"]
 
 
 def test_subtitles_and_chapters_follow_the_cold_open(tmp_path):
@@ -64,3 +61,11 @@ def test_beat_sheet_has_the_twist_markers():
     assert "FIRST SURPRISE" in llm.beat_sheet(5, "educational")    # factual videos get factual turns
     assert llm.beat_sheet(1, "horror") == ""                       # Shorts: no beat sheet
     assert "COLD OPEN" in llm.SCRIPT_SYSTEM and "NEVER open with weather" in llm.SCRIPT_SYSTEM
+
+
+def test_an_intro_uploaded_again_as_the_ending_is_the_same_clip(tmp_path):
+    (tmp_path / "intro.mp4").write_bytes(b"clip")
+    (tmp_path / "outro.mp4").write_bytes(b"clip")
+    (tmp_path / "other.mp4").write_bytes(b"else")
+    assert branding.same_clip(tmp_path / "intro.mp4", tmp_path / "outro.mp4")
+    assert not branding.same_clip(tmp_path / "intro.mp4", tmp_path / "other.mp4") and not branding.same_clip(None, None)

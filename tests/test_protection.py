@@ -329,4 +329,13 @@ def test_autopilot_does_not_replace_a_complete_video(studio, long_video):
                                           x["settings"].__setitem__("autopilot", True)) and None)
     autopilot.advance(long_video)
     d = storage.load(long_video)
-    assert not d.get("queue") and sha(final) == before and "finished video" in d["autopilot_note"]
+    assert not d.get("queue") and sha(final) == before and d["settings"]["autopilot"] is False
+    assert any("Create full video" in e["event"] for e in d["log"])
+
+
+def test_autopilot_never_makes_the_full_video_by_itself(studio, long_video):
+    from app.api import autopilot
+    storage.update(long_video, lambda x: x["settings"].__setitem__("autopilot", True))
+    autopilot.advance(long_video)
+    d = storage.load(long_video)
+    assert not d.get("queue") and not assembly.finished_video(d) and d["settings"]["autopilot"] is False

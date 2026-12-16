@@ -169,12 +169,18 @@ function render() {
       k === "scenes" && n ? `<span class="n">${n}</span>` : ""}${k === "overview" && card(d.slug)?.attention ? `<span class="dotn"></span>` : ""}</a>`).join("");
   const g = genreInfo(d.settings.genre);
   const dur = d.final?.duration ? fmtDur(d.final.duration) : `${d.settings.duration_min} min`;
+  const tall = d.settings.orientation === "vertical";      // videos made before the setting existed have none: 16:9
+  document.body.classList.toggle("vertical-video", tall);
+  // the shape can change only while nothing has been drawn (the server checks the same)
+  const canReshape = d.kind !== "series" && !d.part_of && !busy() && !d.test && !d.image_batch
+    && !(d.script?.scenes || []).some((s) => (s.shots || []).some((x) => x.image));
   $("#main").innerHTML = `
     <div id="seriesBar"></div>
     <div class="proj-head"><div class="grow"><h1>${esc(title)}</h1>
       <div class="chips"><span class="tag">${esc(g.label || "")}</span>${d.part_of ? `<span class="tag">Part ${d.part_of.k} of ${d.part_of.n}</span>` : ""}
         ${d.kind === "series" ? `<span class="tag">${d.series.n} parts</span>` : ""}
-        ${d.episode ? `<a class="tag" href="#p/${esc(d.episode.prev)}" title="Continues this video">Episode ${d.episode.n} · «${esc(d.episode.series_title)}»</a>` : ""}<span class="tag">${esc(dur)}</span><span class="tag">16:9</span>
+        ${d.episode ? `<a class="tag" href="#p/${esc(d.episode.prev)}" title="Continues this video">Episode ${d.episode.n} · «${esc(d.episode.series_title)}»</a>` : ""}<span class="tag">${esc(dur)}</span>${canReshape ? `<select id="projShape" class="tag" aria-label="Video orientation">${[["vertical", "Vertical 9:16"], ["horizontal", "Horizontal 16:9"]]
+          .map(([v, l]) => `<option value="${v}" ${(v === "vertical") === tall ? "selected" : ""}>${l}</option>`).join("")}</select>` : `<span class="tag">${tall ? "9:16" : "16:9"}</span>`}
         <span class="tag">${esc(edited(card(d.slug)?.updated))}</span><span class="tag" id="projSpend" style="display:none"></span></div></div></div>
     ${!d.settings.channel_id && d.stage !== "done" && CHANNELS.length ? `<div class="banner">⚠ <span class="grow">No channel assigned - the script, intro, ending and voice use generic defaults.</span>
       <select id="projChannel" ${busy() ? "disabled" : ""}><option value="">Assign channel…</option>${channelChoices().map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("")}</select></div>` : ""}
@@ -195,6 +201,12 @@ function render() {
     if (on && !confirm((d.part_of ? "This is for the whole long video, every part.\n\n" : "") + "Turn Autopilot on? Every step is approved without you, including the paid voice and pictures, and missing sound effects are searched for. It switches off when the video is ready: you approve and upload it.")) return;
     ab.disabled = true;
     try { await api("POST", `/api/projects/${target}/autopilot`, { on }); toast(`Autopilot ${on ? "on" : "off"}`); }
+    catch (e) { toast("⚠️ " + e.message); }
+    refresh(true);
+  };
+  const ps = $("#projShape");
+  if (ps) ps.onchange = async () => {
+    try { await api("PATCH", `/api/projects/${current}/settings`, { orientation: ps.value }); toast(`This video is now ${ps.value}`); }
     catch (e) { toast("⚠️ " + e.message); }
     refresh(true);
   };
@@ -246,16 +258,17 @@ function renderSeriesBar() {
   if (!s) { el.innerHTML = ""; return; }
   const here = data.slug;
   const merged = s.main.stage === "done";
+  const skipped = s.main.full_video_skipped;
   const chip = (p) => p.slug
     ? `<a class="part ${p.slug === here ? "on" : ""}" href="#p/${p.slug}">Part ${p.k} <span class="s ${p.cls}">${esc(p.label)}</span></a>`
     : `<span class="part todo">Part ${p.k} <span class="s">${esc(p.label)}</span></span>`;
   el.innerHTML = `<div class="series-bar"><span class="lbl">🧩 Long video</span>
-      <a class="part ${s.main.slug === here ? "on" : ""}" href="#p/${s.main.slug}">${merged ? "✓ Complete video" : "Whole video"}</a>
+      <a class="part ${s.main.slug === here ? "on" : ""}" href="#p/${s.main.slug}">${merged && !skipped ? "✓ Complete video" : "Whole video"}</a>
       <span class="arrow">›</span>${s.parts.map(chip).join(`<span class="arrow">›</span>`)}
-      ${merged || (card(s.main.slug)?.publish_as || data.series?.publish_as) === "episodes" ? "" : `<span class="arrow">›</span><span class="part ${s.action?.label?.startsWith("Merge") ? "" : "todo"}">🔗 Merge</span>`}
+      ${merged ? "" : `<span class="arrow">›</span><a class="part ${s.action?.label?.startsWith("Create full") ? "" : "todo"}" href="#p/${s.main.slug}">🔗 Full video</a>`}
       <span class="grow"></span>
       ${s.action ? `<button class="primary small" data-action='${esc(JSON.stringify(s.action))}' ${busy() && s.main.slug === here ? "disabled" : ""}>${
-        s.action.label.startsWith("Merge") ? "🔗 " : "▶ "}${esc(s.action.label)}</button>` : ""}</div>
+        s.action.label.startsWith("Create full") ? "🔗 " : "▶ "}${esc(s.action.label)}</button>` : ""}</div>
     ${nextPartCta(s)}`;
 }
 

@@ -125,9 +125,11 @@ function route() {
   if (r === "runs") return renderRunsPage();
   if (r === "grow") return renderGrowPage();
   if (r === "publish") return renderPublishPage();
+  if (r === "earnings") return renderEarningsPage();
   if (r === "story" && a) return renderStoryPage(a);
   if (r === "reference") return renderReferencePage(a);
   if (r === "library") return renderLibraryPage(a || "all");
+  if (r === "knowledge") return renderKnowledgePage();
   if (r === "settings") return renderSettingsPage(a);
   if (r === "channels") { setTop([["Channels"]], `<button class="primary" id="addChannel">＋ Add channel</button>`); return renderChannelsPage(); }
   if (r === "agents") return renderAgentsAndTools();
@@ -194,8 +196,8 @@ function openPalette() {
   pal.hidden = false;
   const input = $("#palInput");
   input.value = "";
-  const pages = [["💬 Chat with BHIM", "#chat"], ["⊕ New video", "#new"], ["🎬 Study a video", "#reference"], ["📈 Grow - analytics, ideas, playbook", "#grow"], ["🚀 Publish - ready to upload", "#publish"], ["▦ Projects", "#projects"], ["≣ Runs & queue", "#runs"],
-    ["📺 Channels", "#channels"], ["🗂 Library", "#library"], ["🗑 Trash", "#library/trash"], ["🤖 Agents & tools", "#agents"], ["📡 Tracking - agents, failures, chat history", "#tracking"], ["📜 Guidelines - every instruction the AI follows", "#guidelines"], ["🌐 Remote access - pair devices", "#remote"], ["🩺 Studio Doctor", "#doctor"],
+  const pages = [["💬 Chat with BHIM", "#chat"], ["⊕ New video", "#new"], ["🎬 Study a video", "#reference"], ["📈 Grow - analytics, ideas, playbook", "#grow"], ["🚀 Publish - ready to upload", "#publish"], ["💰 Earnings - revenue and monetization", "#earnings"], ["▦ Projects", "#projects"], ["≣ Runs & queue", "#runs"],
+    ["📺 Channels", "#channels"], ["🗂 Library", "#library"], ["📚 Knowledge - your own research library", "#knowledge"], ["🗑 Trash", "#library/trash"], ["🤖 Agents & tools", "#agents"], ["📡 Tracking - agents, failures, chat history", "#tracking"], ["📜 Guidelines - every instruction the AI follows", "#guidelines"], ["🌐 Remote access - pair devices", "#remote"], ["🩺 Studio Doctor", "#doctor"],
     ["⚙ Settings", "#settings"], ["💰 Usage & spend", "#settings/usage"], ["🩺 System check", "#settings/system"]];
   let sel = 0;
   const items = () => {

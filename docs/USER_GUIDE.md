@@ -106,6 +106,49 @@ Pick a genre when you create a video: 🙏 Devotional, 📚 Educational, 🏛️
 - **Research:** factual genres (devotional, educational, history, motivational) research the web first. Stories (horror, comedy, fantasy…) skip it. You can override this with the checkbox.
 - **Background sounds:** see below.
 
+## Claude as your operator
+Claude can run the studio for you: look, make videos, approve steps, instruct BHIM, upload and change settings.
+
+- **Claude Code** (IDE or terminal): open this folder. The first time, it asks to use the `video-studio` server
+  (from `.mcp.json`) - allow it.
+- **Claude Desktop**: add to its config file (Settings → Developer → Edit Config), with your real folder path:
+
+      {"mcpServers": {"video-studio": {"command": "/path/to/hindi-video-studio/.venv/bin/python",
+                                       "args": ["/path/to/hindi-video-studio/scripts/studio_mcp.py"]}}}
+
+The studio must be running (`./run.sh`). Then say what you want, e.g. *"Make a 2-minute horror Short for OG Virtual
+Box and show me the script before approving it."*
+
+**What protects your money and channel:** Claude's own permission prompt (keep it on for the tools that act:
+`studio_create_video`, `studio_approve`, `studio_instruct`, `studio_call`; the others only read), and the studio's
+checks. **Settings → Stop at the budget** is the hard limit: while it is off, budgets only warn.
+
+## Vertical or horizontal
+New videos are **vertical (9:16)**, for Shorts and Reels. Change the studio's default in **Settings → Video defaults →
+Video orientation**, give a channel its own under **Channels → Defaults**, or pick the shape on **New video**. A video
+keeps its shape for life; the project header can change it only while no picture has been drawn. Videos made before this
+setting are horizontal (16:9).
+
+- YouTube treats a vertical video as a Short only up to **3 minutes**; a longer one gets a note on the review step.
+- A horizontal intro or ending is left out of a vertical video. Upload vertical clips on the channel.
+- The studio learns the two shapes apart: predictions, attention timing and length or pacing lessons from horizontal
+  videos are never applied to vertical ones.
+
+## 💰 Earnings
+The sidebar's **Earnings** page shows, for the selected channel (or all):
+
+- **Revenue** exactly as YouTube reports it (US$): last 28 days, 12 months, each month, top earning videos and countries,
+  and the 12 months minus the studio's AI spend. It needs **Reconnect to see earnings** once (read-only permission), and
+  YouTube reports money only for channels in the Partner Program. Nothing is estimated in its place.
+- **Road to monetization:** where you stand on each tier, the date your pace of the last 28 days gets there (or "not at
+  this pace"), the daily pace that would, and how many videos like your average that means. The figures are counted from
+  YouTube Analytics; the official count is on YouTube Studio's Earn tab. The thresholds are in
+  `app/studio/earnings.py` with the date they were checked.
+
+## Long videos without a full video
+When every part is approved you can press **No long video needed**: the long video moves to **Complete** with its parts
+(published one by one), nothing is made or deleted, and **I want the full video after all** undoes it.
+
 ## Channels
 
 **📺 Channels**, in the navigation dropdown, stores a profile per YouTube channel:

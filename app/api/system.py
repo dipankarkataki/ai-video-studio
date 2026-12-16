@@ -38,7 +38,7 @@ def system():
         "veo_price_per_second": config.VEO_PRICE_PER_SECOND,
         "stills_mode": config.STILLS_MODE,
         "economy_batches": config.ECONOMY_BATCHES,
-        "prefs": {k: prefs.value(k) for k in ("IMAGE_MODE_DEFAULT", "DEFAULT_UPLOAD_PRIVACY", "LONG_VIDEO_MODE",
+        "prefs": {k: prefs.value(k) for k in ("IMAGE_MODE_DEFAULT", "DEFAULT_UPLOAD_PRIVACY", "LONG_VIDEO_MODE", "VIDEO_ORIENTATION",
                                               "USE_ATTENTION_MODEL")},
         "still_seconds": config.STILL_SECONDS,
         "genres": genres.public(),

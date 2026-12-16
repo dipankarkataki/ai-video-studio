@@ -8,7 +8,8 @@ import pytest
 from app import db
 from app.ai import llm
 from app.intelligence import amendments, calibration, evaluate, models, retrieval
-from app.studio import guidelines, storage, youtube
+from app.pipeline import script as script_step
+from app.studio import growth, guidelines, storage, youtube
 from test_pe31 import web  # noqa: F401 - a pytest fixture
 # ruff: noqa: F811
 
@@ -30,9 +31,9 @@ def channel(monkeypatch, misses, predicted=50.0):
 # ------------------------------------------------------------------ T26
 
 def test_too_few_videos_show_the_error_but_correct_nothing(studio, monkeypatch):
-    channel(monkeypatch, [-10] * (calibration.ENOUGH - 1))
+    channel(monkeypatch, [-10] * (calibration.EARLY - 1))
     got = calibration.report()
-    assert got["videos"] == 9 and got["error"] == 10 and got["shift"] is None and got["state"] == "not enough videos"
+    assert got["videos"] == 2 and got["error"] == 10 and got["shift"] is None and got["state"] == "not enough videos"
     assert calibration.correct(50, got) is None and calibration.raise_concern(got) is False
 
 
@@ -46,6 +47,30 @@ def test_a_steady_miss_is_corrected_shown_with_its_sample_and_raised(studio, mon
     assert len(concerns) == 1 and concerns[0]["count"] == 1 and "higher" in concerns[0]["concern"] and "10 videos" in concerns[0]["evidence"]
     assert guidelines.version("script.reviewer") == 0                    # noted, not changed
     assert storage.load("v000")["prediction"]["avg_view_percent"] == 50  # what was predicted stays
+
+
+def test_a_few_videos_give_an_early_estimate_that_is_not_raised_yet(studio, monkeypatch):
+    channel(monkeypatch, [-27, -15, -14])
+    got = calibration.report()
+    assert got["state"] == "early estimate" and got["shift"] == -15 and calibration.correct(54, got) == 39
+    assert calibration.raise_concern(got) is False and growth.report_card()["prediction_bias"] == -18.7
+    text = script_step._calibration({"settings": {}})
+    assert "15 points too high" in text and "stricter" in text and "corrects that number itself" in text
+
+
+def test_videos_hardly_anyone_saw_do_not_count_and_a_new_channel_borrows(studio, monkeypatch):
+    channel(monkeypatch, [-10, -10, -10, -40])
+    seen = youtube.data()["videos"]
+    for v, views in zip(seen, (600, 90, 75, 3)):
+        v["a"]["views"] = views
+    for i in range(4):
+        storage.update(f"v{i:03d}", lambda d: d["settings"].__setitem__("channel_id", "old"))
+    got = calibration.report("new")
+    assert got["videos"] == 3 and got["all_channels"] and got["shift"] == -10
+
+
+def test_the_checker_is_told_to_flag_what_loses_viewers():
+    assert "ALSO FLAG WHAT LOSES VIEWERS" in llm.REVIEW_SYSTEM and "overall score is below 75" in llm.REVIEW_SYSTEM
 
 
 def test_a_correction_that_would_not_help_is_not_offered(studio, monkeypatch):

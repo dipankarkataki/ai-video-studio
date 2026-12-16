@@ -6,7 +6,7 @@ function showNew() { location.hash = "#new"; }
 const TEMPLATES = [
   { id: "episode", title: "Next episode", sub: "Continue a story · same characters & look" },
   { id: "long", title: "Long story", sub: "30–120 min · one video, made in parts", minutes: 45 },
-  { id: "short", title: "Short story", sub: "1–3 min · 16:9", minutes: 3 },
+  { id: "short", title: "Short story", sub: "1–3 min", minutes: 3 },
   { id: "explainer", title: "Explainer", sub: "5–10 min · facts checked", minutes: 8, genre: "educational", research: true },
   { id: "script", title: "From my script", sub: "Your words, used as written", own: true },
 ];
@@ -74,6 +74,9 @@ function renderNewVideo(tplId, fromSlug) {
             <option value="conversational">Conversational Hindi</option><option value="hinglish">Hinglish</option><option value="shuddh">Shuddh / formal Hindi</option></select></div>
           <div class="frow"><label for="nVoice">Narrator</label><div class="row" style="flex-wrap:nowrap"><select id="nVoice" class="grow"></select>
             <button class="small" id="previewVoice">▶ Hear</button></div></div>
+          <div class="frow"><label for="nShape">Shape</label><div><select id="nShape">
+            <option value="vertical">Vertical 9:16 - Shorts, Reels</option><option value="horizontal">Horizontal 16:9 - normal YouTube</option></select>
+            <div class="meta" id="nShapeHint"></div></div></div>
           <div class="frow"><label>Length</label><div class="row"><div class="chipset" id="lenChips">${LENGTHS.map((m) => `<button data-len="${m}">${m} min</button>`).join("")}
             <input id="nDur" type="number" min="0.5" max="120" step="0.5" placeholder="custom" title="minutes"></div><span class="meta" id="nWords"></span><div id="attHint" class="att-hint"></div></div></div>
           <div class="frow"><label for="nMode">Story type</label><div>
@@ -136,6 +139,8 @@ function renderNewVideo(tplId, fromSlug) {
     const pm = $("#partsMode");
     if (pm) pm.hidden = parts < 2;
     const research = $("#nResearch").checked;
+    $("#nShapeHint").textContent = $("#nShape").value === "vertical" && m > 3
+      ? "Over 3 minutes YouTube shows a vertical video as a normal video, not a Short." : "";
     newVideoEstimate(m, $("#nGenre").value, research);       // also fills "Estimated AI cost"
     if ($("#nStill")) $("#nStill").onchange = update;
   $$("[name=partsMode]").forEach((r) => (r.onchange = update));
@@ -221,7 +226,7 @@ function renderNewVideo(tplId, fromSlug) {
     const box = $("#attHint");
     if (!box || st.own) { if (box) box.innerHTML = ""; return; }
     try {
-      const m = await api("GET", `/api/attention?genre=${encodeURIComponent(genre().id)}&channel_id=${encodeURIComponent(chSel?.value || "")}`);
+      const m = await api("GET", `/api/attention?genre=${encodeURIComponent(genre().id)}&channel_id=${encodeURIComponent(chSel?.value || "")}&shape=${$("#nShape").value}`);
       box.innerHTML = `⏱ Recommended for ${esc(genreInfo(m.genre).label.replace(/^\S+\s/, ""))}: <b>${m.total_min} min</b>
         <span class="meta">(${esc(m.evidence.confidence)} confidence · scenes ~${m.scene_s}s · pictures ~${m.picture_s}s)</span>
         <button class="small ghost" id="attUse">Use</button><button class="small ghost" id="attWhy">why?</button>`;
@@ -266,6 +271,7 @@ function renderNewVideo(tplId, fromSlug) {
     const c = CHANNELS.find((x) => x.id === chSel.value);
     localStorage.setItem("lastChannel", chSel.value);
     pickCast(chSel.value);
+    $("#nShape").value = c?.orientation || SYS.prefs?.VIDEO_ORIENTATION || "vertical";     // the channel's, else Settings
     $("#fromCh").textContent = c ? `From ${c.name}` : "";
     if (!c) { $("#channelInfo").textContent = "No channel: the script, title and thumbnail are written for anyone interested in the topic."; return update(); }
     if (c.genre) setGenre(c.genre);
@@ -282,6 +288,7 @@ function renderNewVideo(tplId, fromSlug) {
   $("#nDur").oninput = update;
   $("#nGenre").onchange = () => { renderMix(); renderStyles(); genreChanged(); };
   $("#nVoice").onchange = update;
+  $("#nShape").onchange = () => { update(); showAttention(); };
   $("#nResearch").onchange = update;
   chSel.onchange = applyChannel;
   $("#nScript").oninput = () => setOwn($("#nScript").value);
@@ -364,7 +371,7 @@ function renderNewVideo(tplId, fromSlug) {
     try {
       const r = await api("POST", "/api/projects", {
         topic, duration_min: script ? null : dur, script_text: script || null, language_style: $("#nStyle").value,
-        genre: genre().id, art_style: st.art || "", research: $("#nResearch").checked, channel_id: chSel.value || null,
+        genre: genre().id, orientation: $("#nShape").value, art_style: st.art || "", research: $("#nResearch").checked, channel_id: chSel.value || null,
         audience: $("#nAud").value, notes: $("#nNotes").value, voice: $("#nVoice").value,
         continue_from: st.tpl === "episode" && st.prev ? st.prev.slug : null,
         still_seconds: $("#nStill") ? +$("#nStill").value : null,

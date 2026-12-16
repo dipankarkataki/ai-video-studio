@@ -23,6 +23,7 @@ from app.ai import batch_images, picture_memory
 from app.core import cancel, costs, logs
 from app.core.config import GEMINI_IMAGE_MODEL
 from app.core.errors import NeedsYou
+from app.media import frame
 from app.pipeline.jobs import _log, _p, _progress
 from app.studio import assets, storage
 
@@ -45,7 +46,7 @@ def fingerprint(d: dict, slug: str, shot: dict) -> str:
     """What exactly was asked for: the same words, reference pictures, shape and size."""
     from app.pipeline import images
     out = storage.image_file(slug, shot)
-    return picture_memory.key(GEMINI_IMAGE_MODEL, images._shot_prompt(d, shot, shot["image_prompt_en"]), "16:9",
+    return picture_memory.key(GEMINI_IMAGE_MODEL, images._shot_prompt(d, shot, shot["image_prompt_en"]), frame.aspect(d),
                               images._image_refs(d, slug, shot, out), images.detail_for(d, shot))
 
 
@@ -233,13 +234,13 @@ def _mark(slug: str, shot_id: str, out, fp: Optional[str]) -> None:
     storage.update(slug, fn)
 
 
-def _record(slug: str, rec: dict, name: str, shot: dict, out, prompt: str) -> None:
+def _record(slug: str, rec: dict, name: str, shot: dict, out, prompt: str, aspect: str = "16:9") -> None:
     """The asset record of a picture a batch delivered. Collecting it again adds nothing."""
     hold = costs.batch_hold(name)
     with assets.about(shot=shot["id"], scene=shot.get("scene"), purpose="shot picture"):
         assets.recorded("picture", out, {"id": f"batch:{rec.get('intent') or name}:{shot['id']}", "kind": "batch", "batch": name,
                                          "ledger": [hold["hold_id"]] if hold else [], "shared_by": len(rec.get("ids", [])) or 1},
-                        prompt, GEMINI_IMAGE_MODEL, {"aspect": "16:9"})
+                        prompt, GEMINI_IMAGE_MODEL, {"aspect": aspect})
 
 
 def _collect(slug: str, rec: dict, name: str, status: dict) -> Settled:
@@ -275,8 +276,8 @@ def _collect(slug: str, rec: dict, name: str, status: dict) -> Settled:
             if shot and not held and shot.get("image_status") != "done" and (not sent or now == sent):
                 out = storage.image_file(slug, shot)
                 assets.keep(out)
-                batch_images.save_png(data, out)
-                _record(slug, rec, name, shot, out, images._shot_prompt(d, shot, shot["image_prompt_en"]))
+                batch_images.save_png(data, out, frame.aspect(d))
+                _record(slug, rec, name, shot, out, images._shot_prompt(d, shot, shot["image_prompt_en"]), frame.aspect(d))
                 _mark(slug, sid, out, sent or now)
                 state = "saved"
                 saved.append(sid)
@@ -284,8 +285,8 @@ def _collect(slug: str, rec: dict, name: str, status: dict) -> Settled:
                 stem = storage.shot_stem(shot) if shot else f"shot-{sid}"
                 out = _p(slug) / "images" / "kept" / f"{stem}-batch-{(rec.get('intent') or 'old')[:8]}.png"
                 assets.keep(out)
-                batch_images.save_png(data, out)
-                _record(slug, rec, name, shot or {"id": sid}, out, "")     # the words sent for it are no longer known
+                batch_images.save_png(data, out, frame.aspect(d))
+                _record(slug, rec, name, shot or {"id": sid}, out, "", frame.aspect(d))     # the words sent for it are no longer known
                 state = "kept"
                 kept.append(out.name)
             if sent:

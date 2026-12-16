@@ -294,6 +294,7 @@ function bindInsight() {
 // ---------------------------------------------------------------- attention timing (learned per genre)
 
 let ATT = null;
+let ATT_SHAPE = "";      // "" = the shape the channel makes now
 
 function growAttention() {
   if (!ATT) return acc("att", "⏱ Attention timing", null, `<div class="meta">Loading…</div>`);
@@ -301,7 +302,9 @@ function growAttention() {
       <td>${esc(genreInfo(m.genre).label)}</td><td><b>${m.total_min}</b> min</td><td>${m.scene_s} s</td><td>${m.picture_s} s</td><td>${m.beat_s} s</td>
       <td><span class="pill ${{ high: "ok", medium: "wait", low: "" }[m.evidence.confidence]}">${esc(m.evidence.confidence)}</span> <span class="meta">length: ${m.own_videos} videos · pacing: ${m.evidence.pacing ? `${esc(m.evidence.pacing.status)}, ${m.evidence.pacing.videos} videos, ${m.evidence.pacing.scenes} scenes (${esc(m.evidence.pacing.confidence)})` : "not recomputed yet"}</span></td>
       <td class="open-hint">why ›</td></tr>`).join("");
-  return acc("att", "⏱ Attention timing", null, `<div class="meta">How long a video, a scene and a picture should be for this channel - learned from your retention data and
+  return acc("att", "⏱ Attention timing", null, `<div class="seg" style="margin-bottom:8px">${["vertical", "horizontal"].map((s) =>
+      `<button data-attshape="${s}" class="${ATT.shape === s ? "on" : ""}">${s === "vertical" ? "Vertical 9:16" : "Horizontal 16:9"}</button>`).join("")}</div>
+    <div class="meta">Each shape is learned from its own videos only. How long a video, a scene and a picture should be for this channel - learned from your retention data and
       what the top videos of each genre do now. New videos use it automatically (scene length for the script, picture time and framing cuts for the edit).</div>
     <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Genre</th><th>Video</th><th>Scene</th><th>Picture</th><th>New framing every</th><th>Based on</th><th></th></tr></thead>
       <tbody>${rows}</tbody></table></div>
@@ -310,12 +313,13 @@ function growAttention() {
 }
 
 async function loadAttention() {
-  try { ATT = await api("GET", "/api/attention"); } catch { ATT = null; return; }
+  try { ATT = await api("GET", `/api/attention?shape=${ATT_SHAPE}`); } catch { ATT = null; return; }
   const box = $('details[data-acc="att"]');
   if (box) { const tmp = document.createElement("div"); tmp.innerHTML = growAttention(); box.replaceWith(tmp.firstElementChild); bindAttention(); }
 }
 
 function bindAttention() {
+  $$("[data-attshape]").forEach((b) => (b.onclick = () => { ATT_SHAPE = b.dataset.attshape; loadAttention(); }));
   $$("[data-att]").forEach((r) => (r.onclick = () => {
     const m = ATT.genres[r.dataset.att];
     openDetail(`⏱ ${esc(genreInfo(m.genre).label)}`, `<div class="kpis">${[["video", m.total_min + " min"], ["scene", m.scene_s + " s"],

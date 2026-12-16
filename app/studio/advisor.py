@@ -12,7 +12,7 @@ import time
 from typing import List, Optional
 
 from app.core import config, costs
-from app.studio import genres, storage
+from app.studio import fixes, genres, storage
 
 LATIN_WORD = re.compile(r"[A-Za-z][A-Za-z'\-]{2,}")
 LONG_SCENE_WORDS = 130          # longer than this → one picture on screen for ~1 minute
@@ -59,6 +59,19 @@ def _protect_own_words(tips: list) -> None:
             t["detail"] = f"{t['detail']} This is about your whole script: edit it by hand if you agree.".strip()
 
 
+def _drop_asked(tips: list, d: dict) -> None:
+    """One paid attempt per point, for every button that asks for a rewrite (the rule checks too)."""
+    revisions = d.get("revisions") or []
+    for t in tips:
+        a = t["action"]
+        if not a or not a["url"].endswith("/script/revise"):
+            continue
+        asked = fixes.points((a["body"] or {}).get("feedback", ""))
+        if all(fixes.tried(revisions, scene, text) for scene, text in asked):
+            t["action"] = None
+            t["detail"] = f"{t['detail']} {fixes.TRIED}".strip()
+
+
 def review(d: dict) -> List[dict]:
     """All current suggestions for this project, most important first."""
     slug, s, stage = d["slug"], d.get("settings") or {}, d.get("stage")
@@ -101,9 +114,9 @@ def review(d: dict) -> List[dict]:
             _tip(tips, "info", f"Part {nxt} can be started now",
                  "It continues from the previous part and keeps the same voices, characters and look.",
                  _a(f"▶ Start part {nxt}", "POST", f"{P}/parts/{nxt}/start"), "series-next")
-        if series.can_merge(d) is None:
-            _tip(tips, "info", "All parts are approved - merge them into the complete video", "",
-                 series.merge_action(d, "🔗 Merge all parts", "Merge all parts into one video?"),
+        if series.can_merge(d) is None and not series.is_episodes(d.get("series")):
+            _tip(tips, "info", "All parts are approved - you can create the full video", "",
+                 series.merge_action(d, "🔗 Create full video", "Create the full video? The parts are joined on your computer. Its upload title, description and thumbnail use a small paid AI call."),
                  "series-merge")
 
     # ---- research
@@ -227,18 +240,19 @@ def review(d: dict) -> List[dict]:
              key="thumb-text")
 
     # ---- AI review of the current draft
-    r = d.get("review") or {}
+    r = fixes.review(d)
     if r and r.get("version") == d.get("script_version") and stage in ("script", "voice"):
         issues = r.get("issues", [])
         fixable = stage == "script"          # a draft can be revised until it is approved
         for i, x in enumerate(issues):
             where = f"Scene {x['scene_id']}: " if x.get("scene_id") else ""
+            note = fixes.STALE if x["stale"] else fixes.TRIED if x["tried"] else ""
             _tip(tips, {"important": "warn", "warn": "warn"}.get(x["severity"], "info"),
-                 f"{where}{x['problem']}", f"Suggestion: {x['suggestion']}",
+                 f"{where}{x['problem']}", f"Suggestion: {x['suggestion']} {note}".strip(),
                  _a("Apply", "POST", f"{P}/script/revise", _scoped(_fix_request([x]), [x.get("scene_id")]),
                     confirm="Rewrite only " + (f"scene {x['scene_id']}" if x.get("scene_id") else "the script as a whole")
                     + " with this suggestion? Everything else stays as it is.")
-                 if fixable else None, key=f"ai-{i}")
+                 if fixable and not note else None, key=f"ai-{i}")
         rounds = len(d.get("revisions") or [])
         if fixable and not any(x["severity"] != "info" for x in issues):
             _tip(tips, "fixed", "The check found nothing that needs fixing",
@@ -248,7 +262,10 @@ def review(d: dict) -> List[dict]:
             _tip(tips, "info", f"This is draft {d.get('script_version')} after {rounds} rewrites",
                  "Each rewrite can change things that were already right. If the draft is close, approve it and fix "
                  "the last points by hand or with the Video Assistant.", key="diminishing")
-        pool = [x for x in issues if x.get("scene_id")] if own else issues
+        pool = [x for x in issues if (x.get("scene_id") or not own) and not x["stale"] and not x["tried"]]
+        if fixable and any(x["stale"] for x in issues):
+            _tip(tips, "info", "You changed the draft after this check", "Check it again to see what still applies.",
+                 _a("Check this draft", "POST", f"{P}/review-script"), "recheck")
         if fixable and len(pool) > 1:
             _tip(tips, "warn" if any(x["severity"] != "info" for x in pool) else "info",
                  f"Apply all {len(pool)} suggestions in one revision",
@@ -296,6 +313,7 @@ def review(d: dict) -> List[dict]:
 
     if own:
         _protect_own_words(tips)
+    _drop_asked(tips, d)
 
     revise = [t for t in tips if t["action"] and t["action"]["url"].endswith("/script/revise")
               and not (t["key"].startswith("ai-") and t["key"] != "ai-all" and any(x["key"] == "ai-all" for x in tips))]

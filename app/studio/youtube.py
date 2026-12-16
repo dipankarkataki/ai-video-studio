@@ -2,7 +2,7 @@
 
 Security: the OAuth client secret and the tokens stay in workspace/youtube/ (git-ignored, readable only by you) and
 are only ever sent to Google's own servers (accounts.google.com, oauth2.googleapis.com, googleapis.com). Nothing is
-logged or shown in the UI except the channel's name. Read-only scopes: the studio can't change your channel.
+logged or shown in the UI except the channel's name. The studio can read your figures (revenue included), and upload; it can't edit or delete.
 
 Several Google logins: a "Personal" OAuth client only works for the login that created it, so every connected channel
 keeps the client it signed in with. Adding another login's client never signs the other channels out.
@@ -39,8 +39,10 @@ from app.core.config import ROOT
 DIR = ROOT / "workspace" / "youtube"
 SCOPES = ["https://www.googleapis.com/auth/youtube.readonly",
           "https://www.googleapis.com/auth/yt-analytics.readonly",
-          "https://www.googleapis.com/auth/youtube.upload"]   # upload videos + set thumbnails (can't delete or edit others)
+          "https://www.googleapis.com/auth/youtube.upload",   # upload videos + set thumbnails (can't delete or edit others)
+          "https://www.googleapis.com/auth/yt-analytics-monetary.readonly"]   # read the revenue reports (Earnings page)
 UPLOAD_SCOPE = SCOPES[2]
+MONEY_SCOPE = SCOPES[3]
 AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"  # noqa: S105 - a public endpoint, not a secret
 REVOKE = "https://oauth2.googleapis.com/revoke"
@@ -223,6 +225,11 @@ def accounts() -> List[dict]:
     return out
 
 
+def has_money_scope(cid: str) -> bool:
+    """Was the channel's sign-in given permission to read revenue? (Older sign-ins need one reconnect.)"""
+    return MONEY_SCOPE in ((_read(f"accounts/{cid}.json") or {}).get("scope") or "")
+
+
 def set_primary(cid: str) -> None:
     t = _read(f"accounts/{cid}.json")
     if not t:
@@ -327,7 +334,28 @@ def _iso_seconds(d: str) -> int:
     return dd * 86400 + h * 3600 + mi * 60 + s
 
 
-def _videos(uploads: str, limit: int = 200) -> List[dict]:
+def _shape(item: dict) -> Optional[str]:
+    """"vertical" or "horizontal" from the file's pixels (only the owner can read them); None when YouTube doesn't say."""
+    st = (((item.get("fileDetails") or {}).get("videoStreams")) or [{}])[0]
+    w, h = st.get("widthPixels"), st.get("heightPixels")
+    if not w or not h:
+        return None
+    if st.get("rotation") in ("clockwise", "counterClockwise"):
+        w, h = h, w
+    return "vertical" if h >= w else "horizontal"
+
+
+def _details(ids: str, own: bool) -> list:
+    basic = "snippet,statistics,contentDetails"
+    if own:
+        try:
+            return _get(f"{DATA_API}/videos", part=basic + ",status,fileDetails", id=ids).get("items", [])
+        except RuntimeError as e:       # without them the sync still works; shapes then come from the studio's projects
+            log.info("video file details not available: %s", str(e)[:150])
+    return _get(f"{DATA_API}/videos", part=basic, id=ids).get("items", [])
+
+
+def _videos(uploads: str, limit: int = 200, own: bool = False) -> List[dict]:
     ids, token = [], None
     while len(ids) < limit:
         r = _get(f"{DATA_API}/playlistItems", part="contentDetails", playlistId=uploads, maxResults=50, pageToken=token)
@@ -337,13 +365,15 @@ def _videos(uploads: str, limit: int = 200) -> List[dict]:
             break
     out = []
     for i in range(0, len(ids), 50):
-        r = _get(f"{DATA_API}/videos", part="snippet,statistics,contentDetails", id=",".join(ids[i:i + 50]))
-        for v in r.get("items", []):
+        for v in _details(",".join(ids[i:i + 50]), own):
             st, sn = v.get("statistics", {}), v["snippet"]
             secs = _iso_seconds(v["contentDetails"].get("duration", ""))
             out.append({"id": v["id"], "title": sn["title"], "published": sn["publishedAt"][:10],
                         "thumb": (sn.get("thumbnails", {}).get("medium") or {}).get("url", ""),
-                        "tags": sn.get("tags", [])[:20], "duration": secs, "short": secs <= 60,
+                        "tags": sn.get("tags", [])[:20], "duration": secs, "shape": _shape(v),
+                        # a Short is a tall or square video of up to 3 minutes; unknown shape: the old 60 s rule
+                        "short": (_shape(v) == "vertical" and secs <= 180) if _shape(v) else secs <= 60,
+                        "privacy": (v.get("status") or {}).get("privacyStatus"),
                         "views": int(st.get("viewCount", 0)), "likes": int(st.get("likeCount", 0)),
                         "comments": int(st.get("commentCount", 0))})
     return out
@@ -532,7 +562,7 @@ def _sync(progress=None) -> dict:
     say("Reading your channel…")
     ch = channel_info()
     say("Listing your videos…")
-    vids = _videos(ch["uploads"])
+    vids = _videos(ch["uploads"], own=True)
     today = date.today()
     say("Pulling views, watch time and % watched per video…")
     per = {r["video"]: r for r in _safe("video metrics", lambda: _report(

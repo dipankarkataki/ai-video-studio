@@ -2,6 +2,7 @@
 from PIL import Image
 
 from app.ai import gemini
+from app.pipeline import publish
 from app.studio import part_labels, storage
 from conftest import IMAGE_CALLS, fake_script
 from test_assets import approve_to_the_end, web  # noqa: F401
@@ -32,7 +33,7 @@ def test_a_picture_in_the_project_can_be_chosen(studio, web, monkeypatch):
         assert web.post(url, json={"path": bad}).status_code == 404
     assert web.post(url, json={"path": "uploads/new.png"}).status_code == 200
     with Image.open(root / "publish" / "thumbnail-title.jpg") as img:
-        assert img.size == (1280, 720) and img.getpixel((5, 5))[1] > 180
+        assert img.size == (720, 1280) and img.getpixel((5, 5))[1] > 180
     assert any(f.read_bytes() == before for f in (root / "takes" / "publish").glob("thumbnail-title-*.jpg"))
     assert len(IMAGE_CALLS) == calls                                                            # free
     earlier = web.get(f"{url}-choices").json()["choices"]                                       # the replaced one too
@@ -60,3 +61,10 @@ def test_an_episode_is_named_like_a_web_series(studio):
     assert part_labels.named({"topic": "चंद्रताल - Episode 3"}, "झील का आईना | भाग 1") == "चंद्रताल | एपिसोड 3: झील का आईना"
     assert part_labels.named({"topic": "make episode 2 about owls"}, "उल्लू") is None
     assert part_labels.named({"topic": "उल्लू"}, "रात") is None
+
+
+def test_the_thumbnail_of_an_episode_says_only_the_episode_and_part(studio):
+    storage.create_project("show", {"topic": "चंद्रताल - एपिसोड 2: फुरबा का श्राप", "series": {"publish_as": "episodes"}})
+    d = {"topic": "x", "part_of": {"id": "show", "k": 1, "n": 2}, "settings": {}, "script": {"title_hi": "रात"}}
+    short = "एपिसोड 2: फुरबा का श्राप • भाग 1"
+    assert publish._thumbnail_text(d) == short == part_labels.title(d, short)        # and a redraw keeps it so

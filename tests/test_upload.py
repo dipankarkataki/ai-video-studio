@@ -142,3 +142,18 @@ def test_attached_files_and_youtube_uploads_no_longer_share_one_key(studio):
     d = storage.load("old")
     assert [a["id"] for a in d["attachments"]] == ["a1", item["id"]] and d["uploads"]["video"]["video_id"] == "abc"
     assert assistant._upload(d, item["id"])["name"] == "n.txt"
+
+
+# 20 tags YouTube refused ("invalid video keywords"): 461 letters, but 520 the way it counts them
+def test_tags_are_counted_as_youtube_counts_them_and_the_upload_fits(ready, monkeypatch):
+    assert uploader.tags_size(["Foo", "Foo Baz"]) == 3 + 1 + 7 + 2
+    long = [f"tag number {i:02} about this story" for i in range(25)]
+    assert sum(map(len, long[:16])) <= 500 < uploader.tags_size(long[:16])     # fine by letters, refused by YouTube
+    storage.update(ready, lambda x: x["final"]["youtube"].update(tags=["<bad>, tag", "Owl", "owl", *long]))
+    yt = FakeYouTube()
+    monkeypatch.setattr(uploader.requests, "post", yt.post)
+    monkeypatch.setattr(uploader.requests, "put", yt.put)
+    uploader.upload(ready, "private")
+    sent = yt.meta["snippet"]["tags"]
+    assert uploader.tags_size(sent) <= 500 and sent[:2] == ["bad tag", "Owl"] and len(sent) > 10
+    assert not any(c in t for t in sent for c in '<>,"')

@@ -121,12 +121,13 @@ def thumbnail_check(image: Path, titles: List[str], promise: str = "") -> dict:
     from app.ai import gemini
     from app.core.config import GEMINI_FAST_MODEL
     big = Image.open(image).convert("RGB")
-    small = big.resize((320, 180))
+    tall = big.height > big.width
+    small = big.resize((180, 320) if tall else (320, 180))
     opts = "\n".join(f"{i}: {t}" for i, t in enumerate(titles))
     try:
         resp = gemini._retry(lambda: gemini.client().models.generate_content(
             model=GEMINI_FAST_MODEL,
-            contents=["Thumbnail at full size:", big.resize((1280, 720)), "Same thumbnail as seen on a phone feed:", small,
+            contents=["Thumbnail at full size:", big.resize((720, 1280) if tall else (1280, 720)), "Same thumbnail as seen on a phone feed:", small,
                       "You are a YouTube packaging expert for Hindi channels. Judge the thumbnail like a viewer "
                       "scrolling on a phone: one clear subject, a strong readable emotion, high contrast, curiosity, "
                       "no clutter, nothing misleading. Then score each title option paired with this thumbnail "

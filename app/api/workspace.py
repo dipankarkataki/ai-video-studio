@@ -8,6 +8,7 @@ from typing import List, Optional
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
+from app.media import frame
 from app.ai import llm
 from app.api.deps import _load, _require_idle
 from app.bhim import store as bstore
@@ -15,7 +16,7 @@ from app.core import config, costs
 from app.core.errors import QuotaExhausted
 from app.studio import monitor
 from app.studio import music
-from app.studio import channels, growth, overview, prefs, storage
+from app.studio import channels, growth, overview, prefs, storage, uploader
 
 router = APIRouter()
 
@@ -159,7 +160,7 @@ def get_settings():
             "keys": {"gemini": bool(config.GEMINI_API_KEY), "freesound": bool(config.FREESOUND_API_KEY)},
             "models": {"text": config.GEMINI_TEXT_MODEL, "fast": config.GEMINI_FAST_MODEL, "voice": config.GEMINI_TTS_MODEL,
                        "image": config.GEMINI_IMAGE_MODEL, "video": config.VEO_MODEL},
-            "video": {"mode": "stills" if config.STILLS_MODE else "ai", "resolution": f"{config.WIDTH}x{config.HEIGHT}",
+            "video": {"mode": "stills" if config.STILLS_MODE else "ai", "resolution": "x".join(map(str, frame.size("9:16" if prefs.value("VIDEO_ORIENTATION") == "vertical" else "16:9"))),
                       "burn_subtitles": config.CAN_BURN_SUBTITLES, "max_parallel": config.GEMINI_MAX_PARALLEL,
                       "veo_price": config.VEO_PRICE_PER_SECOND},
             "auto_review": config.AUTO_SCRIPT_REVIEW, "backup_dir": str(config.BACKUP_DIR),
@@ -216,9 +217,11 @@ def edit_youtube(slug: str, body: YouTubeEdit):
         yt["full_description"] = body.description.strip()
     if body.tags is not None:
         tags = [t.strip() for t in body.tags if t.strip()]
-        if sum(len(t) for t in tags) > 500:
-            raise HTTPException(400, "YouTube allows at most 500 characters of tags")
-        yt["tags"] = tags
+        size = uploader.tags_size(tags)
+        if size > uploader.TAGS_MAX:
+            raise HTTPException(400, f"These tags come to {size} of YouTube's {uploader.TAGS_MAX} characters (a tag with a "
+                                     "space counts 2 extra, and commas count). Remove a few.")
+        yt["tags"] = uploader.fit_tags(tags)
     if body.pinned_comment is not None:
         yt["pinned_comment"] = body.pinned_comment.strip()
     yt["edited_at"] = time.time()

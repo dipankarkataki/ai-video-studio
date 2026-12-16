@@ -7,6 +7,7 @@ Only Approve saves it, as a new version with the results written into the histor
 import time
 import uuid
 
+from app.studio import channels
 from app.core import costs
 from app.intelligence import calibration, evaluate
 from app.studio import guidelines
@@ -15,7 +16,7 @@ from app.studio import guidelines
 def _evidence(gid: str, given: str, cid) -> str:
     if given.strip() or gid != "script.reviewer":
         return given.strip()
-    got = calibration.report(cid)
+    got = calibration.report(cid, calibration.shape_to_show(cid, channels.orientation(cid)))
     return f"typical miss {got['typical_miss']:+} points over {got['videos']} videos" if got["videos"] else ""
 
 

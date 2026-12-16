@@ -2,16 +2,18 @@
 import time
 from typing import Optional
 
+from app.media import frame
 from app.intelligence import predictions
 from app.studio import dialogue
-from app.studio import part_labels
+from app.studio import fixes, part_labels
+from app.studio.fixes import scene_hash
 from app.studio import art_styles, genres
 from app.ai import llm
 from app.studio import characters, series
 from app.studio import lessons
 from app.studio import storage, structure
 from app.core.errors import QuotaExhausted
-from app.pipeline.jobs import _channel_brief, _log, _p, _progress, delete_rejected, ensure_brief
+from app.pipeline.jobs import _channel_brief, _log, _p, _progress, _set_job, delete_rejected, ensure_brief
 
 
 def splice_scenes(script: dict, ids: list, blocks: list) -> dict:
@@ -116,6 +118,9 @@ def write_script(slug: str, feedback: str = "", scenes: Optional[list] = None) -
     for added in part_labels.apply(d, script, g["wpm"]):     # released in parts: say which part, in title and voice
         _log(slug, f"Part line added to the narration: {added}")
 
+    if feedback and d.get("script") and fixes.fingerprint(script) == fixes.fingerprint(d["script"]):
+        _keep_draft(slug, d, feedback, scenes)     # nothing came of it: no new draft, and no second paid check
+        return
     version = d.get("script_version", 0) + 1
     if feedback and d.get("script_version"):  # the previous draft was rejected → delete it
         delete_rejected(slug, f"script/script-draft-{d['script_version']:02}.md", f"script draft v{d['script_version']}")
@@ -139,6 +144,20 @@ def write_script(slug: str, feedback: str = "", scenes: Optional[list] = None) -
     from app.studio import prefs
     if prefs.for_video(storage.load(slug), "AUTO_SCRIPT_REVIEW") and len(storage.load(slug).get("revisions") or []) < MAX_AUTO_CHECKS:
         review_script(slug)         # as when this video was created; after a few rewrites it waits to be asked (Advisor: "Check this draft")
+
+
+def _keep_draft(slug: str, d: dict, feedback: str, scenes: Optional[list]) -> None:
+    """A rewrite that came back the same: keep the draft and its check, and remember that this was asked."""
+    said = ("The rewrite changed nothing, so your draft stays as it is and was not checked again. These points will not "
+            "be offered again - change them by hand if you still want them.")
+
+    def fn(data):
+        data["revisions"] = [*data.get("revisions", []), {"v": d.get("script_version"), "feedback": feedback[:2500],
+                                                          "scenes": sorted(set(scenes or [])), "unchanged": True}][-8:]
+        data["stage"] = "script"
+        data.setdefault("log", []).append({"at": time.time(), "event": said})
+    storage.update(slug, fn)
+    _set_job(slug, warnings=said)
 
 
 def _record_intake(slug: str, und: dict, notes: str) -> None:
@@ -174,7 +193,7 @@ def review_script(slug: str) -> None:
     try:
         r = llm.review_script(d["script"], d["settings"].get("genre", ""), d["settings"],
                               None if (d.get("research") or {}).get("skipped") else d.get("research"),
-                              channel_brief=_channel_brief(d) + _calibration(), already_done=done, passed_scenes=ok_ids,
+                              channel_brief=_channel_brief(d) + _calibration(d) + fixes.locked_note(d), already_done=done, passed_scenes=ok_ids,
                               **_structure(d))
     except QuotaExhausted:
         raise
@@ -182,6 +201,11 @@ def review_script(slug: str) -> None:
         _log(slug, f"Script review skipped: {str(e)[:150]}")
         return
     issues = converge(r.get("issues", []), done, (d.get("review") or {}).get("issues", []), passed_ids=ok_ids)
+    fixed = fixes.fixed_by_studio(d)
+    issues = fixes.stamp(d["script"], [x for x in issues if not fixes.locked(fixed, x)])
+    impact = dict(r.get("impact") or {})
+    if impact.get("drop_risks"):
+        impact["drop_risks"] = fixes.stamp(d["script"], [x for x in impact["drop_risks"] if not fixes.locked(fixed, x)])
     flagged = {i.get("scene_id") for i in r.get("issues", [])}      # anything the checker raised is not "fine"
     newly = [scene_hash(sc) for sc in d["script"]["scenes"] if sc["id"] not in flagged]
 
@@ -191,7 +215,7 @@ def review_script(slug: str) -> None:
     storage.update(slug, lambda x: x.__setitem__("review", {"version": d.get("script_version"), "at": time.time(),
                                                            "summary": r.get("summary", ""), "round": rounds,
                                                            "issues": issues,
-                                                           "impact": r.get("impact") or {},
+                                                           "impact": impact,
                                                            "flags": r.get("flags") or [],
                                                            **({"structure": r["structure"]} if r.get("structure") else {})}))
     predictions.record(slug, r.get("impact") or {})           # kept as it stands once the video is published
@@ -212,14 +236,6 @@ def _same(a: str, b: str) -> bool:
     import difflib
     a, b = a.lower().strip(), b.lower().strip()
     return a == b or difflib.SequenceMatcher(None, a, b).ratio() > 0.6
-
-
-def scene_hash(sc: dict) -> str:
-    """A fingerprint of what a scene says and shows: it changes when the scene is rewritten or edited."""
-    import hashlib
-    import json
-    return hashlib.sha1(json.dumps([sc.get("beats") or sc.get("narration_hi"), sc.get("visual_en")],
-                                   ensure_ascii=False, sort_keys=True).encode(), usedforsecurity=False).hexdigest()[:16]
 
 
 def converge(issues: list, applied: list, earlier: list, passed_ids: Optional[list] = None) -> list:
@@ -247,18 +263,24 @@ def converge(issues: list, applied: list, earlier: list, passed_ids: Optional[li
     return keep[:MAX_ISSUES[min(rounds, len(MAX_ISSUES) - 1)]]
 
 
-def _calibration() -> str:
-    """How far off past impact predictions were, measured on YouTube - so predictions become honest."""
+def _calibration(d: dict) -> str:
+    """Tells the checker how far off its guesses were, measured on YouTube. It is asked to be stricter, not to lower the
+    percentage itself: the studio corrects that number, and doing both would take the miss off twice."""
     try:
-        from app.studio import growth
-        r = growth.report_card()
-    except Exception:  # noqa: BLE001
+        from app.intelligence import calibration as outcomes
+        got = outcomes.report((d.get("settings") or {}).get("channel_id"), frame.of(d))
+    except Exception:  # noqa: BLE001 - a missing figure never blocks a check
         return ""
-    if not r.get("predictions_checked"):
+    miss = got["shift"]
+    if miss is None or abs(miss) < outcomes.WORTH_RAISING:
         return ""
-    b = r["prediction_bias"]
-    return (f"\n\nCALIBRATION: on this channel's last {r['predictions_checked']} published videos, the real average % "
-            f"watched was {abs(b)} points {'higher' if b > 0 else 'lower'} than predicted - adjust your prediction.")
+    way = "too high" if miss < 0 else "too low"
+    text = (f"\n\nCALIBRATION: on {got['videos']} published videos your guess of the share watched was about "
+            f"{abs(miss):.0f} points {way}. Still give your honest avg_view_percent (the studio corrects that number itself)")
+    if miss < 0:
+        text += (", but be much stricter in the scores: name every place a viewer may leave, and give an overall score of "
+                 "80 or more only when no such place is left")
+    return text + "."
 
 
 def _script_for_llm(script: dict) -> dict:

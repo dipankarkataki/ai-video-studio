@@ -5,6 +5,7 @@ from typing import List, Optional
 from app.ai import gemini
 from app.ai import llm
 from app.media import ffmpeg as media
+from app.media import frame
 from app.studio import assets, takes
 from app.studio import storage
 from app.core.config import (STILLS_MODE, VEO_CONCURRENCY, VEO_MAX_SECONDS, VEO_PRICE_PER_SECOND, VEO_USE_LAST_FRAME)
@@ -80,12 +81,12 @@ def _animate(slug: str, shot_id: str, out: Path) -> None:
             last = nxt if nxt.exists() else None
     motion = shot["motion_prompt_en"]
     try:
-        gemini.video(motion, start, shot["duration"], out, last_frame=last, shot_id=shot_id)
+        gemini.video(motion, start, shot["duration"], out, last_frame=last, shot_id=shot_id, aspect=frame.aspect(d))
     except GenerationBlocked as e:
         motion = llm.rewrite_prompt_safe(motion, str(e))
         _update_shot(slug, shot_id, motion_prompt_en=motion)
         _log(slug, f"Shot {shot_id}: motion prompt rewritten after a safety block")
-        gemini.video(motion, start, shot["duration"], out, last_frame=last, shot_id=shot_id)
+        gemini.video(motion, start, shot["duration"], out, last_frame=last, shot_id=shot_id, aspect=frame.aspect(d))
 
 
 def _render_clip(slug: str, shot_id: str) -> None:

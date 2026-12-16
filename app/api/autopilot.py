@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from app import pipeline
-from app.api import approvals, projects
+from app.api import approvals
 from app.api.deps import _busy, _load
 from app.core import cancel, config, costs, logs
 from app.pipeline import jobs
@@ -183,13 +183,12 @@ def _test_image(slug: str) -> None:
 
 
 def _series(slug: str) -> None:
-    """The long video itself: start the next part, or join the parts when all are approved."""
+    """The long video itself: start the next part. The full video is only ever made when you click for it."""
     m = storage.load(slug)
     if not is_on(m) or _busy(m) or m.get("stage") == "done":
         return
     if m.get("series", {}).get("publish_as", "one") == "one" and series.can_merge(m) is None:
-        if m.get("stage") != "review":
-            projects.merge_parts(slug)
+        _off(slug, "All parts are approved. Click 'Create full video' when you want them joined. Autopilot is now off.")
         return
     k = next((p["k"] for p in m["series"]["parts"] if not p.get("slug")), None)
     if not k and m["series"].get("publish_as", "one") != "one":

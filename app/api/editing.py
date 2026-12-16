@@ -11,6 +11,7 @@ from app.studio import assets, lines, speech_check, storage, takes
 from app.media import transcribe
 from app.studio import music
 from app.media import titlecard
+from app.media import frame
 from app.ai import voices
 from fastapi import APIRouter
 from app.api.deps import _load, _require_idle, _require_stage, _confirm_replace
@@ -144,8 +145,9 @@ def title_card_preview(slug: str, body: TitlePreview):
     sc = d.get("script") or {}
     shots = storage.all_shots(d) if sc else []
     bg = next((storage.project_dir(slug) / s["image"].split("?")[0] for s in shots if s.get("image")), None)
-    out = titlecard.preview(body.text.strip() or sc.get("title_hi") or d["topic"], sc.get("title_en", ""),
-                            d["settings"].get("genre", ""), bg, storage.project_dir(slug) / "work")
+    with frame.use(frame.of(d)):
+        out = titlecard.preview(body.text.strip() or sc.get("title_hi") or d["topic"], sc.get("title_en", ""),
+                                d["settings"].get("genre", ""), bg, storage.project_dir(slug) / "work")
     return {"url": f"/files/{slug}/work/{out.name}?v={int(time.time())}",
             "font": titlecard.style(d["settings"].get("genre", ""))["font_name"]}
 

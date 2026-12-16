@@ -58,7 +58,7 @@ def test_recent_results_are_only_this_channels(two, monkeypatch):
 
 def test_over_budget_whole_sources_are_dropped_and_the_rule_never(two, monkeypatch):
     a, _ = two
-    monkeypatch.setattr(playbook, "for_prompt", lambda cid: "PLAYBOOK " + "x" * 3000)
+    monkeypatch.setattr(playbook, "for_prompt", lambda cid, *a: "PLAYBOOK " + "x" * 3000)
     monkeypatch.setattr(lessons, "for_prompt", lambda area: "LESSONS " + "y" * 3000)
     full, names = context.build(video(a), "script", budget=100_000)
     assert {"playbook", "lessons"} <= set(names)

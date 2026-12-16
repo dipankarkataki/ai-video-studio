@@ -11,6 +11,7 @@ from app.studio import assets, takes
 from app.core import config
 from app.core.config import IMAGE_CONCURRENCY
 from app.core.errors import GenerationBlocked, NeedsYou
+from app.media import frame
 from app.pipeline import economy
 from app.pipeline.assemble import design_sound
 from app.pipeline.jobs import (_channel_brief, _log, _p, _parallel, _progress, _update_shot, approve, delete_rejected,
@@ -93,10 +94,11 @@ def framing_fields(sh: dict, script: dict) -> dict:
 
 
 def write_scene_plan(slug: str, d: dict) -> None:
-    from app.core.config import FPS, HEIGHT, WIDTH
+    from app.core.config import FPS
+    width, height = frame.size(frame.aspect(d))
     sc_ = d["script"]
     out = ["# Scene plan", "", f"Video: {sc_['title_hi']} ({sc_['title_en']})",
-           f"Aspect ratio / resolution: 16:9, {WIDTH}x{HEIGHT} @ {FPS}fps", f"Visual style: {sc_['style_bible']}", ""]
+           f"Aspect ratio / resolution: {frame.aspect(d)}, {width}x{height} @ {FPS}fps", f"Visual style: {sc_['style_bible']}", ""]
     chars = {c["id"]: c for c in sc_.get("characters", [])}
     for sc in sc_["scenes"]:
         snd = sc.get("sound") or {}
@@ -202,6 +204,8 @@ def _shot_prompt(d: dict, shot: dict, body: str, avoid: str = "") -> str:
                          + "secondary, nobody resembling a main character).")
     if shot.get("setting"):
         lines.append(f"Setting and its only light sources: {shot['setting']}. Nothing that doesn't belong there.")
+    if frame.of(d) == frame.VERTICAL:       # horizontal requests stay word for word as before (picture memory)
+        lines.append(frame.PICTURE_NOTE)
     led = ledger_line(shot.get("ledger"), {c["id"]: c["name"] for c in people})
     if led:
         lines.append(led)
@@ -234,11 +238,13 @@ def _draw(slug: str, shot_id: str, out: Path, avoid: str = "", fresh: bool = Fal
                         purpose="inspector redraw" if avoid else "test picture" if out.name.startswith("image-test") else "shot picture")
     try:
         with what:
-            gemini.image(_shot_prompt(d, shot, shot["image_prompt_en"], avoid), out, refs=refs, fresh=fresh, size=detail_for(d, shot))
+            gemini.image(_shot_prompt(d, shot, shot["image_prompt_en"], avoid), out, refs=refs, fresh=fresh, size=detail_for(d, shot),
+                         aspect=frame.aspect(d))
     except GenerationBlocked as e:
         safer = llm.rewrite_prompt_safe(shot["image_prompt_en"], str(e))
         with assets.about(shot=shot_id, scene=shot.get("scene"), purpose="shot picture, reworded after a safety block"):
-            gemini.image(_shot_prompt(d, shot, safer, avoid), out, refs=refs, fresh=fresh, size=detail_for(d, shot))
+            gemini.image(_shot_prompt(d, shot, safer, avoid), out, refs=refs, fresh=fresh, size=detail_for(d, shot),
+                         aspect=frame.aspect(d))
         _update_shot(slug, shot_id, image_prompt_en=safer)
         _log(slug, f"Shot {shot_id}: image prompt rewritten after a safety block")
 
@@ -512,7 +518,7 @@ def _generate_batch(slug: str, shot_ids: List[str]) -> None:
         shot = storage.find_shot(d, sid)
         out = storage.image_file(slug, shot)
         items.append({"key": sid, "prompt": _shot_prompt(d, shot, shot["image_prompt_en"]),
-                      "refs": _image_refs(d, slug, shot, out), "aspect": "16:9", "size": detail_for(d, shot)})
+                      "refs": _image_refs(d, slug, shot, out), "aspect": frame.aspect(d), "size": detail_for(d, shot)})
     _progress(slug, 0, len(shot_ids), f"Sending {len(items)} pictures to Google's batch (half price)…")
     economy.send(slug, shot_ids, items, prints)
     settled = economy.settle(slug)

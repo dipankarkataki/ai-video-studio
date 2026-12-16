@@ -160,8 +160,8 @@ def test_an_unchanged_attention_model_adds_no_history(world, monkeypatch):
     rows = []
     monkeypatch.setattr(db, "enabled", lambda: True)
     monkeypatch.setattr(db, "executemany", lambda q, r: rows.extend(r))
-    monkeypatch.setattr(attention, "_own_videos", lambda g: [])
-    monkeypatch.setattr(attention, "_scene_rows", lambda g: [])
+    monkeypatch.setattr(attention, "_own_videos", lambda g, *a: [])
+    monkeypatch.setattr(attention, "_scene_rows", lambda g, *a: [])
     monkeypatch.setattr(db, "query", lambda q, p=None: [])
     first = attention.model(save=True)
     n = len(rows)

@@ -19,8 +19,9 @@ from PIL import Image
 from app.core.errors import GenerationBlocked, QuotaExhausted, VideoOutcomeUnknown  # noqa: F401 (re-exported)
 
 from app.core import cancel, config, costs
-from app.core.config import (GEMINI_API_KEY, GEMINI_IMAGE_MODEL, GEMINI_MAX_PARALLEL, GEMINI_TTS_MODEL, HEIGHT, VEO_MODEL,
-                             VEO_PRICE_PER_SECOND, VEO_RESOLUTION, WIDTH)
+from app.core.config import (GEMINI_API_KEY, GEMINI_IMAGE_MODEL, GEMINI_MAX_PARALLEL, GEMINI_TTS_MODEL, VEO_MODEL,
+                             VEO_PRICE_PER_SECOND, VEO_RESOLUTION)
+from app.media import frame
 
 NO_TEXT = "Absolutely no text, letters, words, captions, subtitles, signs, watermarks or logos anywhere in the image."
 VIDEO_NEGATIVE = ("text, letters, captions, subtitles, watermark, logo, talking, lip sync, mouth moving, "
@@ -246,9 +247,10 @@ def _ref(path) -> types.Part:
     return types.Part.from_bytes(data=ref_jpeg(path), mime_type="image/jpeg")
 
 
-def _fit_16x9(img: Image.Image) -> Image.Image:
+def _fit_frame(img: Image.Image, aspect: str = "16:9") -> Image.Image:
     img = img.convert("RGB")
-    target = WIDTH / HEIGHT
+    width, height = frame.size(aspect)
+    target = width / height
     w, h = img.size
     if abs(w / h - target) > 0.01:
         if w / h > target:
@@ -257,7 +259,7 @@ def _fit_16x9(img: Image.Image) -> Image.Image:
         else:
             nh = int(w / target)
             img = img.crop((0, (h - nh) // 2, w, (h - nh) // 2 + nh))
-    return img.resize((WIDTH, HEIGHT), Image.LANCZOS)
+    return img.resize((width, height), Image.LANCZOS)
 
 
 def image(prompt: str, out_path: Path, refs: Optional[List[Path]] = None, aspect: str = "16:9",
@@ -337,8 +339,8 @@ def _draw_image(prompt: str, out_path: Path, refs: Optional[List[Path]], aspect:
         raise GenerationBlocked(f"No image returned: {_finish_reason(resp)}")
     img = Image.open(io.BytesIO(part.inline_data.data))
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    if aspect == "16:9":
-        img = _fit_16x9(img)
+    if aspect == "16:9" or (aspect == "9:16" and not edit):   # an edited portrait is checked by its caller
+        img = _fit_frame(img, aspect)
     img.convert("RGB").save(out_path, "PNG")
 
 
@@ -453,7 +455,8 @@ def _deliver(req: dict, operation_id: str, save, out_path: Path) -> None:
 
 
 def video(prompt: str, start_image: Path, duration: int, out_path: Path,
-          last_frame: Optional[Path] = None, timeout_s: int = 900, shot_id: Optional[str] = None) -> None:
+          last_frame: Optional[Path] = None, timeout_s: int = 900, shot_id: Optional[str] = None,
+          aspect: str = "16:9") -> None:
     """Animate a still image. VEO_MODEL decides the engine: gemini-omni-* uses the Interactions API,
     anything else (veo-*) uses generate_videos. A creation request is never repeated unless it surely was not
     accepted (see _rejection)."""
@@ -466,9 +469,10 @@ def video(prompt: str, start_image: Path, duration: int, out_path: Path,
     client(), video_client()               # a missing key fails here, before anything is written down
     from app.studio import assets
     with assets.about(shot=shot_id, purpose="clip"), assets.making(
-            "clip", out_path, prompt, VEO_MODEL, {"seconds": duration, "resolution": VEO_RESOLUTION, "aspect": "16:9"},
+            "clip", out_path, prompt, VEO_MODEL, {"seconds": duration, "resolution": VEO_RESOLUTION, "aspect": aspect},
             inputs=[("start image", start_image)] + ([("last frame", last_frame)] if last_frame else [])) as take:
-        _video(prompt, start_image, duration, take, last_frame, timeout_s, shot_id, fingerprint)
+        with frame.use(frame.VERTICAL if aspect == "9:16" else frame.HORIZONTAL):
+            _video(prompt, start_image, duration, take, last_frame, timeout_s, shot_id, fingerprint)
 
 
 def _video(prompt: str, start_image: Path, duration: int, out_path: Path, last_frame: Optional[Path], timeout_s: int,
@@ -476,7 +480,7 @@ def _video(prompt: str, start_image: Path, duration: int, out_path: Path, last_f
     if VEO_MODEL.startswith("gemini-omni"):
         return _omni_video(prompt, start_image, duration, out_path, last_frame, timeout_s, shot_id, fingerprint)
     cfg = dict(
-        aspect_ratio="16:9",
+        aspect_ratio=frame.aspect(),
         duration_seconds=duration,
         resolution=VEO_RESOLUTION,
         negative_prompt=VIDEO_NEGATIVE,
@@ -540,7 +544,7 @@ def _omni_video(prompt: str, start_image: Path, duration: int, out_path: Path, l
     req, inter = _submit(lambda: video_client().interactions.create(
         model=VEO_MODEL, input=inputs, background=False, store=False, stream=False, timeout=timeout_s,
         automatic_continuation=False,      # a continuation would be a further request of its own
-        response_format={"type": "video", "aspect_ratio": "16:9", "resolution": VEO_RESOLUTION,
+        response_format={"type": "video", "aspect_ratio": frame.aspect(), "resolution": VEO_RESOLUTION,
                          "duration": f"{int(duration)}s"}),
         request_type="video.interaction", seconds=duration, shot_id=shot_id, fingerprint=fingerprint)
     op_id = getattr(inter, "id", "") or ""

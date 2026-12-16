@@ -7,7 +7,7 @@ from app.studio import attention, trends
 @pytest.fixture
 def quiet(monkeypatch):
     monkeypatch.setattr(trends, "demand", lambda: {})
-    monkeypatch.setattr(attention, "_own_videos", lambda g: [])
+    monkeypatch.setattr(attention, "_own_videos", lambda g, *a: [])
 
 
 def _rows(videos, short=(15, 10, 2.0), long=(55, 18, 9.0), scenes=3):
@@ -17,7 +17,7 @@ def _rows(videos, short=(15, 10, 2.0), long=(55, 18, 9.0), scenes=3):
 
 
 def _compute(monkeypatch, rows, genre="horror"):
-    monkeypatch.setattr(attention, "_scene_rows", lambda g: rows)
+    monkeypatch.setattr(attention, "_scene_rows", lambda g, *a: rows)
     return attention.compute(genre)
 
 
@@ -76,6 +76,6 @@ def test_unusable_rows_do_not_count(quiet, monkeypatch):
 
 def test_the_prompt_says_how_sure_it_is(quiet, monkeypatch):
     m = _compute(monkeypatch, _rows(6))
-    monkeypatch.setattr(attention, "cached", lambda g, p=None: m)
+    monkeypatch.setattr(attention, "cached", lambda g, p=None, *a: m)
     line = attention.for_prompt("horror", None)
     assert "provisional, 6 video(s), low confidence" in line and "0 of your videos" in line

@@ -10,6 +10,7 @@ from app.core.executors import KeyedSerialExecutor
 from typing import Callable, Dict, List, Optional
 
 from app.studio import channels
+from app.media import frame
 from app.pipeline import saved
 from app.studio import assets, storage
 from app.core import cancel, costs, logs
@@ -150,7 +151,8 @@ def submit(slug: str, name: str, fn: Callable[[], None]) -> bool:
     def _step():
         tracking.run(run_id, "running", source="video-step", kind=name, project=slug)
         try:
-            fn()
+            with frame.use(frame.of(storage.load(slug))):
+                fn()
             cancel.check()        # stopped during the last call: report it as stopped, not finished
             _set_job(slug, state="done", message="Finished")
             saved.finished(slug, entry)          # before the follow-ups, which may rightly queue the same step again
@@ -296,7 +298,8 @@ def stop(slug: str) -> dict:
 def _channel_brief(d: dict, purpose: str = "") -> str:
     """Everything an AI step should know about who this video is for (app/intelligence/context.py)."""
     from app.intelligence import context
-    return context.for_step(d, purpose)
+    brief = context.for_step(d, purpose)
+    return brief + "\n\n" + frame.SCRIPT_NOTE if frame.of(d) == frame.VERTICAL else brief
 
 
 def _attention_line(d: dict) -> str:

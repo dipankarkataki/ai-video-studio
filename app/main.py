@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.ai import voices
 from app.api import autopilot as autopilot_api
+from app.api import reservoir_api
 from app.api import references as references_api
 from app.api import (approvals, grow, publish_page, assistant, bhim, branding as branding_api, channels as channels_api, doctor as doctor_api, agents as agents_api, guidelines as guidelines_api, remote as remote_api, tracking as tracking_api,
                      editing, files, health, projects, sounds, spend, system, workspace)
@@ -26,6 +27,7 @@ from app.core.errors import BudgetStop
 from app.core.security import local_only
 from app.studio import assets, branding, channels, growth, storage, takes
 from app.api import takes as takes_api
+from app.api import earnings as earnings_api
 
 
 def recover_interrupted_jobs() -> None:
@@ -209,7 +211,8 @@ def service_worker():
 
 
 for r in (system, health, workspace, projects, approvals, takes_api, editing, assistant, sounds, channels_api, branding_api, files, spend,
-          bhim, grow, publish_page, doctor_api, agents_api, guidelines_api, remote_api, tracking_api, references_api, autopilot_api):
+          bhim, grow, publish_page, doctor_api, agents_api, guidelines_api, remote_api, tracking_api, references_api, autopilot_api, reservoir_api,
+          earnings_api):
     app.include_router(r.router)
 
 # ---------------------------------------------------------------- files + UI

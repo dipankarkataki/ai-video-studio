@@ -48,6 +48,27 @@ def cast_characters(slug: str, only_missing: bool = True) -> None:
     _log(slug, "Voices cast: " + ", ".join(f"{k} → {v['voice']}" for k, v in picks.items()))
 
 
+def _speed(d: dict) -> float:
+    from app.studio import prefs
+    return float(prefs.for_video(d, "NARRATION_SPEED") or 1.0)
+
+
+_PLAIN = set("sound sounds soft heavy deep loud slow quiet gentle subtle sharp low high with from into onto over".split())
+
+
+def _closest(wanted: str, library: list) -> Optional[dict]:
+    """A free last resort for an effect the search didn't find: a sound you already have that shares at least two
+    telling words with it. One shared word is not enough - a wrong sound is worse than none."""
+    def words(text: str) -> set:
+        return {w for w in re.findall(r"[a-z]{4,}", str(text).lower()) if w not in _PLAIN}
+    want = words(wanted)
+    best = max(library, key=lambda i: len(want & words(i["desc"])), default=None)
+    if not best or len(want & words(best["desc"])) < 2:
+        return None
+    return {"path": str(best["file"]), "licence": best.get("licence", ""), "source": best.get("source", ""),
+            "title": best["desc"], "credit": best.get("credit", ""), "similar": True, "heard": best["desc"]}
+
+
 def _resolve_sfx(slug: str, scene_ids: List[int]) -> None:
     """Find every sound effect these scenes need (your library → free online libraries, checked by listening)."""
     d = storage.load(slug)
@@ -62,6 +83,10 @@ def _resolve_sfx(slug: str, scene_ids: List[int]) -> None:
     if not need:
         return
     found = sfx.resolve_many(need, log=lambda m: _log(slug, m))
+    lost = [k for k, v in found.items() if not v]
+    if lost:
+        have = sfx.library()
+        found.update({k: got for k in lost if (got := _closest(k, have))})
 
     def fn(x):
         for sc in x["script"]["scenes"]:
@@ -143,7 +168,7 @@ def _record_beats(slug: str, d: dict, sc: dict, wav: Path, g: dict, fixes: dict,
                 if _tts(slug, line_text, line_voice, seg, fresh or i in again):
                     made.add(i)
             keys.append(_line_cache(slug, line_text, line_voice))
-            media.change_tempo(seg, g["tempo"] * lines.settings(d, b)["pace"])
+            media.change_tempo(seg, g["tempo"] * lines.settings(d, b)["pace"] * _speed(d))
             if b["speaker"] != dialogue.NARRATOR and dialogue.reverb(sc):  # characters sound inside the scene
                 media.apply_filter(seg, dialogue.reverb(sc) + ",apad=pad_dur=0.4")
             dur = media.duration(seg)
@@ -247,7 +272,7 @@ def _record_scene(slug: str, d: dict, sc: dict, voice: str, g: dict, fixes: dict
     else:
         spoken = media.apply_pronunciations(sc["narration_hi"], fixes)
         _tts(slug, spoken, voice, mixed, fresh)
-        media.change_tempo(mixed, g["tempo"])  # genre pacing (e.g. slower horror, faster comedy)
+        media.change_tempo(mixed, g["tempo"] * _speed(d))  # genre pacing and your narration speed
         fields = {"audio_duration": round(media.duration(mixed), 3), "spoken_text": spoken, "timeline": None,
                   "sfx_audio": None, "_lines": [_line_cache(slug, spoken, voice)]}
     lines = [assets._sha(p) for p in fields.pop("_lines", []) if p.is_file()]

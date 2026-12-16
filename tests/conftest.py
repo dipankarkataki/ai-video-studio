@@ -47,7 +47,7 @@ def _never_the_real_workspace() -> None:
             ("app.studio.guidelines", "DIR", "guidelines"), ("app.studio.lessons", "DIR", "train-data"),
             ("app.studio.references", "DIR", "references"), ("app.studio.calibration", "FILE", "calibration.json"),
             ("app.studio.doctor", "FILE", "doctor.json"), ("app.studio.tracking", "SPOOL", "spool.jsonl"),
-            ("app.studio.quality", "FAILURES", "script-failures.jsonl"), ("app.media.disclaimer", "CACHE", "disclaimers")):
+            ("app.studio.quality", "FAILURES", "script-failures.jsonl"), ("app.media.disclaimer", "CACHE", "disclaimers"), ("app.studio.reservoir", "DIR", "reservoir"), ("app.media.score", "DIR", "studio-music")):
         module = importlib.import_module(name)
         assert hasattr(module, attr), f"{name}.{attr}"
         path = root / leaf

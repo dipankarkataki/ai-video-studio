@@ -24,6 +24,7 @@ class NewProject(BaseModel):
     audience: str = ""
     notes: str = ""
     voice: str = config.DEFAULT_VOICE
+    orientation: Optional[str] = Field(None, pattern="^(vertical|horizontal)$")   # None = the channel's, else Settings
     continue_from: Optional[str] = Field(None, max_length=80)  # the earlier episode this video continues
     still_seconds: Optional[float] = Field(None, ge=6, le=20)  # stills mode: seconds each picture stays on screen
     brief: Optional[dict] = None   # the Strategist's plan made on the New video page (kept, not made again)
@@ -63,6 +64,7 @@ class Rejection(BaseModel):
 
 class Settings(BaseModel):
     voice: Optional[str] = None
+    orientation: Optional[str] = Field(None, pattern="^(vertical|horizontal)$")   # only before any picture is drawn
     pronunciations: Optional[Dict[str, str]] = None
     burn_subtitles: Optional[bool] = None
     music_volume: Optional[float] = None

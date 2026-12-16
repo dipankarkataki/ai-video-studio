@@ -4,7 +4,8 @@ For an episode (a part of a long video published on its own, or a "next episode"
   - names an episode the way a web series does, from your topic: "Series | एपिसोड 2: Episode name";
   - puts "भाग N" on the title, so the thumbnail, the opening title card and the YouTube titles carry it. Where your
     topic names an episode ("Episode 2"), that is kept too: "एपिसोड 2 • भाग 1";
-  - adds a short spoken line when the narration doesn't say it (which part this is, and that the next one follows);
+  - adds a short closing line when the narration doesn't say the next part follows. No opening "this is part N" line is
+    added: viewers leave at it, the check asks for it to be removed, and putting it back made rewrites go round;
   - finds sentences that name the wrong part ("watch episode two" at the end of episode two), which stop approval.
 Parts that are joined into one video are left alone: viewers watch one film.
 """
@@ -23,6 +24,7 @@ _END = r"(?![\w\u0900-\u0963\u0971-\u097F])"          # not followed by a letter
 _START = r"(?<![\w\u0900-\u0963\u0971-\u097F])"
 _AFTER = re.compile(_START + _PART + r"\s*[-:#]?\s*([0-9०-९]+|" + "|".join(_CARDINALS) + ")" + _END)
 _BEFORE = re.compile(_START + "(" + "|".join(_ORDINALS) + r")\s+" + _PART + _END)
+_NEXT = re.compile(r"अगले (भाग|एपिसोड|वीडियो)|अगली कड़ी")
 _TEASER = re.compile(r"देखिए|देखें|देखिये|अगले|अगला|इंतज़ार|इंतजार|आएगा|जानने के लिए")
 
 
@@ -153,15 +155,11 @@ def apply(d: dict, script: dict, wpm: float) -> List[str]:
     say = lambda i: _CARD[i] if i < len(_CARD) else str(i)  # noqa: E731
     added = []
 
-    def line(scene: dict, text: str, first: bool) -> None:
+    ending = scenes[-1].get("narration_hi", "")
+    if n and k < n and not _NEXT.search(ending) and not any(k + 1 in _numbers(s) for s in _sentences(ending)):
+        text = f"आगे की कहानी देखिए भाग {say(k + 1)} में।"
         beat = {"kind": "line", "speaker": dialogue.NARRATOR, "text_hi": text, "emotion": ""}
-        beats = list(dialogue.beats_of(scene))
-        scene["beats"] = [beat, *beats] if first else [*beats, beat]
-        dialogue.sync(scene, wpm)
+        scenes[-1]["beats"] = [*dialogue.beats_of(scenes[-1]), beat]
+        dialogue.sync(scenes[-1], wpm)
         added.append(text)
-
-    if k > 1 and not any(k in _numbers(s) for sc in scenes[:2] for s in _sentences(sc.get("narration_hi", ""))):
-        line(scenes[0], f"यह इस कहानी का भाग {say(k)} है।", True)
-    if n and k < n and not any(k + 1 in _numbers(s) for s in _sentences(scenes[-1].get("narration_hi", ""))):
-        line(scenes[-1], f"आगे की कहानी देखिए भाग {say(k + 1)} में।", False)
     return added

@@ -64,10 +64,24 @@ def test_rejecting_does_not_say_the_clip_is_deleted(handler):
     assert "kept in video/kept" in question and "delete the clip" not in question and "(and its clip)" not in question
 
 
-def test_the_merge_button_stays_enabled_when_it_replaces():
-    match = line("parts.js", "const mergeAct")
-    code = f"""const info = {{ action: {{ url: "/api/projects/p/parts/merge?replace=true" }} }};
-{match}
-console.log(mergeAct ? "enabled" : "disabled");"""
-    out = subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout
-    assert out.strip() == "enabled"
+def full_video_button(all_done: bool, stage: str, final) -> dict:
+    """The Create full video button as the parts page builds it (None = disabled)."""
+    src = (JS / "parts.js").read_text(encoding="utf-8")
+    block = re.search(r"^  const made = .*?: null;$", src, re.M | re.S).group(0)
+    code = f"""
+const data = {{ slug: "p", stage: {json.dumps(stage)}, final: {json.dumps(final)} }};
+const allDone = {json.dumps(all_done)}, ep = false;
+{block}
+console.log(JSON.stringify(create));"""
+    return json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
+
+
+def test_the_full_video_button_stays_enabled_when_it_replaces():
+    got = full_video_button(True, "parts", {"video": "publish/v.mp4"})
+    assert got["url"].endswith("/parts/merge?replace=true") and "replaces your finished" in got["confirm"]
+
+
+def test_the_full_video_button_asks_and_waits_for_every_part():
+    first = full_video_button(True, "parts", None)
+    assert first["url"].endswith("/parts/merge") and "paid AI call" in first["confirm"]
+    assert full_video_button(False, "parts", None) is None and full_video_button(True, "done", None) is None

@@ -400,7 +400,7 @@ def images_to_video(ctx: Ctx, image_files: List[str], audio_file: str = "", seco
     for i, im in enumerate(imgs):
         fitted = work / f"fit_{i}.png"
         from PIL import Image
-        gemini._fit_16x9(Image.open(im)).save(fitted)
+        gemini._fit_frame(Image.open(im)).save(fitted)
         clip = work / f"clip_{i:03}.mp4"
         media.still_to_clip(fitted, per, clip, motion=media.KEN_BURNS[i % 4], amount=0.1)
         parts.append(clip)
@@ -551,6 +551,16 @@ def convert_file(ctx: Ctx, file: str, to: str):
 
 
 # ================================================================ research (Content Writing Agent)
+
+@tool("search_library", "Search the studio's own library: pages, books, scriptures and research saved earlier. Free. Do "
+      "this BEFORE web_research, and research the web only for what it does not answer. A 'research note' is AI-written: "
+      "check it against a saved page or book before stating it as fact.", {"query": S}, {CONTENT, BHIM}, ["query"])
+def search_library(ctx: Ctx, query: str):
+    from app.studio import reservoir
+    hits = reservoir.search(query, 8)
+    ctx.log(f"📚 Library: {len(hits)} passage(s) found")
+    return {"ok": True, "result": hits or "Nothing saved on this yet."}
+
 
 @tool("web_research", "Research a topic on the web (Google Search) and get a verified fact brief with sources, "
       "conflicts and claims that could not be verified. Research is limited per request: make the first search "

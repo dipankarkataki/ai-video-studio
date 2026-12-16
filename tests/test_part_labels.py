@@ -44,10 +44,11 @@ def test_a_line_naming_the_wrong_part_is_found(parts, k, line, ok):
     assert bool(part_labels.problem(_video(k, "शुरुआत।", line))) is not ok
 
 
-def test_the_voice_over_says_the_part_when_the_script_does_not(parts):
+def test_only_the_closing_line_is_added_so_a_removed_opening_line_stays_removed(parts):
     first, second = _video(1, "झील शांत थी।"), _video(2, "झील शांत थी।")
     assert part_labels.apply(first, first["script"], 140) == ["आगे की कहानी देखिए भाग दो में।"]
-    assert part_labels.apply(second, second["script"], 140) == ["यह इस कहानी का भाग दो है।"]
+    assert part_labels.apply(second, second["script"], 140) == []
+    assert second["script"]["scenes"][0]["narration_hi"] == "झील शांत थी।"      # nothing about the part is put back
     for d in (first, second):
         assert not part_labels.apply(d, d["script"], 140) and not part_labels.problem(d)      # added once, and correct
         assert d["script"]["title_hi"].endswith(f"भाग {d['part_of']['k']}")
@@ -58,3 +59,10 @@ def test_autopilot_and_approval_stop_on_a_wrong_part_line(parts, monkeypatch):
     monkeypatch.setattr(autopilot.prefs, "budget", lambda: 0)
     d = {**_video(2, "जानने के लिए देखिए दूसरा एपिसोड।"), "stage": "script"}
     assert "part 2 of 2" in autopilot.blocker(d)
+
+
+def test_a_script_that_already_teases_the_next_part_gets_no_second_teaser(studio, monkeypatch):
+    monkeypatch.setattr(part_labels, "info", lambda d: (1, 3))
+    script = {"title_hi": "क", "scenes": [{"id": 1, "narration_hi": "कहानी शुरू।"},
+                                           {"id": 2, "narration_hi": "अगले भाग में रुद्राक्ष का रहस्य। सब्सक्राइब करें।"}]}
+    assert part_labels.apply({}, script, 140) == []

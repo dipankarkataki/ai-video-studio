@@ -332,13 +332,14 @@ def _plan(sid: str) -> dict:
     older, covered = memory.to_summarise(d, win)
     # What rarely changes (tools, channels, agents) comes FIRST and what changes every message (the chat) LAST: Gemini
     # reuses a repeated start of a prompt at a quarter of the price, so this order makes the long fixed part nearly free.
-    user = (f"Registered tools: {', '.join(t['name'] for t in tools.tool_list())}"
+    user = (f"Registered tools: {', '.join(sorted(t['name'] for t in tools.tool_list()))}"
             + "\n\nThe user's YouTube channels (use one when the request mentions it; include its brief in the "
               "task instructions so agents write for that audience; otherwise write for a broad audience): "
             + (" | ".join(f"{c['name']} (id {c['id']}): {c.get('about', '')[:150]}; audience: {c.get('audience', '')[:100]}"
                           for c in _channels()) or "none yet")
             + "\n\n" + _agents_context()
             + "\n\n" + _video_context(sid)
+            + "\n\n" + _running_context()
             + "\n\n" + memory.block(d) + (older + "\n\n" if older else "") + f"Conversation so far:\n{history}\n\nFiles in this chat: "
             + (", ".join(f"{f['path']} ({f['kind']}, by {f['by']})" for f in d["files"][-80:]) or "none")
             + f"\n\nRecent tasks: {json.dumps(recent, ensure_ascii=False)}"
@@ -360,12 +361,16 @@ def _plan_schema() -> dict:
 
 
 def _agents_context() -> str:
-    """Promoted agents BHIM can assign, and the studio agents working right now (never start them twice)."""
-    from app.core import tasks
+    """Promoted agents BHIM can assign. They rarely change, so they belong to the fixed start of the prompt."""
     promoted = [f"{a['id']}: {a['purpose']}" for a in factory.custom()]
+    return "Promoted agents (assign by id): " + ("; ".join(promoted) or "none")
+
+
+def _running_context() -> str:
+    """The studio agents working right now (never start them twice). This changes often, so it comes late."""
+    from app.core import tasks
     running = [f"{t['kind']} ({t['state']}): {t['title']}" for t in tasks.listing("*") if t["state"] in tasks.ACTIVE]
-    return ("Promoted agents (assign by id): " + ("; ".join(promoted) or "none")
-            + "\nStudio agents running now: " + ("; ".join(running) or "none"))
+    return "Studio agents running now: " + ("; ".join(running) or "none")
 
 
 def _schedule(sid: str, turn_id: str) -> None:

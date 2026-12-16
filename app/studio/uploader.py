@@ -8,6 +8,7 @@ language to Hindi, made-for-kids from the genre, the category, and privacy: priv
 Note: YouTube locks uploads from API projects that haven't passed its free compliance audit to PRIVATE.
 After the audit (YouTube API Services form) public and scheduled uploads work as chosen.
 """
+import re
 import time
 from datetime import datetime, timezone
 from typing import Optional
@@ -23,6 +24,30 @@ CHUNK = 8 * 1024 * 1024
 CATEGORIES = {"film": "1", "animation": "1", "music": "10", "pets": "15", "sports": "17", "travel": "19", "gaming": "20",
               "people": "22", "blogs": "22", "comedy": "23", "entertainment": "24", "news": "25", "howto": "26",
               "education": "27", "science": "28", "technology": "28"}
+
+
+TAGS_MAX = 500      # YouTube's limit for all tags together
+
+
+def tags_size(tags: list) -> int:
+    """How YouTube counts that limit: a tag with a space counts as if in quotes, and the commas between tags count."""
+    return sum(len(t) + (2 if " " in t else 0) for t in tags) + max(0, len(tags) - 1)
+
+
+def fit_tags(tags: Optional[list]) -> list:
+    """Tags YouTube will accept, in the same order: no < > " or commas, no repeats, within the limit."""
+    out, seen = [], set()
+    for tag in tags or []:
+        t = " ".join(re.sub(r'[<>",]', " ", str(tag)).split())
+        if t and t.casefold() not in seen and tags_size(out + [t]) <= TAGS_MAX:
+            out.append(t)
+            seen.add(t.casefold())
+    return out
+
+
+def _plain(text: str) -> str:
+    """YouTube refuses < and > in a title or description."""
+    return text.replace("<", "‹").replace(">", "›")
 
 
 def destination(d: dict) -> Optional[dict]:
@@ -91,7 +116,7 @@ def upload(slug: str, privacy: str = "private", publish_at: Optional[str] = None
         if when <= datetime.now(timezone.utc):
             raise RuntimeError("The scheduled time is in the past")
         status["publishAt"] = when.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-    body = {"snippet": {"title": title, "description": description[:5000], "tags": (meta.get("tags") or [])[:30],
+    body = {"snippet": {"title": _plain(title), "description": _plain(description[:5000]), "tags": fit_tags(meta.get("tags")),
                         "categoryId": _category(meta, d["settings"].get("genre", "")),
                         "defaultLanguage": "hi", "defaultAudioLanguage": "hi"}, "status": status}
 

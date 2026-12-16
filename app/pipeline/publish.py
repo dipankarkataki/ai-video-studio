@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
+from app.media import frame
 from app.intelligence import packaging
 from app.ai import gemini
 from app.ai import llm
@@ -14,7 +15,7 @@ from app.media import ffmpeg as media
 from app.studio import assets
 from app.studio import series
 from app.media import sfx
-from app.studio import episodes, part_labels, storage
+from app.studio import episodes, part_labels, storage, uploader
 from app.pipeline.images import image_or_reword
 from app.core import logs
 from app.pipeline.jobs import _channel_brief, _log, _p, _progress
@@ -130,6 +131,7 @@ def fit_youtube(meta: dict) -> dict:
     of the list only if needed (all sources stay in research/sources.md)."""
     meta["title_options"] = [_cut(t, YT_TITLE_MAX) for t in meta.get("title_options", [])]
     meta["title"] = _cut(meta.get("title", ""), YT_TITLE_MAX)
+    meta["tags"] = uploader.fit_tags(meta.get("tags"))
     body = _yt_clean(meta.get("description", ""))
     chapters = ("⏱️ Chapters\n" + "\n".join(f"{c['time']} {_yt_clean(c['title'])}" for c in meta["chapters"])
                 if meta.get("chapters") else "")
@@ -183,9 +185,15 @@ def _norm_text(t: str) -> str:
     return "".join(ch for ch in t if ch.isalnum())
 
 
-def _save_jpg(src: Path, dst: Path) -> None:
-    from PIL import Image
-    img = Image.open(src).convert("RGB").resize((1280, 720))             # YouTube: 1280x720, <2MB
+def thumbnail_size(slug: str) -> tuple:
+    """1280x720, or 720x1280 for a vertical video (both well under YouTube's 2 MB)."""
+    return (720, 1280) if frame.of(storage.load(slug)) == frame.VERTICAL else (1280, 720)
+
+
+def _save_jpg(src: Path, dst: Path, size=(1280, 720)) -> None:
+    from PIL import Image, ImageOps
+    img = Image.open(src).convert("RGB")
+    img = img.resize(size) if size[0] > size[1] else ImageOps.fit(img, size, Image.LANCZOS)     # never squeezed
     assets.write(dst, lambda part: img.save(part, "JPEG", quality=90))
 
 
@@ -206,7 +214,7 @@ def _fit_jpg(src: Path, dst: Path, size) -> None:
 
 
 def add_title(slug: str, text: str, tries: int = 3, base: Optional[Path] = None, out: Optional[Path] = None,
-              size=(1280, 720), where: str = "YouTube thumbnail") -> bool:
+              size=None, where: str = "YouTube thumbnail") -> bool:
     """Draw `text` onto a no-title thumbnail (default: the YouTube one → publish/thumbnail-title.jpg).
     Re-reads the result and retries until the spelling matches. Returns True if the text was verified."""
     pub = _p(slug) / "publish"
@@ -214,6 +222,7 @@ def add_title(slug: str, text: str, tries: int = 3, base: Optional[Path] = None,
     lettered = base.name == "thumbnail-title.jpg"
     out = out or pub / "thumbnail-title.jpg"
     out_png = out.parent / f".{out.stem}.png"
+    size = size or thumbnail_size(slug)
     portrait = size[1] > size[0]
     place = ("centred, in the lower-middle of the picture - keep it out of the top 15% and bottom 20%, where "
              "Instagram/WhatsApp show their buttons" if portrait else "placed on the emptier side")
@@ -226,7 +235,7 @@ def add_title(slug: str, text: str, tries: int = 3, base: Optional[Path] = None,
                  else f"Add this exact title text to this {where}: \"") + text + "\". Copy every letter and "
                 "matra exactly as given (it is Hindi in Devanagari script - do not translate, transliterate or "
                 "change it). Make it large, bold and readable on a phone: bright yellow or white letters with a "
-                f"thick dark outline, {place}. Keep the rest of the picture and its shape unchanged. No other text.",
+                f"thick dark outline, {place}. {FIT}Keep the rest of the picture and its shape unchanged. No other text.",
                 out_png, edit=base, aspect=f"{size[0] // _gcd(*size)}:{size[1] // _gcd(*size)}")
         except Exception as e:  # noqa: BLE001  - fall back to drawing the text locally
             _log(slug, f"{where} title: AI drawing failed ({str(e)[:80]})")
@@ -258,17 +267,25 @@ def _picture(slug: str) -> Path:
     return pub / "thumbnail.jpg" if (pub / "thumbnail.jpg").exists() else pub / "thumbnail-title.jpg"
 
 
+FIT = ("The whole text must fit inside the picture, clear of every edge, on at most three lines - "
+       "make the letters smaller rather than cut anything off. ")
+
+
 def draw_titled(slug: str, prompt: str, title: str, out: Path, label: str = "Thumbnail", tries: int = 3) -> bool:
     """One picture with the title already in it. The lettering is read back; if it stays wrong, a picture without
     text is drawn and the title is written on it here. Returns True if the text is verified."""
     raw = out.parent / f".{out.stem}.png"
+    size = thumbnail_size(slug)
+    shape = {"aspect": "9:16"} if size[1] > size[0] else {}
+    if shape:
+        prompt = f"{prompt}\n{frame.PICTURE_NOTE}"
     ask = (f"{prompt}\nWrite this exact title text large in the picture: \"{title}\". Copy every letter and matra "
            "exactly as given (Hindi in Devanagari script - do not translate, transliterate or change it). Bright "
-           "yellow or white letters with a thick dark outline, readable on a phone. No other text.")
+           "yellow or white letters with a thick dark outline, readable on a phone. " + FIT + "No other text.")
     ok = False
     for attempt in range(1, tries + 1):
         with assets.about(purpose=label.lower()):
-            image_or_reword(slug, label, ask, raw)
+            image_or_reword(slug, label, ask, raw, **shape)
         seen = gemini.read_text_in_image(raw)
         ok = _norm_text(seen) == _norm_text(title)
         if ok:
@@ -278,8 +295,8 @@ def draw_titled(slug: str, prompt: str, title: str, out: Path, label: str = "Thu
         plain = out.parent / f".{out.stem}-plain.png"
         local = raw.with_suffix(".jpg")
         with assets.about(purpose=label.lower()):
-            image_or_reword(slug, label, f"{prompt}\nNo text, letters or logos in the picture.", plain)
-        if media.thumbnail_with_text(plain, title, local, (1280, 720)):
+            image_or_reword(slug, label, f"{prompt}\nNo text, letters or logos in the picture.", plain, **shape)
+        if media.thumbnail_with_text(plain, title, local, size):
             assets.keep(out)
             local.replace(out)                    # exact local text rendering
             raw.unlink(missing_ok=True)
@@ -287,7 +304,7 @@ def draw_titled(slug: str, prompt: str, title: str, out: Path, label: str = "Thu
             return True
         plain.unlink(missing_ok=True)
         _log(slug, f"{label}: the title could not be verified - please check the spelling")
-    _save_jpg(raw, out)
+    _save_jpg(raw, out, size)
     assets.became(raw, out)
     raw.unlink(missing_ok=True)
     return ok
@@ -331,10 +348,10 @@ def _social_plain(src: Path, dst: Path, spec: dict, slug: str) -> None:
         from PIL import Image, ImageFilter
         W, H = spec["size"]
         img = Image.open(src).convert("RGB")
-        bgw = int(img.width * H / img.height)
-        bg = img.resize((bgw, H)).crop(((bgw - W) // 2, 0, (bgw - W) // 2 + W, H)).filter(ImageFilter.GaussianBlur(40))
-        fg = img.resize((W, int(img.height * W / img.width)), Image.LANCZOS)
-        bg.paste(fg, (0, int(H * 0.42) - fg.height // 2))
+        from PIL import ImageOps
+        bg = ImageOps.fit(img, (W, H)).filter(ImageFilter.GaussianBlur(40))
+        fg = ImageOps.contain(img, (W, H), Image.LANCZOS)
+        bg.paste(fg, ((W - fg.width) // 2, max(0, int(H * 0.42) - fg.height // 2)))
         assets.write(dst, lambda part: bg.save(part, "JPEG", quality=92, optimize=True))
     finally:
         tmp.unlink(missing_ok=True)
@@ -385,9 +402,13 @@ def launch_check(slug: str, d: dict, meta: dict) -> dict:
 
 
 def _thumbnail_text(d: dict) -> str:
-    """What you typed for the thumbnail, else the episode's web-series name, else the script's title."""
+    """What you typed for the thumbnail; else, for an episode, its number, name and part (the series name is already
+    in the video's title); else the script's title."""
     own, script = d["settings"].get("thumbnail_title"), d["script"]["title_hi"]
-    return part_labels.title(d, own) if own else part_labels.named(d, script) or part_labels.title(d, script)
+    if own:
+        return part_labels.title(d, own)
+    name = part_labels.named(d, script)
+    return name.split(" | ", 1)[-1] if name else part_labels.title(d, script)
 
 
 def make_thumbnails(slug: str, d: dict, meta: dict) -> dict:
@@ -452,11 +473,11 @@ def thumbnail_choices(slug: str) -> list:
 
 
 def choose_thumbnail(slug: str, path: str) -> None:
-    """Make a picture you picked the thumbnail (1280x720). The one it replaces is kept; YouTube is not changed."""
+    """Make a picture you picked the thumbnail (in the video's shape). The one it replaces is kept; YouTube is not changed."""
     if path not in thumbnail_choices(slug):
         raise FileNotFoundError("That picture is not in this project")
     packaging.note(slug, "before changing the thumbnail")
-    _fit_jpg(_p(slug) / path, _p(slug) / "publish" / "thumbnail-title.jpg", (1280, 720))
+    _fit_jpg(_p(slug) / path, _p(slug) / "publish" / "thumbnail-title.jpg", thumbnail_size(slug))
     _in_use(slug)
     packaging.note(slug, "a picture you picked put in use")
     _log(slug, f"Thumbnail changed to {path}")
@@ -466,8 +487,10 @@ def redo_title_thumbnail(slug: str, text: str) -> None:
     text = part_labels.title(storage.load(slug), text)
     _progress(slug, 0, 2, "Redrawing the thumbnail title…")
     ok = add_title(slug, text)
-    _progress(slug, 1, 2, "Redrawing the Instagram & WhatsApp Status titles…")
-    social = make_social(slug, text, redo_plain=False)
+    social = {}
+    if (storage.load(slug).get("final") or {}).get("social"):    # only versions you asked for before (paid pictures)
+        _progress(slug, 1, 2, "Redrawing the Instagram & WhatsApp Status titles…")
+        social = make_social(slug, text, redo_plain=False)
     v = int(time.time())
 
     def fn(x):

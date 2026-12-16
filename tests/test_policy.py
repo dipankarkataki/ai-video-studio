@@ -38,13 +38,13 @@ def test_refused_topic_is_never_made(studio, monkeypatch):
     assert not d.get("script") and "communal conflict" in d["job"]["message"]      # stopped before any script
 
 
-def test_disclaimer_clip_after_the_intro_and_in_the_description(studio):
+def test_a_short_disclaimer_opens_the_video_and_the_full_one_is_in_the_description(studio):
     slug = projects.create(NewProject(topic="उल्लू", duration_min=0.5, research=False, story_mode="inspired", disclaimer=True))["slug"]
     studio.to_review(slug)
     d = storage.load(slug)
     assert d["settings"]["story_mode"] == "inspired"
-    assert d["final"]["intro_seconds"] >= 4.5                       # the disclaimer clip sits before the story
+    assert 2.4 <= d["final"]["intro_seconds"] <= 8                  # one short line, before the story
     assert (project_dir(slug) / "work" / "disclaimer.png").exists()
-    assert media.duration(project_dir(slug) / d["final"]["video"].split("?")[0]) > 4.5
+    assert media.duration(project_dir(slug) / d["final"]["video"].split("?")[0]) > 2.4
     d = studio.finish(slug)
     assert "Disclaimer" in d["final"]["youtube"]["full_description"] and "सच्ची घटनाओं" in d["final"]["youtube"]["full_description"]

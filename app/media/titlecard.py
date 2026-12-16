@@ -10,7 +10,8 @@ from typing import Optional
 
 from app.studio import genres
 from app.media import ffmpeg as media
-from app.core.config import HEIGHT, ROOT, WIDTH
+from app.core.config import ROOT
+from app.media import frame
 
 FONT_DIR = ROOT / "assets" / "fonts" / "genre"
 START = 0.8        # seconds into the story before the title appears
@@ -66,9 +67,10 @@ def _fit(draw, text: str, font_path: Path, max_w: int, start: int):
     return font, lines
 
 
-def render(title_hi: str, title_en: str, genre: str, dst: Path, size=(WIDTH, HEIGHT)) -> Path:
+def render(title_hi: str, title_en: str, genre: str, dst: Path, size=None) -> Path:
     """Transparent PNG of the title in the genre's style (soft dark halo behind it for readability)."""
     from PIL import Image, ImageDraw, ImageFilter, ImageFont
+    size = size or frame.size()
     W, H = size
     st = style(genre)
     font_path = st["font"] if st["font"].exists() else media.TITLE_FONT_FILE
@@ -165,12 +167,13 @@ def preview(title_hi: str, title_en: str, genre: str, background: Optional[Path]
     """A 7-second sample clip over the first image (or a dark gradient)."""
     work.mkdir(parents=True, exist_ok=True)
     bg = work / "title-bg.mp4"
+    w, h = frame.size()
     if background and background.exists():
         media.run(["-loop", "1", "-i", str(background), "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
-                   "-vf", f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase,crop={WIDTH}:{HEIGHT},format=yuv420p",
+                   "-vf", f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},format=yuv420p",
                    "-t", "7", *media.V_ENC, *media.A_ENC, "-shortest", str(bg)])
     else:
-        media.run(["-f", "lavfi", "-i", f"gradients=s={WIDTH}x{HEIGHT}:c0=0x101020:c1=0x302040:d=7:speed=0.02",
+        media.run(["-f", "lavfi", "-i", f"gradients=s={w}x{h}:c0=0x101020:c1=0x302040:d=7:speed=0.02",
                    "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", "7", *media.V_ENC, *media.A_ENC,
                    "-shortest", str(bg)])
     out = work / "title-preview.mp4"

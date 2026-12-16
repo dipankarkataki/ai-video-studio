@@ -12,3 +12,5 @@ matplotlib>=3.8
 defusedxml>=0.7
 pypdf>=5
 psycopg[binary]>=3.2
+numpy>=1.26
+mcp>=1.2,<2          # Claude controls the studio (scripts/studio_mcp.py)

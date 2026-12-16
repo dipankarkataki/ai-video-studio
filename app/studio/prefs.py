@@ -32,6 +32,11 @@ GROUPS = [
 
 SPEC: List[Dict[str, Any]] = [
     # ---------------- video defaults
+    {"key": "VIDEO_ORIENTATION", "group": "video", "label": "Video orientation", "type": "select",
+     "options": [["vertical", "Vertical 9:16 (Shorts, Reels)"], ["horizontal", "Horizontal 16:9 (normal YouTube)"]],
+     "default": "vertical", "apply": "new videos",
+     "help": "The shape of new videos. A channel profile can set its own, and New video can change it for one video. "
+             "Videos already made keep their shape. YouTube treats a vertical video as a Short only up to 3 minutes."},
     {"key": "VIDEO_TARGET_MIN", "group": "video", "label": "Target video length (minutes)", "type": "number", "min": 1, "max": 20, "step": 0.5,
      "help": "Videos aim at this length or less; longer stories are split into parts of this length.", "apply": "new videos"},
     {"key": "MAX_VIDEO_MIN", "group": "video", "label": "Never longer than (minutes)", "type": "number", "min": 5, "max": 30, "step": 1,
@@ -41,9 +46,15 @@ SPEC: List[Dict[str, Any]] = [
      "default": "episodes", "help": "The default on New video when a story is longer than the target.", "apply": "new videos"},
     {"key": "STILL_SECONDS", "group": "video", "label": "Seconds each picture stays on screen", "type": "number", "min": 6, "max": 20, "step": 1,
      "help": "Used when the attention model has nothing better (it learns this per genre from your retention).", "apply": "new videos"},
-    {"key": "COLD_OPEN", "group": "video", "label": "Story starts at 0:00 (cold open)", "type": "bool", "default": True,
-     "help": "The first scene (the hook) plays before the channel intro and disclaimer, so viewers are inside the story "
-             "from the first second. Off = intro and disclaimer first.", "apply": "new videos", "snapshot": True},
+    {"key": "PLAY_INTRO", "group": "video", "label": "Play the intro clip on new videos", "type": "bool", "default": True,
+     "help": "It plays after the story, so nobody has to sit through it to get there.", "apply": "new videos"},
+    {"key": "STUDIO_MUSIC", "group": "video", "label": "Soft studio music when you have no music file", "type": "bool",
+     "default": True, "help": "Your own files in assets/music are used first.", "apply": "new videos"},
+    {"key": "NARRATION_SPEED", "group": "video", "label": "Narration speed", "type": "number", "min": 0.9, "max": 1.2,
+     "step": 0.01, "default": 1.0, "help": "1.05 is a little faster. Applied to the recording: nothing is voiced again.",
+     "apply": "new videos", "snapshot": True},
+    {"key": "COLD_OPEN", "group": "video", "label": "Intro at the end (the story starts right after the disclaimer)",
+     "type": "bool", "default": True, "help": "Off = the intro plays before the story.", "apply": "new videos", "snapshot": True},
     {"key": "OPENING_PICTURE_SECONDS", "group": "video", "label": "Seconds per picture in the first 30 seconds", "type": "number",
      "min": 3, "max": 14, "step": 0.5, "default": 4.5,
      "help": "A new picture every few seconds while viewers decide whether to stay (about 4-5 extra pictures per video). "

@@ -64,7 +64,7 @@ function bindTab() {
 
 function tabOverview() {
   const d = data;
-  const main = d.kind === "series" && d.stage !== "done" ? renderParts() : STEP_SCREEN()();
+  const main = d.kind === "series" && (d.stage !== "done" || d.series.full_video === "skipped") ? renderParts() : STEP_SCREEN()();
   // full width when it needs you; otherwise in the side column (the main column can be very narrow)
   const needsAmount = d.spend_gate && (d.spend_gate.approved_usd === null || d.spend_gate.blocked);
   return `${needsAmount ? approvalCard() : ""}<div class="two-col"><div>${advisorCard()}${planCard()}${["script", "voice"].includes(d.stage) ? impactCard() : ""}${main}</div>
@@ -118,7 +118,7 @@ function pipelineCard() {
     return `<div class="card"><h3>Parts</h3><ul class="pipe">${(s?.parts || []).map((p) => `<li class="${p.slug ? "" : "todo"}">
       <span class="st ${p.cls === "ok" ? "done" : p.cls === "run" ? "run" : p.slug ? "now" : ""}">${p.cls === "ok" ? "✓" : p.cls === "run" ? "●" : ""}</span>
       ${p.slug ? `<a href="#p/${p.slug}">Part ${p.k}</a>` : `Part ${p.k}`}<span class="v">${esc(p.label)}</span></li>`).join("")}
-      <li class="${d.stage === "done" ? "" : "todo"}"><span class="st ${d.stage === "done" ? "done" : ""}">${d.stage === "done" ? "✓" : ""}</span>Complete video<span class="v">${d.stage === "done" ? "merged" : "after all parts"}</span></li></ul></div>`;
+      <li class="${d.stage === "done" ? "" : "todo"}"><span class="st ${d.stage === "done" ? "done" : ""}">${d.stage === "done" ? "✓" : ""}</span>Complete video<span class="v">${d.series.full_video === "skipped" ? "not needed" : d.stage === "done" ? "merged" : "after all parts"}</span></li></ul></div>`;
   }
   const idx = STAGE_INDEX[d.stage] ?? 0;
   const running = busy();
@@ -278,7 +278,7 @@ function tabPublish() {
   const checks = [
     [!!f.video, `Final video ${f.duration ? "· " + fmtDur(f.duration) : ""} · 1080p`],
     [!!f.srt, `Hindi subtitles (.srt) ${f.subtitles_burned ? "burned in and attached" : "- upload as captions"}`],
-    [!!f.thumbnail, "Thumbnail 1280×720"],
+    [!!f.thumbnail, `Thumbnail ${data.settings.orientation === "vertical" ? "720×1280" : "1280×720"}`],
     [!f.stale, f.stale ? "The video is older than your latest edits - re-make it" : "Video matches your latest edits"],
     [!!d.settings.channel_id, d.settings.channel_id ? "Channel set - its hashtags and call to action are included" : "No channel set - channel hashtags and call to action missing"],
     [true, `Mark "Altered or synthetic content" = Yes when uploading`],
@@ -406,7 +406,8 @@ function bindPublish() {
   const count = () => {
     $("#cTitle").textContent = `${[...$("#ytTitle").value].length} / 100`;
     $("#cDesc").textContent = `${[...$("#ytDesc").value].length} / 5000`;
-    $("#cTags").textContent = `${tags().join(",").length} / 500`;
+    // YouTube's own count: a tag with a space counts as if in quotes, and the commas count
+    $("#cTags").textContent = `${tags().reduce((n, t) => n + [...t].length + (t.includes(" ") ? 2 : 0), Math.max(0, tags().length - 1))} / 500`;
     if ($("#ytPrevTitle")) $("#ytPrevTitle").textContent = $("#ytTitle").value;
   };
   ["#ytTitle", "#ytDesc"].forEach((s) => $(s).addEventListener("input", count));

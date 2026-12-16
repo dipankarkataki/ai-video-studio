@@ -89,6 +89,6 @@ def test_script_prompt_starts_with_the_fixed_text_and_ends_with_what_changes(mon
     start = 0
     while start < min(len(u1), len(u2)) and u1[start] == u2[start]:
         start += 1
-    assert start > 600 and u1.startswith("CHANNEL BRIEF")
+    assert start > 600 and "CHANNEL BRIEF" in u1[:start]        # inside the part both share
     for word in ("a haunted well", "Target length", "VERIFIED RESEARCH"):
         assert u1.index(word) >= start - 20

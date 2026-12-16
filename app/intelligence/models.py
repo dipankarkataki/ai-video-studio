@@ -67,5 +67,5 @@ def build(rows: List[dict]) -> dict:
     return {**out, "active": True, "genres": sorted(genres, key=lambda x: -x["avg_pct"])}
 
 
-def report(cid: Optional[str] = None) -> dict:
-    return build(calibration.pairs(cid))
+def report(cid: Optional[str] = None, shape: Optional[str] = None) -> dict:
+    return build([r for r in calibration.pairs(cid) if not shape or r.get("shape") == shape])

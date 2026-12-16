@@ -34,20 +34,25 @@ function impactCard() {
   const cls = im.overall >= 75 ? "ok" : im.overall >= 55 ? "wait" : "bad";
   const bar = (k, label) => `<div class="imp-row"><span>${label}</span><div class="progress ${im[k] >= 7 ? "done" : im[k] >= 5 ? "" : "warn"}"><span style="width:${(im[k] || 0) * 10}%"></span></div><b>${im[k] ?? "-"}</b></div>`;
   const risks = im.drop_risks || [];
+  // [risk, its number in the stored list] - what the studio writes itself is left out
+  const shown = risks.map((r, i) => [r, i]).filter(([r]) => !r.locked).slice(0, 5);
+  const openRisks = shown.filter(([r]) => !r.tried && !r.stale);
   return `<div class="card impact">
     <div class="row"><b>📈 Predicted impact</b><span class="pill ${cls}">${im.overall}/100</span><span class="grow"></span>
       <span class="meta">≈ ${im.retention_30s ?? "?"}% still watching at 30 s · ≈ ${im.avg_view_percent ?? "?"}% watched on average</span></div>
     <div class="meta" id="impactCal"></div>
     <div class="imp-grid">${bar("hook", "Hook")}${bar("curiosity", "Curiosity")}${bar("pacing", "Pacing")}${bar("emotion", "Emotion")}${bar("clarity", "Clarity")}</div>
-    ${risks.length ? `<div class="meta" style="margin:8px 0 4px">${optional
+    ${shown.length ? `<div class="meta" style="margin:8px 0 4px">${optional
         ? "Optional ideas - the check found no real problems. There are always some; you don't need to apply them."
         : "Where viewers may leave:"}</div>
-      ${risks.slice(0, 5).map((r, i) => `<div class="tip ${optional ? "info" : "warn"}"><span class="tip-icon">↘</span><div class="grow"><b>Scene ${r.scene_id || "-"}</b>${sceneStart(r.scene_id)} ${esc(r.why)}
-        <div class="meta">Fix: ${esc(r.fix)}</div>
+      ${shown.map(([r, i]) => `<div class="tip ${optional ? "info" : "warn"}"><span class="tip-icon">↘</span><div class="grow"><b>Scene ${r.scene_id || "-"}</b>${sceneStart(r.scene_id)} ${esc(r.why)}
+        <div class="meta">Fix: ${esc(r.fix)}</div>${r.stale || r.tried ? `<div class="meta">${r.stale
+          ? "You changed this scene since the check. Check the draft again."
+          : "Already asked once and it came back - change it by hand if you still want it."}</div>` : ""}
         ${r.line_hi && r.rewrite_hi ? `<div class="rewrite"><div class="meta">Now: <span class="hi">${esc(r.line_hi)}</span></div><div>Instead: <span class="hi">${esc(r.rewrite_hi)}</span></div>
-          ${draft && current_ && !data.settings.own_script ? `<button class="small primary" data-rewrite="${i}" ${busy() ? "disabled" : ""}>Use this line</button>` : ""}</div>` : ""}</div>${draft && current_ && (r.scene_id || !data.settings.own_script)
+          ${draft && current_ && !r.stale && !data.settings.own_script ? `<button class="small primary" data-rewrite="${i}" ${busy() ? "disabled" : ""}>Use this line</button>` : ""}</div>` : ""}</div>${draft && current_ && !r.stale && !r.tried && (r.scene_id || !data.settings.own_script)
           ? `<button class="small" data-fixrisk="${i}" ${busy() ? "disabled" : ""}>${optional ? "Try it" : "Fix it"}</button>` : ""}</div>`).join("")}
-      ${draft && current_ && !optional && risks.length > 1 ? `<button class="small primary" id="fixAllRisks" ${busy() ? "disabled" : ""}>✨ Fix all of these</button>` : ""}` : ""}
+      ${draft && current_ && !optional && openRisks.length > 1 ? `<button class="small primary" id="fixAllRisks" ${busy() ? "disabled" : ""}>✨ Fix all of these</button>` : ""}` : ""}
     ${(im.strengths || []).length ? `<div class="meta" style="margin-top:8px">Strong: ${esc(im.strengths.slice(0, 3).join(" · "))}</div>` : ""}
     <div class="meta" style="margin-top:6px">A prediction from the script alone - real results come from YouTube (Grow page).</div></div>`;
 }
@@ -57,8 +62,11 @@ async function showCalibration() {
   const box = $("#impactCal"), raw = data.review?.impact?.avg_view_percent;
   if (!box || raw == null) return;
   let c;
-  try { c = await api("GET", "/api/calibration"); } catch (e) { return; }
-  if (c.shift != null) box.textContent = `On your ${c.videos} published videos the check was typically ${Math.abs(c.shift)} points too ${c.shift < 0 ? "high" : "low"}: expect about ${Math.round(Math.min(100, Math.max(0, raw + c.shift)))}% watched.`;
+  const shape = data.settings.orientation === "vertical" ? "vertical" : "horizontal";
+  try { c = await api("GET", `/api/calibration?channel=${encodeURIComponent(data.settings.channel_id || "")}&shape=${shape}`); } catch (e) { return; }
+  const whose = `${c.videos} of your ${shape} videos${c.all_channels ? " (all your channels)" : ""}`;
+  if (c.shift != null) box.textContent = `The checker says ${raw}% watched. On ${whose} it was about ${Math.round(Math.abs(c.shift))} points too ${c.shift < 0 ? "high" : "low"}, so expect about ${Math.round(Math.min(100, Math.max(0, raw + c.shift)))}%.${c.state === "early estimate" ? ` This is an early estimate until ${c.needed} videos count.` : ""}`;
+  else if (c.state === "not enough videos") box.textContent = `Not corrected yet: ${c.videos} of your ${shape} videos have both a guess and enough views (3 needed).`;
 }
 
 function bindImpact() {
@@ -80,5 +88,5 @@ function bindImpact() {
     { index: +b.dataset.rewrite }), "Line replaced - nothing was sent to the AI")));
   $$("[data-fixrisk]").forEach((b) => (b.onclick = () => revise([risks[+b.dataset.fixrisk]])));
   const all = $("#fixAllRisks");
-  if (all) all.onclick = () => revise(risks.slice(0, 5));
+  if (all) all.onclick = () => revise(risks.filter((r) => !r.locked && !r.tried && !r.stale).slice(0, 5));
 }

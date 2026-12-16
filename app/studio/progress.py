@@ -5,6 +5,7 @@ never disagree. Free-form events come from data["log"]."""
 import time
 from typing import List
 
+from app.media import frame
 from app.core import config
 from app.studio import genres
 
@@ -131,7 +132,7 @@ def render(d: dict) -> str:
         f"- Topic: {d.get('topic', '')}",
         f"- Target audience: {s.get('audience') or 'general Indian YouTube audience'}",
         f"- Requested final duration: {s.get('duration_min')} min",
-        f"- Aspect ratio / resolution: 16:9 / {config.WIDTH}x{config.HEIGHT} @ {config.FPS}fps "
+        f"- Aspect ratio / resolution: {frame.aspect(d)} / {'x'.join(map(str, frame.size(frame.aspect(d))))} @ {config.FPS}fps "
         f"(Veo clips at {config.VEO_RESOLUTION}, upscaled)",
         f"- Genre: {genres.get(s.get('genre'))['label']}",
         f"- Channel: {_channel_name(s.get('channel_id'))}",

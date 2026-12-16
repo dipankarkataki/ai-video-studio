@@ -63,12 +63,11 @@ def pick(d: dict, n: int = 3) -> List[dict]:
 
 
 def _vertical(image: Path, seconds: float, dst: Path, focus: dict, push: float = 0.06) -> None:
-    """A 9:16 crop of a 16:9 picture centred on its focal point, with a slow push-in."""
-    sw = int(round(H * 16 / 9))                       # the picture scaled to 1920 px high is 3413 px wide
+    """A 9:16 crop centred on the picture's focal point, with a slow push-in (a picture already 9:16 is kept whole)."""
     cx = (focus["x"] + focus["w"] / 2) if focus else 0.5
-    x = int(min(max(0, cx * sw - W / 2), sw - W))
     frames = max(1, int(seconds * FPS))
-    vf = (f"scale={sw}:{H},crop={W}:{H}:{x}:0,scale={W * 2}:{H * 2},"
+    vf = (f"scale={W}:{H}:force_original_aspect_ratio=increase,"
+          f"crop={W}:{H}:'max(0,min(iw-{W},{cx:.4f}*iw-{W}/2))':0,scale={W * 2}:{H * 2},"
           f"zoompan=z='1+{push}*on/{frames}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={W}x{H}:fps={FPS},"
           "format=yuv420p")
     media.run(["-loop", "1", "-i", str(image), "-vf", vf, "-frames:v", str(frames), *media.V_ENC, str(dst)])
@@ -140,8 +139,8 @@ def make_shorts(slug: str, n: int = 3) -> None:
         srt = work / f"s{k}.srt"
         burned = False
         if BURN_SUBTITLES and f.get("srt") and _srt_slice(pdir / f["srt"].split("?")[0], start, end, srt):
-            style = (f"FontName={media.SUBTITLE_FONT_NAME},FontSize=15,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,"
-                     "BorderStyle=1,Outline=3,Shadow=0,Alignment=2,MarginV=330")
+            style = (f"FontName={media.SUBTITLE_FONT_NAME},FontSize=11,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,"
+                     "BorderStyle=1,Outline=1,Shadow=0,Alignment=2,MarginV=70")   # 288-line units
             media.run(["-i", joined.name, "-vf", f"subtitles={srt.resolve()}:fontsdir={media.FONTS_DIR.resolve()}:"
                        f"force_style='{style}'", *media.V_ENC, "-c:a", "copy", "-movflags", "+faststart",
                        str(dst.resolve())], cwd=joined.parent)

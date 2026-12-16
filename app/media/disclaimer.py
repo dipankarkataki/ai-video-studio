@@ -1,5 +1,6 @@
-"""The disclaimer clip shown right after the intro: the story type's disclaimer (+ what the content carries), in Hindi
-on screen with a small English line, read by the video's narrator.
+"""The disclaimer clip that opens the video: ONE short line for the story type, in Hindi on screen with a small English
+line, read by the video's narrator. It is kept short because viewers leave while they wait for the story; the full
+text goes in the YouTube description.
 
 The narration is made once per wording + voice and reused by every video (workspace/disclaimers/), so the studio
 doesn't pay for the same disclaimer twice. If the voice can't be made, the clip is shown silently.
@@ -10,7 +11,8 @@ import uuid
 from pathlib import Path
 from typing import Optional
 
-from app.core.config import FPS, HEIGHT, ROOT, WIDTH
+from app.core.config import FPS, ROOT
+from app.media import frame
 from app.media import ffmpeg as media
 
 CACHE = ROOT / "workspace" / "disclaimers"
@@ -34,10 +36,12 @@ def render(hi: str, en: str, genre: str, dst: Path, background: Optional[Path] =
     from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
     from app.media import titlecard
+    WIDTH, HEIGHT = frame.size()
     st = titlecard.style(genre)
     font_path = st["font"] if st["font"].exists() else media.TITLE_FONT_FILE
     if background and background.exists():
-        bg = Image.open(background).convert("RGB").resize((WIDTH, HEIGHT))
+        from PIL import ImageOps
+        bg = ImageOps.fit(Image.open(background).convert("RGB"), (WIDTH, HEIGHT))
         bg = ImageEnhance.Brightness(bg.filter(ImageFilter.GaussianBlur(28))).enhance(0.28)
     else:
         bg = Image.new("RGB", (WIDTH, HEIGHT), (14, 14, 18))
@@ -89,20 +93,20 @@ def narration(text: str, voice: str) -> Optional[Path]:
 
 
 def make(d: dict, work: Path, voice_on: bool = True) -> Path:
-    """The clip for this video (1920x1080, 30 fps, with sound), in its work folder."""
+    """The clip for this video (its own shape, 30 fps, with sound), in its work folder."""
     from app.studio import policy, storage
     text = policy.disclaimer(d)
     shots = storage.all_shots(d) if d.get("script") else []
     first = next((storage.project_dir(d["slug"]) / s["image"].split("?")[0] for s in shots if s.get("image")), None)
-    png = render(text["hi"], text["en"], (d.get("settings") or {}).get("genre", ""), work / "disclaimer.png", first)
-    audio = narration(text["hi"], (d.get("settings") or {}).get("voice") or "Kore") if voice_on else None
-    secs = max(4.5, (media.duration(audio) + 1.2) if audio else 5.0)
+    png = render(text["short_hi"], text["short_en"], (d.get("settings") or {}).get("genre", ""), work / "disclaimer.png", first)
+    audio = narration(text["short_hi"], (d.get("settings") or {}).get("voice") or "Kore") if voice_on else None
+    secs = max(2.5, (media.duration(audio) + 0.6) if audio else 3.0)
     dst = work / "disclaimer.mp4"
-    fade_out = max(0.0, secs - 0.4)
-    vf = f"fps={FPS},format=yuv420p,fade=t=in:st=0:d=0.4,fade=t=out:st={fade_out:.2f}:d=0.4"
+    fade_out = max(0.0, secs - 0.3)
+    vf = f"fps={FPS},format=yuv420p,fade=t=in:st=0:d=0.2,fade=t=out:st={fade_out:.2f}:d=0.3"
     if audio:
         media.run(["-loop", "1", "-i", str(png), "-i", str(audio), "-vf", vf,
-                   "-af", f"adelay=500:all=1,apad,atrim=duration={secs:.2f}", "-t", f"{secs:.2f}",
+                   "-af", f"adelay=200:all=1,apad,atrim=duration={secs:.2f}", "-t", f"{secs:.2f}",
                    *media.V_ENC, *media.A_ENC, "-shortest", str(dst)])
     else:
         media.run(["-loop", "1", "-i", str(png), "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-vf", vf,

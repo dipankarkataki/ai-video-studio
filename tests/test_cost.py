@@ -70,19 +70,19 @@ def test_economy_batch_draws_and_falls_back(studio, monkeypatch):
 def test_attention_model_learns_from_data(monkeypatch):
     from app.studio import attention, trends
     monkeypatch.setattr(trends, "demand", lambda: {"genres": {"horror": {"median_long_minutes": 14}}})
-    monkeypatch.setattr(attention, "_scene_rows", lambda g: [])
-    monkeypatch.setattr(attention, "_own_videos", lambda g: [])
+    monkeypatch.setattr(attention, "_scene_rows", lambda g, *a: [])
+    monkeypatch.setattr(attention, "_own_videos", lambda g, *a: [])
     m = attention.compute("horror")
     assert m["total_min"] == 14 and m["scene_s"] == 28 and m["evidence"]["confidence"] == "low"   # market + defaults
     own = [{"duration_s": 300, "avg_pct": 55, "avg_view_s": 165, "genre": "horror"} for _ in range(6)] + \
           [{"duration_s": 840, "avg_pct": 20, "avg_view_s": 168, "genre": "horror"} for _ in range(6)]
-    monkeypatch.setattr(attention, "_own_videos", lambda g: own)
+    monkeypatch.setattr(attention, "_own_videos", lambda g, *a: own)
     m = attention.compute("horror")
     assert 6 < m["total_min"] < 11          # 4-8 min holds ≥30% → pulls 14 min toward 6 (weight 12/17)
     assert any("your videos 4-8" in d["metric"] for d in m["evidence"]["data"])
     sc = [{"video_id": f"v{v}", "duration_s": d, "avg_shot_s": shot, "loss_per_min": loss}
           for v in range(10) for d, shot, loss in ((15, 10, 2.0), (55, 18, 9.0))]
-    monkeypatch.setattr(attention, "_scene_rows", lambda g: sc)
+    monkeypatch.setattr(attention, "_scene_rows", lambda g, *a: sc)
     m = attention.compute("horror")
     assert m["scene_s"] < 28 and m["picture_s"] <= 13 and m["evidence"]["confidence"] == "medium"
     assert m["evidence"]["pacing"]["status"] == "measured" and m["evidence"]["length"]["videos"] == 12

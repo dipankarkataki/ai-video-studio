@@ -80,7 +80,7 @@ def test_dialogue_share_arcs_and_long_narration_are_counted():
     assert c["notes"] == [] and c["dialogue_share"] == 0.67 and [x["name"] for x in c["characters"]] == ["आशा", "दादू"]
     quiet = draft([[line("narrator", 100), line("narrator", 100)] for _ in range(3)] + [[line("asha", 5)]])
     notes = " | ".join(structure.check(quiet, structure.for_project(quiet))["notes"])
-    assert "Characters say" in notes and "narrator speaks alone for about 5:" in notes and "from scene 1" in notes
+    assert "Characters say" in notes and "narrator speaks alone for about 4:50" in notes and "from scene 1" in notes
     dropped = draft([[line("dadu"), line("asha")], [line("dadu"), line("asha")], [line("asha")], [line("asha")], [line("asha")],
                      [line("asha")]])
     assert "दादू does not speak after scene 2" in " | ".join(structure.check(dropped, structure.for_project(dropped))["notes"])

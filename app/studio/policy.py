@@ -75,6 +75,7 @@ MODES: Dict[str, dict] = {
                 "trivialise sacred figures; respectful, devotional tone; claims only from the verified research.",
         "hi": "यह प्रस्तुति धार्मिक ग्रंथों और प्रचलित मान्यताओं पर आधारित है। अलग-अलग ग्रंथों में कथा के रूप भिन्न हो सकते हैं। "
               "हमारा उद्देश्य किसी की आस्था या भावनाओं को ठेस पहुँचाना नहीं है।",
+        "short_hi": "धार्मिक ग्रंथों और मान्यताओं पर आधारित।", "short_en": "Based on scriptures and beliefs",
         "en": "Based on scriptures and traditional beliefs · versions may differ · no intent to hurt anyone's faith",
     },
     "inspired": {
@@ -87,6 +88,7 @@ MODES: Dict[str, dict] = {
                 "parts are proven fact.",
         "hi": "यह कहानी सच्ची घटनाओं से प्रेरित है। कहानी को रोचक बनाने के लिए कुछ नाम, स्थान, पात्र और घटनाएँ बदली या "
               "काल्पनिक रखी गई हैं। किसी व्यक्ति, समुदाय या संस्था की भावनाओं को ठेस पहुँचाना हमारा उद्देश्य नहीं है।",
+        "short_hi": "सच्ची घटनाओं से प्रेरित, कुछ बातें बदली गई हैं।", "short_en": "Inspired by true events",
         "en": "Inspired by true events · names, places and some events changed · no intent to hurt any person or community",
     },
     "fiction": {
@@ -95,6 +97,7 @@ MODES: Dict[str, dict] = {
                 "people; never present it as true news or history.",
         "hi": "यह कहानी पूरी तरह काल्पनिक है। इसके सभी पात्र, स्थान और घटनाएँ कल्पना पर आधारित हैं; किसी वास्तविक व्यक्ति "
               "या घटना से कोई भी समानता केवल संयोग है।",
+        "short_hi": "यह एक काल्पनिक कहानी है।", "short_en": "A work of fiction",
         "en": "A work of fiction · any resemblance to real persons or events is coincidental",
     },
     "factual": {
@@ -102,6 +105,7 @@ MODES: Dict[str, dict] = {
         "rule": "STORY TYPE: FACTUAL. Only verified facts from the research; disputed points presented as disputed; "
                 "no advice that could harm (medical, legal, financial).",
         "hi": "यह वीडियो उपलब्ध स्रोतों और शोध पर आधारित है और केवल जानकारी के उद्देश्य से बनाया गया है।",
+        "short_hi": "यह वीडियो केवल जानकारी के लिए है।", "short_en": "For information only",
         "en": "Based on available sources and research · for information only",
     },
 }
@@ -152,7 +156,8 @@ def disclaimer(d: dict) -> dict:
     if flags & {"violence", "death", "disturbing"} and g != "kids":
         hi.append(EXTRA["disturbing"][0])
         en.append(EXTRA["disturbing"][1])
-    return {"mode": m, "hi": " ".join(hi), "en": " · ".join(en)}
+    return {"mode": m, "hi": " ".join(hi), "en": " · ".join(en),
+            "short_hi": MODES[m]["short_hi"], "short_en": MODES[m]["short_en"]}
 
 
 SAFETY_SCHEMA = {"type": "object", "description": "Is this topic allowed under the hard rule?", "properties": {

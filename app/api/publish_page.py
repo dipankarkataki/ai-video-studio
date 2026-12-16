@@ -39,10 +39,10 @@ def publish_list():
         main = None
         if d.get("part_of") and storage.project_dir(d["part_of"]["id"]).exists():
             main = storage.load(d["part_of"]["id"])
-            if not series.is_episodes(main.get("series")):
+            if not series.is_episodes(main.get("series")) and not series.full_video_skipped(main):
                 continue                       # joined parts are published as the complete video
-        if d.get("kind") == "series" and (series.is_episodes(d.get("series")) or d.get("stage") != "done"):
-            continue                           # episodes are listed one by one
+        if d.get("kind") == "series" and d.get("stage") != "done":
+            continue                           # listed once its full video is made; episodes are also listed one by one
         f = d.get("final") or {}
         title = (f.get("youtube") or {}).get("title") or (d.get("script") or {}).get("title_hi") or d.get("topic")
         item = {"slug": d["slug"], "title": title, "duration": f.get("duration"), "stage": d.get("stage"),

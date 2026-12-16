@@ -21,6 +21,7 @@ import uuid
 from contextlib import contextmanager
 from typing import Dict, List, Optional
 
+from app.media import frame
 from app.core import costs, logs, tasks
 from app.core.config import ROOT
 from app.studio import genres, guidelines, playbook, storage, youtube
@@ -187,7 +188,7 @@ def link_suggestions() -> List[dict]:
             titles = [_norm(t) for t in _project_titles(d)]
             best, score, why = None, 0.0, "title"
             for vid, v in vids.items():
-                if vid in taken | no or v.get("short"):
+                if vid in taken | no or (v.get("short") and frame.of(d) != frame.VERTICAL):   # a clip cut as a Short
                     continue
                 s = max((difflib.SequenceMatcher(None, t, _norm(v["title"])).ratio() for t in titles), default=0)
                 if s > score:
@@ -331,7 +332,7 @@ def video_rows() -> List[dict]:
         a, reach = v.get("a") or {}, v.get("reach") or {}
         rows.append({
             "id": v["id"], "title": v["title"], "published": v["published"], "thumb": v.get("thumb"),
-            "duration": v.get("duration"), "short": v.get("short"),
+            "duration": v.get("duration"), "short": v.get("short"), "shape": frame.of_upload(v, d),
             "views": a.get("views", v.get("views")), "avg_pct": a.get("avg_pct"), "minutes": a.get("minutes"),
             "subs": a.get("subs"), "likes": v.get("likes"), "comments": v.get("comments"),
             "ctr": reach.get("ctr"), "impressions": reach.get("impressions"),
@@ -349,7 +350,8 @@ def video_rows() -> List[dict]:
 
 def report_card() -> dict:
     """How well is the studio itself doing? Counts from every project's record."""
-    fixed, kinds, rejected_imgs, revisions, finished, predicted_vs_real = 0, {}, 0, 0, 0, []
+    from app.studio import channels
+    fixed, kinds, rejected_imgs, revisions, finished = 0, {}, 0, 0, 0
     for p in storage.list_projects():
         if not _mine(p):
             continue
@@ -367,14 +369,15 @@ def report_card() -> dict:
                                     q["auto_fixed"]):
                     kinds[k] = kinds.get(k, 0) + 1
         rejected_imgs += sum(1 for e in d.get("log", []) if "image of shot" in e.get("event", "") and "deleted" in e.get("event", "").lower())
-        pm = d.get("postmortem") or {}
-        if pm.get("predicted_avg_pct") is not None and pm.get("real_avg_pct") is not None:
-            predicted_vs_real.append(pm["real_avg_pct"] - pm["predicted_avg_pct"])
+    from app.intelligence import calibration       # compared in code from the figures already synced: no AI call
+    shape = calibration.shape_to_show(studio_channel(), channels.orientation(studio_channel()))   # never mixed
+    predicted_vs_real = [r["real"] - r["predicted"] for r in calibration.usable(calibration.pairs(studio_channel()))
+                         if r.get("shape") == shape]
     spend = costs.summary()
     return {"finished_videos": finished, "auto_fixed_pictures": fixed, "auto_fix_kinds": kinds,
             "pictures_rejected_by_you": rejected_imgs, "script_rewrites": revisions,
             "prediction_bias": round(sum(predicted_vs_real) / len(predicted_vs_real), 1) if predicted_vs_real else None,
-            "predictions_checked": len(predicted_vs_real), "spend": spend}
+            "predictions_checked": len(predicted_vs_real), "prediction_shape": shape, "spend": spend}
 
 
 # ------------------------------------------------------------------ self-repair from the picture inspector
@@ -500,9 +503,12 @@ ANALYST_SCHEMA = {"type": "object", "properties": {
     "lessons": {"type": "array", "items": {"type": "object", "properties": {
         "area": {"type": "string", "enum": list(playbook.AREAS)}, "lesson": {"type": "string"},
         "evidence": {"type": "string"}, "confidence": {"type": "number"},
+        "format": {"type": "string", "enum": ["vertical", "horizontal", "both"], "description": "Which shape of video "
+                   "this lesson is true for, judged from each video's `shape` - never carry length, pacing, structure or "
+                   "thumbnail advice from one shape to the other"},
         "replaces": {"type": "array", "items": {"type": "string"},
                      "description": "ids of current_playbook lessons this one restates, refines or contradicts"}},
-        "required": ["area", "lesson", "evidence", "confidence", "replaces"]}},
+        "required": ["area", "lesson", "evidence", "confidence", "format", "replaces"]}},
     "duplicates": {"type": "array", "description": "current_playbook lessons that repeat each other", "items": {
         "type": "object", "properties": {"keep": {"type": "string", "description": "id of the lesson to keep"},
                                          "retire": {"type": "array", "items": {"type": "string"},
@@ -543,7 +549,7 @@ def _dataset(rows: List[dict]) -> dict:
         b = (p or {}).get("brief") or {}
         vids.append({k: v for k, v in {
             "title": r["title"], "published": r["published"], "minutes": round((r["duration"] or 0) / 60, 1),
-            "short": r["short"], "views": r["views"], "avg_pct_watched": r["avg_pct"], "subs_gained": r["subs"],
+            "short": r["short"], "shape": r.get("shape"), "views": r["views"], "avg_pct_watched": r["avg_pct"], "subs_gained": r["subs"],
             "ctr": r["ctr"], "impressions": r["impressions"], "likes": r["likes"], "comments": r["comments"],
             "retention": r["retention"] or None, "genre": r.get("genre"), "made_like": r.get("made_like"),
             "hook_type": ((b.get("hooks") or [{}])[b.get("best_hook", 0)] or {}).get("type") if b else None,
@@ -590,7 +596,8 @@ def analyze(trend_genres: Optional[List[str]] = None) -> dict:
     for les in res.get("lessons", [])[:12] if rows else []:   # lessons only from real results, never guesses
         try:
             playbook.add(cid, les["area"], les["lesson"], les.get("evidence", ""),
-                         float(les.get("confidence") or 0.5), source="youtube", replaces=les.get("replaces") or [])
+                         float(les.get("confidence") or 0.5), source="youtube", replaces=les.get("replaces") or [],
+                         shape=les.get("format"))
         except ValueError:
             pass
     res["lessons_merged"] = playbook.consolidate(cid, res.get("duplicates") or [])   # one lesson per idea
@@ -677,7 +684,7 @@ def postmortem(slug: str, row: dict) -> dict:
     for les in res.get("lessons", [])[:3]:
         try:
             playbook.add(cid, les["area"], les["lesson"], f"post-mortem: {row['title'][:80]}",
-                         float(les.get("confidence") or 0.5), source="youtube")
+                         float(les.get("confidence") or 0.5), source="youtube", shape=frame.of(d))
         except ValueError:
             pass
     pm = {**res, "at": time.time(), "predicted_avg_pct": imp.get("avg_view_percent"), "real_avg_pct": row.get("avg_pct"),

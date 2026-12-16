@@ -4,6 +4,7 @@ was compared with; a figure YouTube did not give is listed as not available. Cou
 import statistics
 from typing import List, Optional
 
+from app.media import frame
 from app.intelligence import evidence, predictions
 from app.studio import growth, storage, youtube
 
@@ -56,7 +57,9 @@ def build(video_id: str) -> dict:
     if not v:
         raise KeyError(video_id)
     kind = bool(v.get("short"))
-    others = [_figures(x) for x in videos if x.get("id") != video_id and bool(x.get("short")) == kind]     # like with like
+    shape = frame.of_upload(v)
+    others = [_figures(x) for x in videos if x.get("id") != video_id and bool(x.get("short")) == kind
+              and frame.of_upload(x) == shape]                                              # like with like
     mine = _figures(v)
     claims = [_claim(k, label, mine[k], [o[k] for o in others], unit) for k, label, unit in LABELS]
     d = None

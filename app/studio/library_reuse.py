@@ -16,6 +16,7 @@ import re
 from typing import List, Optional, Set, Tuple
 
 from app.core import logs
+from app.media import frame
 from app.studio import storage
 
 log = logs.get("library")
@@ -64,7 +65,7 @@ def candidates(exclude: str) -> List[dict]:
             if path.exists():
                 out.append({"slug": p["slug"], "shot": sh["id"], "path": path, "style": style,
                             "genre": (d.get("settings") or {}).get("genre"), "prompt": sh.get("image_prompt_en", ""),
-                            "setting": sh.get("setting", ""), "focus": sh.get("focus") or []})
+                            "setting": sh.get("setting", ""), "focus": sh.get("focus") or [], "orientation": frame.of(d)})
     return out
 
 
@@ -75,7 +76,8 @@ def best_match(d: dict, shot: dict, pool: List[dict], taken: Set[Tuple[str, str]
     style, genre = _style(d), (d.get("settings") or {}).get("genre")
     best, best_score = None, 0.0
     for c in pool:
-        if (c["slug"], c["shot"]) in taken or c["style"] != style or c["genre"] != genre:
+        if ((c["slug"], c["shot"]) in taken or c["style"] != style or c["genre"] != genre
+                or c.get("orientation", frame.HORIZONTAL) != frame.of(d)):
             continue
         sp = similarity(shot["image_prompt_en"], c["prompt"])
         ss = similarity(shot.get("setting", ""), c["setting"]) if shot.get("setting") and c["setting"] else 0.0

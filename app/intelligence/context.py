@@ -5,6 +5,7 @@ record) and only ever reads the video's own channel. With nothing new to add the
 """
 from typing import List, Optional, Tuple
 
+from app.media import frame
 from app.ai import strategist
 from app.core import trace
 from app.studio import channels, growth, lessons, playbook, policy, prefs, storage, youtube
@@ -21,12 +22,12 @@ def attention_line(d: dict) -> str:
         return ""
     try:
         from app.studio import attention
-        return attention.for_prompt(g, (d.get("settings") or {}).get("channel_id") or "")
+        return attention.for_prompt(g, (d.get("settings") or {}).get("channel_id") or "", frame.of(d))
     except Exception:  # noqa: BLE001 - timing advice never blocks a video
         return ""
 
 
-def _performance(cid: Optional[str]) -> str:
+def _performance(cid: Optional[str], shape: str) -> str:
     """How this channel's last published videos did. Only videos made here for this very channel are read."""
     if not cid:
         return ""
@@ -39,7 +40,8 @@ def _performance(cid: Optional[str]) -> str:
         if not mine:
             return ""
         with growth.scope(cid):
-            videos = [v for v in youtube.data().get("videos", []) if v.get("id") in mine and (v.get("a") or {}).get("avg_pct")]
+            videos = [v for v in youtube.data().get("videos", []) if v.get("id") in mine and (v.get("a") or {}).get("avg_pct")
+                      and frame.of_upload(v, mine[v["id"]]) == shape]          # like with like
     except Exception:  # noqa: BLE001 - past results never block a video
         return ""
     videos.sort(key=lambda v: str(v.get("published") or ""), reverse=True)
@@ -49,12 +51,13 @@ def _performance(cid: Optional[str]) -> str:
 
 
 def _sources(d: dict, purpose: str) -> list:
-    """[(name, text)] of everything that has something to say, in the order it is told."""
+    """[(name, text)] of everything that has something to say, in the order it is told: what stays the same between
+    videos first, this video's plan last (the AI bills a repeated start of a prompt at a quarter of the price)."""
     cid = (d.get("settings") or {}).get("channel_id")
-    parts = [("channel", channels.brief(channels.get(cid))), ("playbook", playbook.for_prompt(cid)),
-             ("plan", strategist.for_prompt(d.get("brief"))), ("attention", attention_line(d)),
-             ("content rule", policy.script_rule(d) if d.get("settings") else ""),
-             ("performance", _performance(cid)), ("lessons", lessons.for_prompt(purpose) if purpose else "")]
+    parts = [("channel", channels.brief(channels.get(cid))), ("playbook", playbook.for_prompt(cid, frame.of(d))),
+             ("attention", attention_line(d)), ("content rule", policy.script_rule(d) if d.get("settings") else ""),
+             ("performance", _performance(cid, frame.of(d))), ("lessons", lessons.for_prompt(purpose) if purpose else ""),
+             ("plan", strategist.for_prompt(d.get("brief")))]
     return [(name, text) for name, text in parts if text]
 
 

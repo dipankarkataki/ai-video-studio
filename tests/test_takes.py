@@ -413,13 +413,14 @@ media/disclaimer:narration unlink 1
 media/disclaimer:render image-save 1
 media/ffmpeg:apply_filter rename 1
 media/ffmpeg:change_tempo rename 1
+media/score:_make os.replace 1
 media/ffmpeg:thumbnail_with_text image-save 1
 media/sfx:_listen_and_pick write_bytes 1
 media/sfx:_save_index rename 1
 media/titlecard:apply rename 1
 media/titlecard:preview unlink 1
-pipeline/assemble:assemble copyfile 1
-pipeline/assemble:assemble rename 2
+pipeline/assemble:_assemble copyfile 1
+pipeline/assemble:_assemble rename 2
 pipeline/assemble:keep_previous copy2 1
 pipeline/economy:keep_copy copy2 1
 pipeline/jobs:delete_rejected rename 1
@@ -480,6 +481,7 @@ studio/references:add rename 1
 studio/references:add unlink 1
 studio/references:delete shutil.move 1
 studio/references:study unlink 1
+studio/reservoir:_save write_bytes 1
 studio/series:build_complete copyfile 1
 studio/series:build_complete copytree 1
 studio/series:build_complete rename 1

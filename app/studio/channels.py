@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import BinaryIO, List, Optional
 
 from app.core.config import MAX_VIDEO_MIN, ROOT
+from app.media import frame
 from app.studio import guidelines
 
 DIR = ROOT / "workspace" / "channels"
@@ -27,6 +28,7 @@ FIELDS = {  # field: (label, help)
     "language_style": ("Language style", "conversational / hinglish / shuddh"),
     "genre": ("Default genre", ""),
     "voice": ("Default narrator voice", ""),
+    "orientation": ("Video orientation", "empty = the studio's Settings"),
     "duration_min": ("Default video length (min)", ""),
     "visual_style": ("Visual brand", "look of images/thumbnails, colours, recurring mascot…"),
     "cta": ("Call to action", "how every video should end, e.g. subscribe line"),
@@ -74,11 +76,19 @@ def list_all() -> List[dict]:
 
 def _clean(data: dict) -> dict:
     out = {k: str(data.get(k, "") or "").strip()[:2000] for k in FIELDS if k != "duration_min"}
+    if out["orientation"] not in frame.ORIENTATIONS:
+        out["orientation"] = ""          # "" = the studio's setting
     try:
         out["duration_min"] = max(0.5, min(float(MAX_VIDEO_MIN), float(data.get("duration_min") or 3)))
     except (TypeError, ValueError):
         out["duration_min"] = 3.0
     return out
+
+
+def orientation(cid: Optional[str]) -> str:
+    """The shape a new video of this channel gets: the channel's own choice, else the Settings page."""
+    from app.studio import prefs
+    return (get(cid) or {}).get("orientation") or prefs.value("VIDEO_ORIENTATION")
 
 
 def set_youtube(cid: str, youtube_channel_id: Optional[str]) -> dict:
@@ -101,6 +111,8 @@ def save(data: dict, cid: Optional[str] = None) -> dict:
         if not old:
             raise FileNotFoundError(cid)
         c["created"] = old.get("created", time.time())
+        if data.get("orientation") is None:
+            c["orientation"] = old.get("orientation", "")    # a caller that doesn't know the field keeps it
         if old.get("youtube_channel_id"):
             c["youtube_channel_id"] = old["youtube_channel_id"]   # set on its own (link to a YouTube channel)
     else:
@@ -187,7 +199,7 @@ def draft_with_ai(name: str, handle: str = "", notes: str = "") -> dict:
             found = (r.text or "")[:4000]
         except Exception:  # noqa: BLE001
             found = ""
-    schema = {"type": "object", "properties": {k: {"type": "string"} for k in FIELDS if k not in ("name", "voice", "duration_min")},
+    schema = {"type": "object", "properties": {k: {"type": "string"} for k in FIELDS if k not in ("name", "voice", "duration_min", "orientation")},
               "required": ["about", "audience", "tone", "language_style", "genre", "visual_style", "cta", "hashtags"]}
     schema["properties"]["genre"] = {"type": "string", "enum": list(genres.GENRES)}
     schema["properties"]["language_style"] = {"type": "string", "enum": ["conversational", "hinglish", "shuddh"]}

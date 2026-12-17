@@ -74,7 +74,8 @@ def _json(system: str, user: str, schema: dict, effort: str = "high", max_tokens
     except Exception as e:
         from app.studio import tracking
         tracking.failure("prompt", e, model=GEMINI_FAST_MODEL if effort == "low" else GEMINI_TEXT_MODEL,
-                         finish=getattr(e, "finish_reason", ""), prompt=f"[system]\n{system}\n\n[user]\n{user}")
+                         finish=getattr(e, "finish_reason", ""),            # an attached file is never written to the log
+                         prompt=f"[system]\n{system}\n\n[user]\n{user if isinstance(user, str) else '[attached file]'}")
         raise
 
 
@@ -477,6 +478,7 @@ def generate_script(topic: str, duration_min: float, language_style: str, audien
         f"GENRE: {g['label']}\n"
         f"Tone, structure and pacing for this genre: {g['script']}\n"
         f"The style_bible MUST fit the genre's look: {g['visual']}\n"
+        + title_rule() +
         "PACE IN THE VOICE comes only from how you write: the text-to-speech engine reads exactly what you write. "
         "Use sentence length and punctuation to set the rhythm ('…' and full stops = pauses; short lines = tension "
         "or punch; '!' = energy). Never write stage directions, sound effects or instructions in the narration.\n"
@@ -872,6 +874,8 @@ def plan_shots(script: dict, scene_specs: List[dict], genre: str = "", channel_b
     )
     # the camera language (Part A of the assembly guideline) follows the storyboard rules: one stable, cacheable prompt start
     system = guidelines.get("shots.planner") + "\n\n" + assembly_guide.planner_part(guidelines.get("assembly.director"))
+    if frame.vertical():
+        system = system.replace("16:9 (1920x1080)", "vertical 9:16 (1080x1920)") + "\n\n" + frame.SCRIPT_NOTE
     result = _json(system, user, _schema_with_saved() if saved else SHOTS_SCHEMA, effort="medium")
     by_id = {int(s["scene_id"]): s["shots"] for s in result.get("scenes", [])}
     ledgers = {int(s["scene_id"]): s.get("ledger") for s in result.get("scenes", [])}
@@ -886,7 +890,8 @@ def plan_shots(script: dict, scene_specs: List[dict], genre: str = "", channel_b
         while len(shots) < n:  # pad by reusing the last shot idea with a different camera move
             last = dict(shots[-1])
             last["motion_prompt_en"] += ", camera slowly pans to reveal more of the scene"
-            last["camera"] = "pan_right" if last.get("camera") != "pan_right" else "pan_left"
+            a, b = ("tilt_up", "tilt_down") if frame.vertical() else ("pan_right", "pan_left")
+            last["camera"] = a if last.get("camera") != a else b
             shots.append(last)
         led = ledgers.get(spec["scene_id"])
         if led:
@@ -1038,7 +1043,7 @@ def youtube_metadata(script: dict, scene_starts: List[str], research_brief: Opti
         guidelines.get("youtube.kit"),
         (channel_brief + "\nUse the channel's default hashtags and call to action where they fit.\n\n" if channel_brief else "")
         + f"Title: {script['title_hi']} ({script['title_en']})\nVisual style: {script['style_bible']}\n"
-        f"Research brief: {facts}\n\nNarration with scene start times:\n{narration}",
+        f"Research brief: {facts}\n\nNarration with scene start times:\n{narration}" + title_rule(),
         YOUTUBE_SCHEMA, effort="medium", max_tokens=16000,
     )
 
@@ -1057,19 +1062,30 @@ TITLES_SYSTEM = (
 
 
 
+def title_rule(wish: str = "") -> str:
+    """The creator's taste in titles (Settings), and what they ask for right now; both outrank learned title habits."""
+    from app.studio import prefs
+    style = str(prefs.value("TITLE_STYLE") or "").strip()
+    out = f"\nTITLE STYLE the creator wants (it outranks any title lesson or channel habit): {style}\n" if style else ""
+    if wish.strip():
+        out += f"FOR THESE TITLES the creator asks (follow this first): {wish.strip()[:500]}\n"
+    return out
+
+
 def title_ideas(script: dict, channel_brief: str = "", promise: str = "", avoid: Optional[List[str]] = None,
-                max_chars: int = 70, n: int = 5) -> List[dict]:
+                max_chars: int = 70, n: int = 5, wish: str = "") -> List[dict]:
     """Fresh title options for one video (one light text call, only when the creator asks): specific, curiosity-
     driving and true to the story. The channel brief carries its title lessons from the playbook."""
     scenes = script.get("scenes", [])
-    story = "\n".join(f"- {(sc.get('narration_hi') or '')[:220]}" for sc in scenes[:4])
+    share = max(220, 5000 // max(len(scenes), 1))            # the whole story in outline: a title needs more than its opening
+    story = "\n".join(f"- {(sc.get('narration_hi') or '')[:share]}" for sc in scenes)[:6000]
     res = _json(
         guidelines.get("youtube.titles").replace("{max_chars}", str(max_chars)),
         (channel_brief + "\n\n" if channel_brief else "")
         + f"Current title: {script.get('title_hi', '')} ({script.get('title_en', '')})\n"
         + (f"The video's promise: {promise}\n" if promise else "")
-        + f"How the story opens:\n{story}\n\nTitles already offered (write different ones): "
-        + ("; ".join(avoid or []) or "none") + f"\n\nWrite {n} title options.",
+        + f"The story, scene by scene:\n{story}\n\nTitles already offered (write different ones): "
+        + ("; ".join(avoid or []) or "none") + "\n" + title_rule(wish) + f"\nWrite {n} title options.",
         TITLES_SCHEMA, effort="low", max_tokens=3000)
     return [t for t in res.get("titles", []) if (t.get("title_hi") or "").strip()][:n]
 

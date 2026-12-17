@@ -68,6 +68,11 @@ def listing() -> List[dict]:
     return sorted((x for x in got if x), key=lambda x: -x["added_at"])
 
 
+def write_meta(meta: dict) -> None:
+    (DIR / "items").mkdir(parents=True, exist_ok=True)
+    (DIR / "items" / f"{meta['id']}.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
 def _save(item: str, meta: dict, words: str = "", blob: Optional[Tuple[str, bytes]] = None) -> dict:
     for sub in ("items", "text", "files"):
         (DIR / sub).mkdir(parents=True, exist_ok=True)
@@ -80,7 +85,12 @@ def _save(item: str, meta: dict, words: str = "", blob: Optional[Tuple[str, byte
             original.write_bytes(blob[1])
         meta["file"] = f"files/{item}{blob[0]}"
     meta = {**meta, "id": item, "added_at": time.time(), "words": len(words.split())}
-    (DIR / "items" / f"{item}.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
+    from app.studio import library_index
+    try:
+        meta = library_index.file_item(meta, words)         # its shelf, topics and summary: counted, never an AI call
+    except Exception as e:  # noqa: BLE001 - an item is kept even if it can't be filed; it is filed at the next search
+        log.warning("could not file an item (%s)", type(e).__name__)
+    write_meta(meta)
     return meta
 
 
@@ -348,28 +358,22 @@ def _query(question: str) -> List[str]:
     return [t for t in retrieval.terms(question) if t not in _HINDI_STOP]
 
 
-def search(question: str, k: int = 8, evidence_only: bool = False, per_item: int = 2) -> List[dict]:
-    """The best passages, at most `per_item` from one item."""
-    from app.intelligence import retrieval
-    query = _query(question)
-    if not query:
-        return []
-    docs = []
-    for m in listing():
-        if m["words"] and (not evidence_only or m["kind"] in EVIDENCE):
-            docs += [{**m, "text": p} for p in _passages(text(m["id"]))]
-    if not docs:
-        return []
-    out, used = [], {}
-    for score, i in retrieval._in_code(query, docs):
-        d = docs[i]
-        if used.get(d["id"], 0) < per_item:
-            used[d["id"]] = used.get(d["id"], 0) + 1
-            out.append({"id": d["id"], "title": d["title"], "kind": d["kind"], "url": d["url"], "source": d["source"],
-                        "passage": d["text"], "score": round(score, 3)})
-        if len(out) >= k:
-            break
-    return out
+def search(question: str, k: int = 8, evidence_only: bool = False, per_item: int = 2,
+           category: Optional[str] = None) -> List[dict]:
+    """The best passages, at most `per_item` from one item. Looks on the shelves that fit the question first (or on
+    `category` alone); widens to the whole library only when that finds too little."""
+    return find(question, k, evidence_only, per_item, category)["hits"]
+
+
+def find(question: str, k: int = 8, evidence_only: bool = False, per_item: int = 2,
+         category: Optional[str] = None) -> dict:
+    """{hits, searched, widened}: search() with the shelves it looked on."""
+    from app.studio import library_index
+    rows = listing()
+    if any(not m.get("filed_by") for m in rows):
+        library_index.organize()                    # new items are filed once, free, before they are searched
+        rows = listing()
+    return library_index.find(question, rows, k, evidence_only, EVIDENCE, per_item, category, _passages, text)
 
 
 def for_research(topic: str) -> dict:

@@ -3,7 +3,7 @@ from fastapi import APIRouter, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 from app.core import tasks
-from app.studio import reservoir
+from app.studio import library_index, reservoir
 
 router = APIRouter()
 
@@ -12,10 +12,42 @@ class Link(BaseModel):
     url: str = Field(min_length=8, max_length=2000)
 
 
+class Shelf(BaseModel):
+    category: str = Field(max_length=80)
+    subcategory: str = Field("", max_length=80)
+
+
 @router.get("/api/reservoir")
-def library(q: str = ""):
-    return {"counts": reservoir.counts(), "items": reservoir.listing()[:300],
-            "hits": reservoir.search(q[:300], 20) if q.strip() else None, "inbox": str(reservoir.DIR / "inbox")}
+def library(q: str = "", category: str = "", sub: str = ""):
+    """The library by shelf. `category`/`sub` narrow both the list and a search; no category lets a search pick its own."""
+    if category and category != library_index.OTHER and category not in library_index.TAXONOMY:
+        raise HTTPException(422, "Not a shelf in this library")
+    if any(not m.get("filed_by") for m in reservoir.listing()):
+        library_index.organize()
+    rows = [m for m in reservoir.listing() if (not category or m.get("category") == category)
+            and (not sub or m.get("subcategory") == sub)]
+    found = reservoir.find(q[:300], 20, category=category or None) if q.strip() else None
+    return {"counts": reservoir.counts(), "shelves": library_index.shelves(), "items": rows[:300], "shown": len(rows),
+            "hits": found["hits"] if found else None, "searched": found["searched"] if found else None,
+            "widened": found["widened"] if found else False, "inbox": str(reservoir.DIR / "inbox")}
+
+
+@router.post("/api/reservoir/organize")
+def organize(everything: bool = False):
+    """File the library again (free, on this computer). Items you moved yourself stay where you put them."""
+    tasks.submit("library", "Library: filing every item", lambda say: str(library_index.organize(say, everything)),
+                 key="library:organize", link="#knowledge")
+    return {"ok": True}
+
+
+@router.put("/api/reservoir/{item}/shelf")
+def put_on_shelf(item: str, body: Shelf):
+    try:
+        return library_index.move(item, body.category, body.subcategory)
+    except KeyError:
+        raise HTTPException(404, "Not in the library")
+    except ValueError as e:
+        raise HTTPException(422, str(e))
 
 
 @router.get("/api/reservoir/{item}")

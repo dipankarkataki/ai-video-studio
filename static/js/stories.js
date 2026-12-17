@@ -51,7 +51,7 @@ async function renderStoryPage(id) {
         ${st.facts.map((f) => `<div class="fact"><span class="pill ${factCls[f.status] || ""}">${esc(f.status)}</span> ${esc(f.claim)}
           <div class="meta">${/^https?:/.test(f.source) ? `<a href="${esc(f.source)}" target="_blank" rel="noopener">${esc(f.source.slice(0, 80))}</a>` : esc(f.source)}</div></div>`).join("")}
         <div class="meta" style="margin-top:8px"><b>Legend vs fact:</b> ${esc(st.legend_vs_fact)}</div>
-        ${(d.sources || []).length ? `<details style="margin-top:8px"><summary class="meta">${d.sources.length} sources read</summary>${d.sources.map((s) => `<div><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title || s.url)}</a></div>`).join("")}</details>` : ""}</div>
+        ${(d.sources || []).length ? `<details style="margin-top:8px"><summary class="meta">${d.sources.length} sources read</summary>${d.sources.map((s) => `<div><a href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener">${esc(s.title || s.url)}</a></div>`).join("")}</details>` : ""}</div>
       <div class="card"><h3>🎬 What will be made</h3><dl class="kv">
         <dt>Titles</dt><dd>${(v.titles_hinglish?.length ? v.titles_hinglish : v.titles_hi).map((t) => `<div>${esc(t)}</div>`).join("")}</dd>
         <dt>First line</dt><dd>${esc(v.hook_hinglish || v.hook_hi)}</dd>

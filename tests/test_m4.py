@@ -20,7 +20,7 @@ def yt(studio, monkeypatch, tmp_path):
     asked = []
     monkeypatch.setattr(youtube, "DIR", tmp_path / "_yt")
     monkeypatch.setattr(youtube, "channel_info", lambda: {"id": "UC1", "uploads": "UU1"})
-    monkeypatch.setattr(youtube, "_videos", lambda uploads, limit=200: [
+    monkeypatch.setattr(youtube, "_videos", lambda uploads, limit=200, own=False: [
         {"id": v, "title": v, "published": datetime.date.today().isoformat(), "duration": 100, "short": False} for v in ("aaa", "bbb")])
     monkeypatch.setattr(youtube, "_reach", lambda old: {})
     monkeypatch.setattr(youtube, "competitors", lambda: [])

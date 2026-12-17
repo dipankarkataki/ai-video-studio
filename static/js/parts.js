@@ -26,7 +26,7 @@ function renderParts() {
   }).join("");
   const allDone = s.parts.every((p) => p.status === "done" || p.status === "joined");
   const skipped = s.full_video === "skipped";      // you said no full video is needed
-  const made = data.stage === "done" && !skipped;
+  const made = data.stage === "done" && data.series?.full_video !== "skipped";
   const create = allDone && !made ? { label: "Create full video", method: "POST",
     url: `/api/projects/${data.slug}/parts/merge${data.final?.video ? "?replace=true" : ""}`,
     confirm: (data.final?.video ? "This replaces your finished full video; the old one is kept in publish/previous. " : "")

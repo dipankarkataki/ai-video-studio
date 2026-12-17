@@ -145,6 +145,29 @@ The sidebar's **Earnings** page shows, for the selected channel (or all):
   YouTube Analytics; the official count is on YouTube Studio's Earn tab. The thresholds are in
   `app/studio/earnings.py` with the date they were checked.
 
+## 💾 Backing up your videos and pictures
+The daily backup zip keeps text and records only. To keep videos, pictures, audio and books: plug in an external drive, open **Settings → System check, storage & backups**, give a folder on that drive and press **Copy new files**. Run it again whenever you like: only new and changed files are copied, and nothing is deleted from the drive. `.env` and sign-in tokens are not copied, and the projects' temporary `work` folders are skipped.
+
+## 📖 Story Library: new stories from your story books
+Think of your books as recipe books: the same dish in each, with different ingredients. **Story Library** (sidebar) cooks your own.
+1. **Add a book** (PDF, Word, text or Markdown) and say what your rights to it are. It is **processed by itself** when the estimate is $1 or less; a dearer book shows its price on a button and waits for you.
+2. **What processing does:** a scanned book is first typed out from its pages; the book is split into its separate stories (the studio cuts the text where each begins, so nothing is rewritten); front matter and fragments are set aside; each story gets a summary and its characters, themes, conflicts, settings and twists; everything is saved in `workspace/storybooks/` and in the database (`storybooks`, `book_stories`). If it stops, **Continue** carries on without paying again for finished pieces. If the AI will not type out a book's text, the stories are read straight from the pages and marked "text not typed out".
+3. **Find a story** searches your stories by the words in them, in any language.
+4. **Tick ingredients** under any stories, or press **Surprise me**. Choose minutes and genre, add any wishes, and press **Cook the story** (the price is shown before anything is sent).
+5. Read the story, then **Make a video from it**: it opens New video with the story as your own script, so the usual approvals apply.
+
+**Rights matter.** For a book that is *copyrighted, or not sure*, only a name-free description of each ingredient is sent to the writer, so you get new characters and new words. The story is checked for that book's names and for any run of 8 words copied from a source. The check counts words, not plots: read a story before you publish it, and do not publish one that closely follows a copyrighted book.
+
+## 🎞 Video Studio: what is being made
+**Video Studio** (sidebar, or the button at the top of **New video**) lists every video that is being made, waiting for you, queued or stopped. Each row shows its step, a progress bar and the latest message; **Open** goes to the video, **Stop** stops it (nothing more is spent), and a stopped or failed video has its **Resume** button here. A video that BHIM started from a chat says which chat, with a link back, and a box at the top lists chats where BHIM is still working before it has started a video. The sidebar number is how many videos are being made right now. Finished videos are on **Projects**.
+
+## 📚 Knowledge: the library in shelves
+**Knowledge** keeps the pages, books and research the studio has read. Each item is filed on a **shelf** (Scriptures & Sanskrit texts, Astrology & Jyotish, Himalayan places & travel, Folklore & legends, Ayurveda & Indian science, Film & AI video craft, YouTube & audience growth, News & local reports, or Other) and a **sub-shelf**, with its main topics, a short summary and bullet points. The summary and bullets are sentences taken from the item itself, so they are free and never invented; text saved in an old Hindi font shows a note instead.
+- **Searching:** a search picks the shelves that fit your question and looks there first; if that gives fewer results than asked for, the rest come from the whole library. Pick a shelf with the buttons to search **only** there (that is never widened). Results say which shelves were searched.
+- **Moving an item:** use *Move to…* on its card. Your choice is kept when the library is filed again.
+- **File the library** files every item again (free, on this computer). New items are filed when they are saved.
+- BHIM's agents use the same search and can name one shelf.
+
 ## Long videos without a full video
 When every part is approved you can press **No long video needed**: the long video moves to **Complete** with its parts
 (published one by one), nothing is made or deleted, and **I want the full video after all** undoes it.

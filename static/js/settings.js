@@ -24,7 +24,7 @@ async function renderSettingsPage(section) {
     ${sec("channels", "📺 Channels & YouTube", "profiles, connected YouTube channels, competitors, keys", `<div id="setChannels">${waiting("Loading…")}</div>`)}
     ${sec("usage", "📊 Usage & spend", "this month, by video, step and model", `<div id="spendPage"></div>`)}
     ${sec("database", "🗄 Database", s.database.connected ? "connected" : s.database.configured ? "not reachable" : "not set up", settingsDb(s.database))}
-    ${sec("system", "🩺 System check, storage & backups", "this computer", `<div id="healthPage"></div>`)}
+    ${sec("system", "🩺 System check, storage & backups", "this computer", `<div id="mediaBackup"></div><div id="healthPage"></div>`)}
     ${sec("history", "🕘 Change history", `${(s.history || []).length} recent changes`, settingsHistory(s.history || []))}
     </div>`;
   $$("[data-theme-pick]").forEach((b) => (b.onclick = () => { applyTheme(b.dataset.themePick); renderSettingsPage("appearance"); }));
@@ -159,4 +159,17 @@ async function loadSettingsChannels() {
     try { const r = await api("POST", "/api/grow/competitors", { handles: $("#setComp").value.split(/[,\s]+/).filter(Boolean) }); toast(`Watching ${r.handles.length} channel(s)`); }
     catch (e) { toast("⚠️ " + e.message); }
   };
+}
+
+// Videos, pictures and audio are not in the daily zip: copy them to another drive from here.
+async function renderMediaBackup() {
+  const box = $("#mediaBackup");
+  if (!box) return;
+  let d;
+  try { d = await api("GET", "/api/media-backup"); } catch (e) { return; }
+  const last = d.last?.at ? `Last copied ${new Date(d.last.at * 1000).toLocaleString()} to <code>${esc(d.last.folder)}</code>${d.last.failed ? ` · ${d.last.failed} file(s) failed` : ""}.` : "Your videos, pictures and audio have no backup yet.";
+  box.innerHTML = `<div class="card"><b>Back up videos, pictures and audio</b><div class="meta">${last} The daily zip keeps only text and records.</div>
+    <div class="row" style="margin-top:8px"><input id="mbFolder" class="grow" placeholder="Folder on an external drive, e.g. /Volumes/MyDrive/studio" value="${esc(d.last?.folder || (d.volumes[0] ? `${d.volumes[0]}` : ""))}"><button class="primary" id="mbGo">Copy new files</button></div>
+    <div class="meta" style="margin-top:6px">${d.volumes.length ? `Plugged in: ${d.volumes.map(esc).join(", ")}` : "No external drive is plugged in."} Only new and changed files are copied; nothing is deleted there. Your keys and sign-ins are not copied.</div></div>`;
+  $("#mbGo").onclick = () => act(() => api("POST", "/api/media-backup", { folder: $("#mbFolder").value.trim() }), "Copying - see Runs & queue");
 }

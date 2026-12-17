@@ -198,7 +198,7 @@ function tabScript() {
     ${d.script.scenes.map((s, i) => `<div class="card"><div class="row" style="margin-bottom:8px"><b>Scene ${i + 1}</b><span class="meta">${s.scene_duration ? fmtDur(s.scene_duration) : ""}</span></div>
       ${beatsView(s)}</div>`).join("")}
     ${r.sources?.length ? `<details class="card"><summary><b>Research</b> <span class="meta">· ${r.facts.length} facts · ${r.sources.length} sources</span></summary>
-      ${r.sources.map((x) => `<div class="fact"><b>${esc(x.id)}</b> <a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a> <span class="meta">${esc(x.publisher)}</span></div>`).join("")}</details>` : ""}`;
+      ${r.sources.map((x) => `<div class="fact"><b>${esc(x.id)}</b> <a href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener">${esc(x.title)}</a> <span class="meta">${esc(x.publisher)}</span></div>`).join("")}</details>` : ""}`;
 }
 
 // ------------------------------------------------------------------ Scenes (storyboard + inspector)
@@ -297,7 +297,7 @@ function tabPublish() {
     <div class="card"><div class="row"><h3 style="margin:0">Metadata</h3><span class="grow"></span>
       <button class="small" id="copyAll">Copy all</button><button class="small primary" id="saveYt" ${busy() ? "disabled" : ""}>Save</button></div>
       <div class="field-h"><span>Title <button class="small ghost" id="ytTitleNew" title="Write 5 fresh title options (one small AI call)">↻ New titles</button></span><span id="cTitle">${[...(yt.title || "")].length} / 100</span></div>
-      <input id="ytTitle" class="hi" maxlength="100" value="${esc(yt.title || "")}"><div id="ytTitleIdeas" class="title-ideas"></div>
+      <input id="ytTitle" class="hi" maxlength="100" value="${esc(yt.title || "")}">${titleAsk("ytTitle")}<div id="ytTitleIdeas" class="title-ideas"></div>
       ${(yt.title_options || []).filter((t) => t !== yt.title).length ? `<div class="meta" style="margin-top:6px">Alternatives: ${yt.title_options.filter((t) => t !== yt.title)
         .map((t) => `<button class="tag hi" data-alt="${esc(t)}" style="cursor:pointer;font-size:13px">${esc(t)}</button>`).join("")}</div>` : ""}
       <div class="field-h"><span>Description</span><span id="cDesc">${[...(yt.full_description || "")].length} / 5000</span></div>
@@ -423,6 +423,7 @@ function bindPublish() {
   };
   $$("[data-alt]").forEach((b) => (b.onclick = () => { $("#ytTitle").value = b.dataset.alt; count(); }));
   $("#ytTitleNew").onclick = () => newTitles("youtube", $("#ytTitleNew"), $("#ytTitleIdeas"), $("#ytTitle"), count);
+  bindTitleAsk("ytTitle", "youtube", $("#ytTitleIdeas"), $("#ytTitle"), count);
   $("#saveYt").onclick = () => act(() => api("PATCH", `/api/projects/${current}/youtube`, {
     title: $("#ytTitle").value, description: $("#ytDesc").value, tags: tags(), pinned_comment: $("#ytPin").value,
   }), "Saved - publish/youtube-metadata files updated");

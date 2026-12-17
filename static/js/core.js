@@ -10,6 +10,8 @@ function genreInfo(id) {
   const m = all[0] || SYS.genres[0];
   return { ...m, id: ids.join("+") || m.id, main: m.id, mix: ids, label: all.length > 1 ? all.map((g) => g.label).join(" + ") : m.label };
 }
+// A link from an AI reply or a web page: only an ordinary web address or a place in this app - never "javascript:".
+const safeUrl = (u) => /^\s*(https?:\/\/|#|\/(?!\/))/i.test(String(u ?? "")) ? String(u).trim() : "#";
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const STAGES = [
   ["research", "1 · Research"],

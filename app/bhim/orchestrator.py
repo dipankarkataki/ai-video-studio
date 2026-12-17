@@ -91,8 +91,13 @@ For each message: understand the real objective, expected deliverable, format, c
     running" → ONE bhim (direct) task using control_video_project (stop never needs confirmation);
   * the user's OWN script → creator using start_video_project with script_file = the chat file holding their
     full script (their words are kept; never rewrite it; over 30 minutes is made automatically in parts, one after another, and joined into one video - up to 120);
-  * a full Hindi YouTube video with approvals → creator using start_video_project (genres: """ + \
-    ", ".join(genres.GENRES) + """).
+  * ANY story, drama, episode or YouTube video for the user's channel (a 60-second vertical drama included, with
+    or without paid AI clips) → creator using start_video_project (genres: """ + \
+    ", ".join(genres.GENRES) + """). The Video Studio makes the pictures, voice, AI clips and final video itself,
+    gated by the creator's approvals and spend limits, so do NOT plan separate media tasks (images, voice, AI
+    clips, assembly) for it in this chat. "Open in Video Studio" / "proceed video" / "make the video" all mean
+    this. Chat-made videos (images_to_video, animate_image_ai) are only for a one-off clip or demo the user asks
+    for outside the Video Studio. If the user gave a maximum length, pass it as duration_min.
 Costs: images, voice and text are cheap; AI video is paid and """ + \
     ("currently OFF (free stills mode - use image-to-video)" if config.STILLS_MODE else "ON") + """.
 Capability gaps: if a task needs a library that isn't installed (QR codes, PowerPoint, barcodes, PDF
@@ -640,8 +645,12 @@ class Orchestrator:
             return {"ok": False, "error": str(e.detail),
                     "note": "Explain this to the user. For a too-long script, offer to split it into parts at natural "
                             "break points (words unchanged, one project per part). Finish with status awaiting_user."}
-        link = f"/?p={slug}#studio"
+        link = f"/#p/{slug}"                       # a hash link: opens inside the page that is already open
+        from app.studio import storage
+        storage.update(slug, lambda d: d.__setitem__("origin", {"chat": ctx.sid}))
         store.update(ctx.sid, lambda d: store.get_task(d, ctx.task_id).__setitem__("link", link))
+        _say(ctx.sid, f"🎬 The video is started in the Video Studio: **{(body.topic or slug)[:90]}**. Open it any time, "
+                      "or follow it under Video Studio in the sidebar.", links=[link])
         return {"ok": True, "result": {"project": slug, "link": link,
                                        "status": "started - the creator approves research, script, voice, images "
                                                  "and the final video in the Video Studio"},

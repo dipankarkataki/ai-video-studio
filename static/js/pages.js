@@ -97,6 +97,7 @@ async function renderTrashPage() {
 }
 
 async function renderHealthPage() {
+  renderMediaBackup();
   const el = $("#healthPage");
   if (!el) return;
   el.innerHTML = `<div class="meta">Checking…</div>`;

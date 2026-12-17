@@ -46,6 +46,20 @@ def runs_page():
     return overview.runs(overview.cards(cid), bstore.list_sessions(), cid)
 
 
+@router.get("/api/video-studio")
+def video_studio_page():
+    """Videos in progress, waiting for you or stopped, with the BHIM chat each came from."""
+    sessions = bstore.list_sessions()
+    whole = []
+    for s in sessions:
+        try:
+            whole.append(bstore.load(s["id"]))
+        except (OSError, ValueError, KeyError):
+            continue                                  # one broken chat must not hide the page
+    return {**overview.video_studio(overview.cards(growth.active()), sessions),
+            "chat_videos": overview.chat_videos(whole, bstore.fdir)}
+
+
 @router.get("/api/monitor")
 def monitor_page():
     """Videos, parts, their queues and what they cost by the ledger. Reads only."""

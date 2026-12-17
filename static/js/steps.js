@@ -21,7 +21,7 @@ function renderResearch() {
       ${list("Caveats", r.caveats)}${list("Conflicting evidence", r.conflicts)}${list("Could not be verified (will not be stated as fact)", r.unverified)}
     </div>
     <div class="card"><h3 style="margin-top:0">Sources</h3>
-      ${r.sources.map((s) => `<div class="fact"><b>${esc(s.id)}</b> <a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a>
+      ${r.sources.map((s) => `<div class="fact"><b>${esc(s.id)}</b> <a href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener">${esc(s.title)}</a>
         <span class="meta">${esc(s.publisher)}${s.date ? " · " + esc(s.date) : ""}</span>
         ${s.seen_in_search ? "" : `<span class="badge failed" title="This URL was not in the actual search results">verify manually</span>`}
         <div class="meta">Supports: ${esc(s.supports)}</div></div>`).join("")}
@@ -74,7 +74,7 @@ function renderScript() {
       ${intakeCard(data.script_intake)}
       <div class="row" style="align-items:flex-end"><label class="grow">Hindi title</label>
         <button class="small ghost" id="sTitleNew" title="Write 5 fresh title options (one small AI call)">↻ New titles</button></div>
-      <input id="sTitle" class="hi" value="${esc(sc.title_hi)}" /><div id="sTitleIdeas" class="title-ideas"></div>
+      <input id="sTitle" class="hi" value="${esc(sc.title_hi)}" />${titleAsk("sTitle")}<div id="sTitleIdeas" class="title-ideas"></div>
       <label>Visual style (applies to every image)</label><textarea id="sStyle">${esc(sc.style_bible)}</textarea>
     </div>
     ${chars ? `<h2>Characters</h2>${chars}` : ""}
@@ -90,12 +90,24 @@ function renderScript() {
       <button class="primary" id="approveScript" ${busy() ? "disabled" : ""}>✅ Approve script</button>`)}`;
 }
 
+// your own words for what the title should be like
+const titleAsk = (id) => `<div class="row" style="margin-top:6px"><input id="${id}Wish" class="grow hi" maxlength="500" placeholder="What should the title be like? e.g. about the statue, mysterious, 4-5 words, no names"><button class="small" id="${id}Ask">Ask BHIM</button></div>`;
+function bindTitleAsk(id, target, box, input, onPick) {
+  const run = () => {
+    const wish = $(`#${id}Wish`).value.trim();
+    if (!wish) return toast("Write what you want in the title first");
+    newTitles(target, $(`#${id}Ask`), box, input, onPick, wish);
+  };
+  $(`#${id}Ask`).onclick = run;
+  $(`#${id}Wish`).onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); run(); } };
+}
+
 // fresh title options on request (one small AI call); picking one only fills the field - Save keeps it
-async function newTitles(target, btn, box, input, onPick) {
+async function newTitles(target, btn, box, input, onPick, wish = "") {
   const label = btn.textContent;
   btn.disabled = true; btn.textContent = "↻ Writing…";
   try {
-    const r = await api("POST", `/api/projects/${current}/titles`, { target });
+    const r = await api("POST", `/api/projects/${current}/titles`, { target, wish });
     box.innerHTML = r.titles.map((t, i) => `<button class="tag hi" data-newtitle="${i}" title="${esc(t.why)}">${esc(t.title_hi)}
       <small class="meta">${esc(t.title_hinglish)}</small></button>`).join("");
     $$("[data-newtitle]", box).forEach((b) => (b.onclick = () => {

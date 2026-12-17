@@ -47,6 +47,17 @@ def apply_pronunciations(text: str, fixes: Dict[str, str]) -> str:
     return text
 
 
+def is_wide(path: Path) -> bool:
+    """Is this picture or clip wider than tall? (False when it can't be read: nothing is judged on a guess.)"""
+    p = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+                        "-of", "json", str(path)], capture_output=True, text=True)
+    try:
+        s = json.loads(p.stdout)["streams"][0]
+        return int(s["width"]) > int(s["height"])
+    except (ValueError, KeyError, IndexError, TypeError):
+        return False
+
+
 def last_frame(clip: Path, out_png: Path) -> None:
     run(["-sseof", "-0.15", "-i", str(clip), "-frames:v", "1", "-update", "1", str(out_png)])
 
@@ -57,6 +68,7 @@ def normalize_clip(src: Path, dst: Path) -> None:
 
 
 KEN_BURNS = ("in", "out", "right", "left")
+KEN_BURNS_TALL = ("in", "up", "out", "down")       # a tall frame has room to tilt, very little to pan
 # the planner's camera words (app/studio/assembly_guide.py CAMERAS) -> the move the editor performs
 CAMERA_MOVE = {"push_in": "in", "pull_out": "out", "pan_left": "left", "pan_right": "right", "tilt_up": "up", "tilt_down": "down",
                "static": "static"}
@@ -91,13 +103,16 @@ def kb_motion(motion_prompt: str, index: int, camera: Optional[str] = None, cont
     if any(k in m for k in ("push in", "push-in", "pushes in", "zoom in", "zooms in", "dolly in")):
         return "in"
     c = (context or "").lower()
+    turns = KEN_BURNS_TALL if frame.vertical() else KEN_BURNS
     for move, words in _SCENE_MOVES:
         if c and any(w in c for w in words):
+            if move == "right" and frame.vertical():
+                move = "out"                                               # a wide place opens up; it is not panned
             if move == "right" and previous in ("right", "left"):
                 return "left" if previous == "right" else "right"          # one clear direction at a time, alternating
-            return move if move != previous else KEN_BURNS[index % len(KEN_BURNS)]
-    pick = KEN_BURNS[index % len(KEN_BURNS)]
-    return pick if pick != previous else KEN_BURNS[(index + 1) % len(KEN_BURNS)]
+            return move if move != previous else turns[index % len(turns)]
+    pick = turns[index % len(turns)]
+    return pick if pick != previous else turns[(index + 1) % len(turns)]
 
 
 def _eased(frames: int) -> str:

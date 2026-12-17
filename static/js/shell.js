@@ -79,6 +79,12 @@ async function loadOverview() {
   const cr = $("#cRuns");
   cr.textContent = running || (OVERVIEW.runs.waiting ? OVERVIEW.runs.waiting : "");
   cr.className = "count" + (running ? " live" : "");
+  const cs = $("#cStudio");
+  if (cs) {
+    const making = OVERVIEW.projects.filter((p) => p.job?.state === "running" || (p.queue || []).length).length;
+    cs.textContent = making || "";
+    cs.className = "count" + (making ? " live" : "");
+  }
   const u = OVERVIEW.usage || {};
   $("#usageText").textContent = `${money(u.usd || 0)}${u.budget ? ` of ${money(u.budget)}` : ""} · Gemini ${SYS?.gemini_key ? "connected" : "not connected"}`;
   $("#usageBar").style.width = `${u.budget ? Math.min(100, (100 * u.usd) / u.budget) : Math.min(100, (u.usd || 0) * 2)}%`;
@@ -122,6 +128,8 @@ function route() {
   if (r === "projects") return renderProjectsPage();
   if (r === "new") return (OVERVIEW.projects.length ? Promise.resolve() : loadOverview()).then(() => renderNewVideo(a, b));
   if (r === "p" && a) return loadProject(a, b || "overview");
+  if (r === "videostudio") return renderVideoStudioPage();
+  if (r === "storybooks") return renderStoryLibraryPage();
   if (r === "runs") return renderRunsPage();
   if (r === "grow") return renderGrowPage();
   if (r === "publish") return renderPublishPage();
@@ -196,7 +204,7 @@ function openPalette() {
   pal.hidden = false;
   const input = $("#palInput");
   input.value = "";
-  const pages = [["💬 Chat with BHIM", "#chat"], ["⊕ New video", "#new"], ["🎬 Study a video", "#reference"], ["📈 Grow - analytics, ideas, playbook", "#grow"], ["🚀 Publish - ready to upload", "#publish"], ["💰 Earnings - revenue and monetization", "#earnings"], ["▦ Projects", "#projects"], ["≣ Runs & queue", "#runs"],
+  const pages = [["💬 Chat with BHIM", "#chat"], ["⊕ New video", "#new"], ["🎞 Video Studio - videos being made", "#videostudio"], ["📖 Story Library - cook new stories from your books", "#storybooks"],["🎬 Study a video", "#reference"], ["📈 Grow - analytics, ideas, playbook", "#grow"], ["🚀 Publish - ready to upload", "#publish"], ["💰 Earnings - revenue and monetization", "#earnings"], ["▦ Projects", "#projects"], ["≣ Runs & queue", "#runs"],
     ["📺 Channels", "#channels"], ["🗂 Library", "#library"], ["📚 Knowledge - your own research library", "#knowledge"], ["🗑 Trash", "#library/trash"], ["🤖 Agents & tools", "#agents"], ["📡 Tracking - agents, failures, chat history", "#tracking"], ["📜 Guidelines - every instruction the AI follows", "#guidelines"], ["🌐 Remote access - pair devices", "#remote"], ["🩺 Studio Doctor", "#doctor"],
     ["⚙ Settings", "#settings"], ["💰 Usage & spend", "#settings/usage"], ["🩺 System check", "#settings/system"]];
   let sel = 0;

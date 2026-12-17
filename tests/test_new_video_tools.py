@@ -60,8 +60,11 @@ def test_script_suggestions_can_be_applied(studio, client, monkeypatch):
 def test_new_titles_for_the_script_and_the_upload_kit(studio, client, monkeypatch):
     calls = []
 
-    def fake_titles(script, brief, promise, avoid, max_chars=70, n=5):
+    wishes = []
+
+    def fake_titles(script, brief, promise, avoid, max_chars=70, n=5, wish=""):
         calls.append(avoid)
+        wishes.append(wish)
         return [{"title_hi": f"नया शीर्षक {i}", "title_hinglish": f"naya {i}", "why": "w"} for i in range(5)]
     monkeypatch.setattr(llm, "title_ideas", fake_titles)
     slug = projects.create(NewProject(topic="owls", duration_min=0.5, research=False))["slug"]
@@ -69,6 +72,8 @@ def test_new_titles_for_the_script_and_the_upload_kit(studio, client, monkeypatc
     r = client.post(f"/api/projects/{slug}/titles", json={"target": "script"})
     assert r.status_code == 200 and len(r.json()["titles"]) == 5
     assert storage.load(slug)["script"]["title_hi"] in calls[0]              # never offers the current title again
+    client.post(f"/api/projects/{slug}/titles", json={"target": "script", "wish": "about the statue"})
+    assert wishes == ["", "about the statue"]                                # your own words reach the writer
     assert client.post(f"/api/projects/{slug}/titles", json={"target": "youtube"}).status_code == 409   # no kit yet
     assert client.post(f"/api/projects/{slug}/titles", json={"target": "other"}).status_code == 422
 

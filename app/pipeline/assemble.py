@@ -155,7 +155,11 @@ def _assemble(slug: str, preview: bool, replace: bool) -> None:
         for k, sh in enumerate(sc["shots"]):
             norm = work / f"norm_{storage.shot_stem(sh)}.mp4"
             clip = pdir / sh["clip"].split("?")[0] if sh.get("clip") else None
-            if not preview and clip and clip.exists() and sh.get("clip_status") == "done":
+            usable = not preview and clip and clip.exists() and sh.get("clip_status") == "done"
+            if usable and frame.vertical() and media.is_wide(clip):      # filling a tall frame would cut and blow it up
+                usable = False
+                _log(slug, f"Shot {sh['id']}: its clip is wide, so the still picture is used (the clip is kept)")
+            if usable:
                 media.normalize_clip(clip, norm)
                 reused.append(sh["id"])
             else:

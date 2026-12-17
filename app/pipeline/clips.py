@@ -95,6 +95,9 @@ def _render_clip(slug: str, shot_id: str) -> None:
     with assets.writing(slug, takes.shot_slots(shot)[1:]):
         keep_clip(slug, out)
         _animate(slug, shot_id, out)
+        if frame.of(storage.load(slug)) == frame.VERTICAL and media.is_wide(out):     # checked on the real file
+            _log(slug, f"Shot {shot_id}: the AI clip came back wide for a vertical video - the still picture will be "
+                       "used (the clip is kept)")
         _update_shot(slug, shot_id, clip=storage.rel(out, slug), clip_status="done", error=None,
                      clip_seconds=round(media.duration(out), 2))
 

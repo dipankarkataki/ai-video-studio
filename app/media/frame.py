@@ -61,4 +61,7 @@ SCRIPT_NOTE = ("THIS VIDEO IS VERTICAL 9:16 (1080x1920, watched on a phone held 
                "faces and key objects in the middle, clear of the top 15% and the bottom 25% where the app's buttons "
                "and the captions sit. Prefer tilt, push-in and pull-out to sideways pans.")
 PICTURE_NOTE = ("Vertical 9:16 composition for a phone held upright: the main subject and faces in the central area, "
-                "clear of the top 15% and the bottom 25%.")
+                "clear of the top 15% and the bottom 25%. Fill the tall frame from top to bottom with the scene itself (no "
+                "bands, borders or empty halves). Unless the scene asks for an extreme close-up, frame it as a medium or "
+                "waist-up shot with room around the head, so it never feels zoomed in. Use the "
+                "scene's own light sources to separate the face and key object clearly from the background.")

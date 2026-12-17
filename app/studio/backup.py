@@ -29,7 +29,9 @@ def _sources() -> List[tuple]:
     return [(storage.PROJECTS_DIR, "projects"), (ws / "channels", "workspace/channels"),
             (ws / "costs", "workspace/costs"), (ws / "bhim" / "sessions", "workspace/bhim/sessions"),
             (config.ROOT / "train-data", "train-data"), (ws / "playbook", "workspace/playbook"), (ws / "growth", "workspace/growth"),
-            (ws / "evals", "workspace/evals"), (ws / "guidelines", "workspace/guidelines")]
+            (ws / "evals", "workspace/evals"), (ws / "guidelines", "workspace/guidelines"),
+            (ws / "storybooks", "workspace/storybooks"), (ws / "reservoir" / "items", "workspace/reservoir/items"),
+            (ws / "reservoir" / "text", "workspace/reservoir/text")]
 
 
 def make() -> dict:

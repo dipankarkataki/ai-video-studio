@@ -4,6 +4,7 @@ are read where they live and ranked in one query. No AI.
 """
 import math
 import re
+from collections import Counter
 from typing import List, Optional
 
 from app import db
@@ -17,17 +18,15 @@ _STOP = set("a an and are as at be by can do does for from how i in is it me my 
             "to was we what when which who why will with you your".split())
 
 
+def stem(w: str) -> str:
+    for end in ("ing", "ed", "es", "s"):
+        if w.isascii() and w.endswith(end) and len(w) - len(end) >= 3:
+            return w[: -len(end)]
+    return w
+
+
 def terms(text: str) -> List[str]:
-    out = []
-    for w in _WORD.findall(str(text or "").lower()):
-        if w in _STOP:
-            continue
-        for end in ("ing", "ed", "es", "s"):
-            if w.isascii() and w.endswith(end) and len(w) - len(end) >= 3:
-                w = w[: -len(end)]
-                break
-        out.append(w)
-    return out
+    return [stem(w) for w in _WORD.findall(str(text or "").lower()) if w not in _STOP]
 
 
 def documents(cid: Optional[str] = None) -> List[dict]:
@@ -66,13 +65,16 @@ def _in_code(query: List[str], docs: List[dict]) -> List[tuple]:
     """Okapi BM25 over title and text."""
     words = [terms(f"{d['title']} {d['title']} {d['text']}") for d in docs]
     average = sum(map(len, words)) / len(words) or 1
+    wanted = set(query)
+    counts = [Counter(t for t in w if t in wanted) for w in words]      # only the query's words, counted once
+    spread = Counter(t for c in counts for t in c)                       # in how many documents each one appears
     scores = []
     for i, doc in enumerate(words):
         score = 0.0
-        for t in set(query):
-            tf = doc.count(t)
+        for t in wanted:
+            tf = counts[i][t]
             if tf:
-                n = sum(t in w for w in words)
+                n = spread[t]
                 score += math.log(1 + (len(words) - n + 0.5) / (n + 0.5)) * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * len(doc) / average))
         if score:
             scores.append((score, i))

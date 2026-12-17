@@ -18,6 +18,7 @@ function bind() {
   // script
   on("#saveScript", () => act(() => saveScript()));
   on("#sTitleNew", () => newTitles("script", $("#sTitleNew"), $("#sTitleIdeas"), $("#sTitle")));
+  if ($("#sTitleAsk")) bindTitleAsk("sTitle", "script", $("#sTitleIdeas"), $("#sTitle"));
   on("#addScene", () => {
     data.script = collectScript();
     data.script.scenes.push({ narration_hi: "", visual_en: "", characters: [], fact_ids: [] });

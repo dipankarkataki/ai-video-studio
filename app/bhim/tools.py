@@ -298,16 +298,39 @@ def save_text(ctx: Ctx, filename: str, content: str):
 ASPECTS = ["16:9", "1:1", "9:16", "4:3", "3:4"]
 
 
+def _ratio(path: Path) -> float:
+    from PIL import Image
+    with Image.open(path) as im:
+        return im.width / im.height
+
+
+def _mostly_tall(paths) -> bool:
+    return sum(_ratio(p) < 1 for p in paths) * 2 > len(paths)
+
+
+def _nearest_aspect(path: Path) -> str:
+    r = _ratio(path)
+    return min(ASPECTS, key=lambda a: abs(int(a.split(":")[0]) / int(a.split(":")[1]) - r))
+
+
 @tool("generate_image", "Generate an image from a detailed English prompt (Gemini). Optionally keep the look of "
-      "reference images. Never ask for text in the image unless the user wants text.",
+      "reference images. Never ask for text in the image unless the user wants text. Leave `aspect` out for a "
+      "video picture (it takes the video's shape); give it for documents and covers.",
       {"prompt": S, "filename": S, "aspect": {"type": "string", "enum": ASPECTS},
        "reference_files": {**SL, "description": "optional images whose style/characters to keep"},
        "allow_text": {"type": "boolean", "description": "true only if the image must contain written text"}},
       {MEDIA}, ["prompt"])
-def generate_image(ctx: Ctx, prompt: str, filename: str = "image", aspect: str = "16:9",
+def generate_image(ctx: Ctx, prompt: str, filename: str = "image", aspect: str = "",
                    reference_files: Optional[List[str]] = None, allow_text: bool = False):
     out = ctx.out(filename, ".png")
     refs = [ctx.path(f) for f in reference_files or []]
+    if not aspect:                              # not said: tall references, else the studio's video shape
+        from app.studio import prefs
+        tall = _mostly_tall(refs) if refs else prefs.value("VIDEO_ORIENTATION") == "vertical"
+        aspect = "9:16" if tall else "16:9"
+    if aspect == "9:16":
+        from app.media import frame
+        prompt = f"{prompt}\n{frame.PICTURE_NOTE}"
     if allow_text:
         # gemini.image() always forbids text; pass the prompt through an "edit-free" call instead
         from google.genai import types
@@ -323,8 +346,6 @@ def generate_image(ctx: Ctx, prompt: str, filename: str = "image", aspect: str =
         Image.open(io.BytesIO(part.inline_data.data)).convert("RGB").save(out, "PNG")
     else:
         gemini.image(prompt, out, refs=refs, aspect=aspect)
-        if aspect != "16:9":  # gemini.image crops to 16:9 only for 16:9
-            pass
     return {"ok": True, "files": [ctx.done(out, prompt[:120])]}
 
 
@@ -333,7 +354,13 @@ def generate_image(ctx: Ctx, prompt: str, filename: str = "image", aspect: str =
 def edit_image(ctx: Ctx, file: str, instruction: str, filename: str = ""):
     src = ctx.path(file)
     out = ctx.out(filename or f"{src.stem}-edited", ".png")
-    gemini.image(instruction, out, edit=src)
+    aspect = _nearest_aspect(src)               # an edit keeps the picture's own shape
+    gemini.image(instruction, out, edit=src, aspect=aspect)
+    if aspect == "9:16":
+        from PIL import Image
+        with Image.open(out) as im:
+            fitted = gemini._fit_frame(im, aspect)
+        fitted.save(out, "PNG")
     return {"ok": True, "files": [ctx.done(out, instruction[:120])]}
 
 
@@ -397,13 +424,18 @@ def images_to_video(ctx: Ctx, image_files: List[str], audio_file: str = "", seco
     work.mkdir(parents=True, exist_ok=True)
     per = (media.duration(audio) + 0.5) / len(imgs) if audio else max(1.0, float(seconds_per_image or 4))
     parts = []
-    for i, im in enumerate(imgs):
-        fitted = work / f"fit_{i}.png"
-        from PIL import Image
-        gemini._fit_frame(Image.open(im)).save(fitted)
-        clip = work / f"clip_{i:03}.mp4"
-        media.still_to_clip(fitted, per, clip, motion=media.KEN_BURNS[i % 4], amount=0.1)
-        parts.append(clip)
+    from PIL import Image
+
+    from app.media import frame
+    tall = _mostly_tall(imgs)                   # tall pictures make a tall video; nothing is cut to a wide slice
+    moves = media.KEN_BURNS_TALL if tall else media.KEN_BURNS
+    with frame.use(frame.VERTICAL if tall else frame.HORIZONTAL):
+        for i, im in enumerate(imgs):
+            fitted = work / f"fit_{i}.png"
+            gemini._fit_frame(Image.open(im), frame.aspect()).save(fitted)
+            clip = work / f"clip_{i:03}.mp4"
+            media.still_to_clip(fitted, per, clip, motion=moves[i % 4], amount=0.1)
+            parts.append(clip)
     silent = work / "joined.mp4"
     media.concat_scenes(parts, silent)
     out = ctx.out(filename, ".mp4")
@@ -433,8 +465,12 @@ def animate_image_ai(ctx: Ctx, file: str, motion_prompt: str, seconds: float = 6
         return {"ok": False, "error": "Paid AI video is switched off (VIDEO_MODE=stills). Use images_to_video "
                                       "(free) or ask the creator to enable AI video."}
     out = ctx.out(filename, ".mp4")
-    gemini.video(motion_prompt, ctx.path(file), int(seconds), out)
-    return {"ok": True, "files": [ctx.done(out, motion_prompt[:100])]}
+    from PIL import Image
+    start = ctx.path(file)
+    with Image.open(start) as im:                 # a tall picture makes a tall clip; the default frame is wide
+        aspect = "9:16" if im.height > im.width else "16:9"
+    gemini.video(motion_prompt, start, int(seconds), out, aspect=aspect)
+    return {"ok": True, "files": [ctx.done(out, motion_prompt[:100])], "result": {"frame": aspect}}
 
 
 @tool("make_gif", "Make an animated GIF from images.", {"image_files": SL, "seconds_per_frame": N, "width": N,
@@ -553,13 +589,27 @@ def convert_file(ctx: Ctx, file: str, to: str):
 # ================================================================ research (Content Writing Agent)
 
 @tool("search_library", "Search the studio's own library: pages, books, scriptures and research saved earlier. Free. Do "
-      "this BEFORE web_research, and research the web only for what it does not answer. A 'research note' is AI-written: "
-      "check it against a saved page or book before stating it as fact.", {"query": S}, {CONTENT, BHIM}, ["query"])
-def search_library(ctx: Ctx, query: str):
+      "this BEFORE web_research, and research the web only for what it does not answer. The library is filed in "
+      "shelves (Scriptures & Sanskrit texts, Astrology & Jyotish, Himalayan places & travel, Folklore & legends, "
+      "Ayurveda & Indian science, Film & AI video craft, YouTube & audience growth, News & local reports): the search "
+      "picks the fitting shelves itself, or give `category` to look on one shelf only. A 'research note' is AI-written: "
+      "check it against a saved page or book before stating it as fact.",
+      {"query": S, "category": {**S, "description": "optional: one shelf name, to search only there"}},
+      {CONTENT, BHIM}, ["query"])
+def search_library(ctx: Ctx, query: str, category: str = ""):
     from app.studio import reservoir
-    hits = reservoir.search(query, 8)
-    ctx.log(f"📚 Library: {len(hits)} passage(s) found")
-    return {"ok": True, "result": hits or "Nothing saved on this yet."}
+    found = reservoir.find(query, 8, category=category.strip() or None)
+    shelves = ", ".join(found["searched"]) or "the whole library"
+    ctx.log(f"📚 Library ({shelves}): {len(found['hits'])} passage(s) found")
+    return {"ok": True, "searched": found["searched"] or "everything", "result": found["hits"] or "Nothing saved on this yet."}
+
+
+def _cited(brief: dict) -> list:
+    """The sources a fact or conflict names, as id, title, address and date: what a writer needs to cite. The other
+    notes and the sources nothing cites are in the saved research file, not resent with every step."""
+    named = set(re.findall(r"\bS\d+\b", json.dumps([brief.get("facts"), brief.get("conflicts"), brief.get("summary_md")])))
+    rows = [s for s in brief.get("sources", []) if not named or s.get("id") in named][:40]
+    return [{k: s[k] for k in ("id", "title", "url", "date") if s.get(k)} for s in rows]
 
 
 @tool("web_research", "Research a topic on the web (Google Search) and get a verified fact brief with sources, "
@@ -578,8 +628,8 @@ def web_research(ctx: Ctx, topic: str, focus: str = ""):
     out.write_text(json.dumps(brief, ensure_ascii=False, indent=1), encoding="utf-8")
     ctx.done(out, f"research: {topic[:80]}")
     research_limit.found(ctx.sid, ctx.task_id, brief, out.relative_to(ctx.dir).as_posix())
-    return {"ok": True, "result": {k: brief[k] for k in ("summary_md", "facts", "sources", "conflicts", "unverified",
-                                                         "caveats", "sufficient")},
+    seen = {k: brief[k] for k in ("summary_md", "facts", "conflicts", "unverified", "caveats", "sufficient")}
+    return {"ok": True, "result": {**seen, "sources": _cited(brief)},
             "files": [out.relative_to(ctx.dir).as_posix()]}
 
 

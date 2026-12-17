@@ -85,7 +85,7 @@ def card(d: dict) -> dict:
         "final_duration": final.get("duration"), "thumb": _thumb(d),
         "progress": round(idx / (len(STAGE_ORDER) - 1), 2),
         "created_at": d.get("created_at"), "updated": storage.project_dir(d["slug"]).stat().st_mtime,
-        "attention": attention(d),
+        "attention": attention(d), "orientation": s.get("orientation"), "origin": d.get("origin"),
         "episode": {k: v for k, v in (d.get("episode") or {}).items() if k != "story"} or None,
     }
     if d.get("kind") == "series":
@@ -129,24 +129,27 @@ def cards(channel: Optional[str] = None) -> List[dict]:
     return [c for c in out if in_channel(c, by, channel)]
 
 
+def _project_row(c: dict) -> Optional[dict]:
+    """One project as a run: running, queued, waiting for you, or stopped. None when nothing is going on."""
+    j = c["job"] or {}
+    state = j.get("state")
+    if state == "running" or c["queue"]:
+        status = "running" if state == "running" else "queued"
+    elif state in ("error", "paused", "stopped"):
+        status = {"error": "failed", "paused": "paused", "stopped": "stopped"}[state]
+    elif c["attention"]:
+        status = "waiting"
+    else:
+        return None
+    return {"type": "project", "id": c["slug"], "title": c["title_hi"] or c["topic"], "status": status,
+            "step": j.get("name") or c["stage"], "message": j.get("message") or (c["attention"] or {}).get("text", ""),
+            "progress": (j.get("done", 0) / j["total"]) if j.get("total") else None,
+            "queue": c["queue"], "attention": c["attention"]}
+
+
 def runs(project_cards: List[dict], chats: List[dict], channel: Optional[str] = None) -> dict:
     today = time.strftime("%Y-%m-%d")
-    rows = []
-    for c in project_cards:
-        j = c["job"] or {}
-        state = j.get("state")
-        if state == "running" or c["queue"]:
-            status = "running" if state == "running" else "queued"
-        elif state in ("error", "paused", "stopped"):
-            status = {"error": "failed", "paused": "paused", "stopped": "stopped"}[state]
-        elif c["attention"]:
-            status = "waiting"
-        else:
-            continue
-        rows.append({"type": "project", "id": c["slug"], "title": c["title_hi"] or c["topic"], "status": status,
-                     "step": j.get("name") or c["stage"], "message": j.get("message") or (c["attention"] or {}).get("text", ""),
-                     "progress": (j.get("done", 0) / j["total"]) if j.get("total") else None,
-                     "queue": c["queue"], "attention": c["attention"]})
+    rows = [r for r in map(_project_row, project_cards) if r]
     for ch in chats:
         st = ch.get("state")
         if st in ("planning", "running", "delivering"):
@@ -167,6 +170,48 @@ def runs(project_cards: List[dict], chats: List[dict], channel: Optional[str] = 
     return {"rows": rows, "count": count, "today": today, "agents": agents[:25]}
 
 
+_ORDER = {"running": 0, "waiting": 1, "queued": 2, "failed": 3, "paused": 4, "stopped": 5}
+_BHIM_BUSY = ("planning", "running", "delivering")
+
+
+def video_studio(project_cards: List[dict], chats: List[dict]) -> dict:
+    """The Video Studio page: every video that is being made or is waiting for you, and where it came from (a BHIM
+    chat, or the New video page). Reads only."""
+    by_chat = {c["id"]: c for c in chats}
+    videos = []
+    for c in project_cards:
+        row = _project_row(c)
+        if not row:
+            continue
+        chat = by_chat.get((c.get("origin") or {}).get("chat"))
+        videos.append({**row, "slug": c["slug"], "stage": c["stage"], "part_of": c.get("part_of"),
+                       "genre_label": c.get("genre_label"), "channel_id": c.get("channel_id"),
+                       "orientation": c.get("orientation"), "thumb": c.get("thumb"), "updated": c.get("updated"),
+                       "stage_progress": c.get("progress"), "duration_min": c.get("duration_min"),
+                       "chat": {"id": chat["id"], "title": chat["title"], "busy": chat.get("state") in _BHIM_BUSY}
+                       if chat else None})
+    videos.sort(key=lambda v: (_ORDER[v["status"]], -(v.get("updated") or 0)))
+    working = [{"id": c["id"], "title": c["title"], "state": c["state"]} for c in chats if c.get("state") in _BHIM_BUSY]
+    count = {k: sum(1 for v in videos if v["status"] == k) for k in _ORDER}
+    return {"videos": videos, "count": count, "bhim": working}
+
+
+def chat_videos(sessions: List[dict], files_dir) -> List[dict]:
+    """Videos BHIM's agents assembled inside a chat: they are not projects, so they would otherwise be seen nowhere but
+    the chat. Single clips and working pictures are left out. `sessions` are whole chat records."""
+    out = []
+    for s in sessions:
+        for f in s.get("files", []):
+            name = str(f.get("name") or "")
+            if f.get("kind") != "video" or f.get("by") == "user" or name.lower().startswith(("clip", "_")):
+                continue
+            if not (files_dir(s["id"]) / str(f.get("path"))).is_file():
+                continue
+            out.append({"chat": s["id"], "chat_title": s.get("title", ""), "name": name, "path": f["path"],
+                        "size": f.get("size", 0), "at": f.get("at", 0)})
+    return sorted(out, key=lambda x: -x["at"])
+
+
 AGENT_NAMES = {"sync": "YouTube sync", "analyze": "Growth analysis", "stories": "Story scout", "story": "Story research",
                "demand": "Demand map", "selfcheck": "Self-check", "attention": "Attention model", "autopilot": "Autopilot",
-               "doctor": "Studio Doctor", "reference": "Video study"}
+               "doctor": "Studio Doctor", "reference": "Video study", "storybook": "Story Library", "media_backup": "Media backup"}

@@ -467,6 +467,12 @@ studio/channels:save_media write_bytes 1
 studio/characters:_write rename 1
 studio/characters:remove rename 1
 studio/doctor:_write rename 1
+bhim/tools:edit_image image-save 1
+studio/storybooks:_write_json rename 1
+studio/storybooks:add_book write_bytes 1
+studio/storybooks:remove rename 1
+studio/media_backup:run copy2 1
+studio/media_backup:run rename 1
 studio/growth:_write rename 1
 studio/growth:link unlink 1
 intelligence/planner:_save rename 1

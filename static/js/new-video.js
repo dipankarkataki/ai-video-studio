@@ -19,7 +19,10 @@ const defaultStoryMode = (g) => { const m = genreIds(g)[0]; return m === "devoti
 function renderNewVideo(tplId, fromSlug) {
   current = null;
   data = null;
-  setTop([["Projects", "#projects"], ["New video"]], `<span class="meta">Nothing is generated past each step until you approve it</span>`);
+  const making = (OVERVIEW.projects || []).filter((p) => p.job?.state === "running" || (p.queue || []).length).length;
+  const waiting = OVERVIEW.runs?.waiting || 0;
+  setTop([["Projects", "#projects"], ["New video"]], `<span class="meta">Nothing is generated past each step until you approve it</span>
+    <a href="#videostudio"><button class="small" id="goStudio">🎞 Video Studio${making ? ` · ${making} being made` : waiting ? ` · ${waiting} waiting on you` : ""}</button></a>`);
   if (tplId === "next") tplId = "episode";
   const st = { tpl: TEMPLATES.find((t) => t.id === tplId) ? tplId : "short", minutes: 3, own: "", ideas: [], prev: null, mix: [] };
   const candidates = (OVERVIEW.projects || []).filter((p) => !p.part_of && p.stage !== "research" && (p.title_hi || p.stage !== "script"));
@@ -292,6 +295,12 @@ function renderNewVideo(tplId, fromSlug) {
   $("#nResearch").onchange = update;
   chSel.onchange = applyChannel;
   $("#nScript").oninput = () => setOwn($("#nScript").value);
+  const cooked = sessionStorage.getItem("storyForVideo");      // a story sent over from the Story Library
+  if (cooked) {
+    sessionStorage.removeItem("storyForVideo");
+    $("#ownBox").dataset.paste = "1";
+    setTimeout(() => setOwn(cooked, "Story Library"), 0);
+  }
   $("#nPaste").onclick = () => { $("#ownBox").dataset.paste = "1"; $("#ownBox").hidden = false; $("#nScript").focus(); };
   $("#nOwnClear").onclick = () => { delete $("#ownBox").dataset.paste; setOwn(""); $("#nScript").value = ""; $("#ownBox").hidden = true; };
   $("#nFile").onchange = async (e) => {

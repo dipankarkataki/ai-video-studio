@@ -143,9 +143,9 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def clip(path, colour="red"):
+def clip(path, colour="red", size="320x180"):
     path.parent.mkdir(exist_ok=True)
-    ff("-f", "lavfi", "-i", f"color=c={colour}:s=320x180:d=2:r=30", "-pix_fmt", "yuv420p", str(path))
+    ff("-f", "lavfi", "-i", f"color=c={colour}:s={size}:d=2:r=30", "-pix_fmt", "yuv420p", str(path))
 
 
 @pytest.fixture
@@ -153,9 +153,10 @@ def made(studio):
     """A finished-for-review video whose shots all have a paid clip, as the three protected projects do."""
     slug = projects.create(NewProject(topic="उल्लू क्यों जागते हैं", duration_min=0.5, research=False))["slug"]
     d = studio.to_review(slug)
+    size = "180x320" if (d["settings"].get("orientation") == "vertical") else "320x180"
     for sh in storage.all_shots(d):
         f = storage.clip_file(slug, sh)
-        clip(f)
+        clip(f, size=size)                        # a clip has the shape of its video, as Google is asked for it
         jobs._update_shot(slug, sh["id"], clip=storage.rel(f, slug), clip_status="done")
     root = storage.project_dir(slug)
     d = storage.load(slug)

@@ -37,6 +37,11 @@ SPEC: List[Dict[str, Any]] = [
      "default": "vertical", "apply": "new videos",
      "help": "The shape of new videos. A channel profile can set its own, and New video can change it for one video. "
              "Videos already made keep their shape. YouTube treats a vertical video as a Short only up to 3 minutes."},
+    {"key": "TITLE_STYLE", "group": "video", "label": "How titles should sound", "type": "text",
+     "default": "No openings with a time or 'that night', and no question titles. Use a striking statement about a "
+                "person, object or place from the story.",
+     "help": "Told to the AI whenever it writes a title, and it outranks learned title lessons. Empty = no preference.",
+     "apply": "new videos"},
     {"key": "VIDEO_TARGET_MIN", "group": "video", "label": "Target video length (minutes)", "type": "number", "min": 1, "max": 20, "step": 0.5,
      "help": "Videos aim at this length or less; longer stories are split into parts of this length.", "apply": "new videos"},
     {"key": "MAX_VIDEO_MIN", "group": "video", "label": "Never longer than (minutes)", "type": "number", "min": 5, "max": 30, "step": 1,

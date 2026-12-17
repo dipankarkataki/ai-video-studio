@@ -13,7 +13,7 @@ def project(cid, slug="v1"):
 
 def test_each_agent_gets_only_what_fits_its_work(two, monkeypatch):
     a, b = two
-    monkeypatch.setattr(playbook, "for_prompt", lambda cid: "PLAYBOOK: open on a sound")
+    monkeypatch.setattr(playbook, "for_prompt", lambda cid, *a: "PLAYBOOK: open on a sound")
     monkeypatch.setattr(lessons, "for_prompt", lambda area: f"LESSONS for {area}")
     slug = project(a)
     writer, names = context.for_agent(slug, "content_writer")
@@ -27,7 +27,7 @@ def test_each_agent_gets_only_what_fits_its_work(two, monkeypatch):
 
 def test_the_slice_stays_within_its_limit(two, monkeypatch):
     a, _ = two
-    monkeypatch.setattr(playbook, "for_prompt", lambda cid: "PLAYBOOK " + "x" * 9000)
+    monkeypatch.setattr(playbook, "for_prompt", lambda cid, *a: "PLAYBOOK " + "x" * 9000)
     text, names = context.for_agent(project(a), "content_writer")
     assert len(text) <= context.AGENT_BUDGET and "playbook" not in names and "channel" in names
 

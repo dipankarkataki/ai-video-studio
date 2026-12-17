@@ -133,7 +133,7 @@ function mdLite(t) {
   const lines = esc(t || "").split("\n");
   let html = "", list = null;
   const inline = (s) => s.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/(^|[^*])\*(?!\*)(.+?)\*/g, "$1<i>$2</i>")
-    .replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    .replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, text, url) => `<a href="${safeUrl(url)}" target="_blank" rel="noopener">${text}</a>`);
   for (const l of lines) {
     const m = l.match(/^\s*([-*•]|\d+[.)])\s+(.*)/);
     if (m) { const tag = /\d/.test(m[1]) ? "ol" : "ul"; if (list !== tag) { if (list) html += `</${list}>`; html += `<${tag}>`; list = tag; } html += `<li>${inline(m[2])}</li>`; continue; }
@@ -168,7 +168,7 @@ function taskHTML(t, all) {
       <span class="st s-${t.status.replace(/\s/g, "")}">${esc(t.status)}</span></div>
     ${r.summary ? `<div class="meta" style="margin-top:4px">${esc(r.summary)}</div>` : ""}
     ${r.validation && !r.validation.ok && r.validation.problems?.length ? `<div class="err">Review: ${esc(r.validation.problems.join("; "))}</div>` : ""}
-    ${t.link ? `<div class="links"><a href="${esc(t.link)}"><button class="small primary">🎬 Open in Video Studio</button></a></div>` : ""}
+    ${t.link ? `<div class="links"><a href="${esc(String(t.link).replace(/^\/\?p=([^#&]+)#studio$/, "/#p/$1"))}"><button class="small primary">🎬 Open in Video Studio</button></a></div>` : ""}
     ${subs.length ? `<div class="sub">${subs.map((x) => taskHTML(x, all)).join("")}</div>` : ""}
     ${log ? `<details ${t.status === "In Progress" ? "open" : ""}><summary>Activity (${(t.log || []).length})</summary><pre>${esc(log)}</pre></details>` : ""}</div>`;
 }

@@ -166,6 +166,7 @@ def assemble(slug: str, replace: bool = False):
 
 class TitlesBody(BaseModel):
     target: str = Field("script", pattern="^(script|youtube)$")   # the Hindi title, or the YouTube upload title
+    wish: str = Field("", max_length=500)                          # what you want in these titles, in your words
 
 
 @router.post("/api/projects/{slug}/titles")
@@ -186,7 +187,8 @@ def new_titles(slug: str, body: TitlesBody):
     costs.step.set("titles")
     try:
         titles = llm.title_ideas(d["script"], _channel_brief(d), (d.get("brief") or {}).get("promise", ""),
-                                 [t for t in shown if t], max_chars=YT_TITLE_MAX if body.target == "youtube" else 70)
+                                 [t for t in shown if t], max_chars=YT_TITLE_MAX if body.target == "youtube" else 70,
+                                 wish=body.wish)
     except QuotaExhausted as e:
         raise HTTPException(429, str(e))
     except Exception as e:  # noqa: BLE001

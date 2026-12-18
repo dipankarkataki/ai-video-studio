@@ -37,6 +37,15 @@ SPEC: List[Dict[str, Any]] = [
      "default": "vertical", "apply": "new videos",
      "help": "The shape of new videos. A channel profile can set its own, and New video can change it for one video. "
              "Videos already made keep their shape. YouTube treats a vertical video as a Short only up to 3 minutes."},
+    {"key": "VIDEO_LOOK", "group": "video", "label": "How videos are shot", "type": "select",
+     "options": [["cinematic", "Like a film (staged shots, film finish)"], ["classic", "As before"]], "default": "cinematic",
+     "help": "Like a film: nobody poses into the camera, conversations are covered shot by shot, and one gentle grade and "
+             "grain finish the whole video.", "apply": "new videos"},
+    {"key": "TALKING_SHOTS", "group": "video", "label": "Talking shots (characters say their lines on camera)",
+     "type": "bool", "default": False,
+     "help": "Adds a button under shots where a character speaks. Each talking clip is paid AI video, bought only when "
+             "you confirm its price - also in still-picture mode. The character keeps their studio voice.",
+     "apply": "now"},
     {"key": "TITLE_STYLE", "group": "video", "label": "How titles should sound", "type": "text",
      "default": "No openings with a time or 'that night', and no question titles. Use a striking statement about a "
                 "person, object or place from the story.",

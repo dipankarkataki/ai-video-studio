@@ -77,6 +77,12 @@ function renderNewVideo(tplId, fromSlug) {
             <option value="conversational">Conversational Hindi</option><option value="hinglish">Hinglish</option><option value="shuddh">Shuddh / formal Hindi</option></select></div>
           <div class="frow"><label for="nVoice">Narrator</label><div class="row" style="flex-wrap:nowrap"><select id="nVoice" class="grow"></select>
             <button class="small" id="previewVoice">▶ Hear</button></div></div>
+          <div class="frow"><label for="nVoices">Who tells the story</label><div><select id="nVoices">
+              <option value="narrator">A narrator, with characters speaking</option>
+              <option value="characters">No narrator - only the characters speak</option></select>
+            <div class="meta">With no narrator the story is written as dialogue. With your own script, its narration is still read.</div></div></div>
+          <div class="frow"><label for="nLook">How it is shot</label><div><select id="nLook">
+              <option value="cinematic">Like a film</option><option value="classic">As before</option></select></div></div>
           <div class="frow"><label for="nShape">Shape</label><div><select id="nShape">
             <option value="vertical">Vertical 9:16 - Shorts, Reels</option><option value="horizontal">Horizontal 16:9 - normal YouTube</option></select>
             <div class="meta" id="nShapeHint"></div></div></div>
@@ -292,6 +298,7 @@ function renderNewVideo(tplId, fromSlug) {
   $("#nGenre").onchange = () => { renderMix(); renderStyles(); genreChanged(); };
   $("#nVoice").onchange = update;
   $("#nShape").onchange = () => { update(); showAttention(); };
+  $("#nLook").value = SYS.prefs?.VIDEO_LOOK || "cinematic";
   $("#nResearch").onchange = update;
   chSel.onchange = applyChannel;
   $("#nScript").oninput = () => setOwn($("#nScript").value);
@@ -380,7 +387,7 @@ function renderNewVideo(tplId, fromSlug) {
     try {
       const r = await api("POST", "/api/projects", {
         topic, duration_min: script ? null : dur, script_text: script || null, language_style: $("#nStyle").value,
-        genre: genre().id, orientation: $("#nShape").value, art_style: st.art || "", research: $("#nResearch").checked, channel_id: chSel.value || null,
+        genre: genre().id, orientation: $("#nShape").value, voices: $("#nVoices").value, look: $("#nLook").value, art_style: st.art || "", research: $("#nResearch").checked, channel_id: chSel.value || null,
         audience: $("#nAud").value, notes: $("#nNotes").value, voice: $("#nVoice").value,
         continue_from: st.tpl === "episode" && st.prev ? st.prev.slug : null,
         still_seconds: $("#nStill") ? +$("#nStill").value : null,

@@ -4,6 +4,7 @@ from typing import List, Optional
 
 from app.ai import gemini, inspect
 from app.ai import llm
+from app.studio import cinema
 from app.studio import framing, world
 from app.studio import characters, series
 from app.studio import storage
@@ -206,6 +207,8 @@ def _shot_prompt(d: dict, shot: dict, body: str, avoid: str = "") -> str:
         lines.append(f"Setting and its only light sources: {shot['setting']}. Nothing that doesn't belong there.")
     if frame.of(d) == frame.VERTICAL:       # horizontal requests stay word for word as before (picture memory)
         lines.append(frame.PICTURE_NOTE)
+    if cinema.cinematic(d):                 # videos made before this choice are asked for exactly as before
+        lines.append(cinema.PICTURE_LINE)
     led = ledger_line(shot.get("ledger"), {c["id"]: c["name"] for c in people})
     if led:
         lines.append(led)

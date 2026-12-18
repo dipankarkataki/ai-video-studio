@@ -93,7 +93,7 @@ def test_a_wide_clip_is_never_zoomed_into_a_tall_video(studio):
     jobs._update_shot(slug, sh["id"], clip=storage.rel(clip, slug), clip_status="done")
     used = []
     real = assembly.media.normalize_clip
-    assembly.media.normalize_clip = lambda a, b: used.append(a) or real(a, b)
+    assembly.media.normalize_clip = lambda a, *rest: used.append(a) or real(a, *rest)
     try:
         assembly.assemble(slug, replace=True)
     finally:

@@ -62,9 +62,20 @@ def last_frame(clip: Path, out_png: Path) -> None:
     run(["-sseof", "-0.15", "-i", str(clip), "-frames:v", "1", "-update", "1", str(out_png)])
 
 
-def normalize_clip(src: Path, dst: Path) -> None:
-    """Same size/fps/codec for every clip, Veo's own audio dropped (narration is the soundtrack)."""
-    run(["-i", str(src), "-an", "-vf", _scale(), *V_ENC, str(dst)])
+def normalize_clip(src: Path, dst: Path, seconds: float = 0.0) -> List[Path]:
+    """Same size/fps/codec for every clip, Veo's own audio dropped (narration is the soundtrack). With `seconds` it
+    is on screen exactly that long, while its own words are spoken: a longer clip is cut off at the end, and when the
+    words outlast it its last frame carries on with a slow push in. Returns the file(s) in order."""
+    frames = round(seconds * FPS)
+    cut = ["-frames:v", str(frames)] if frames > 0 else []
+    run(["-i", str(src), "-an", "-vf", _scale(), *cut, *V_ENC, str(dst)])
+    missing = frames - round(duration(dst) * FPS) if frames > 0 else 0
+    if missing <= 0:
+        return [dst]
+    still, tail = dst.with_name(f"{dst.stem}-last.png"), dst.with_name(f"{dst.stem}-tail.mp4")
+    run(["-sseof", "-0.5", "-i", str(dst), "-update", "1", str(still)])          # ends holding the very last frame
+    still_to_clip(still, (missing + 0.5) / FPS, tail, motion="in", amount=min(0.06, 0.02 * missing / FPS))
+    return [dst, tail]
 
 
 KEN_BURNS = ("in", "out", "right", "left")
@@ -211,6 +222,8 @@ DUCK = "sidechaincompress=threshold=0.06:ratio=2:attack=80:release=700"   # ~3 d
 
 # quiet atmosphere layers: dark corners, and a fine moving grain on brightness only
 LOOK_FILTERS = {"vignette": "vignette=angle=PI/6", "grain": "noise=c0s=5:c0f=t+u"}
+# the grade of a video shot like a film (not an atmosphere layer): lifted blacks, held highlights, less saturation
+GRADES = {"film": "curves=master='0/0.03 0.25/0.24 0.75/0.76 1/0.96',eq=saturation=0.86"}
 
 
 def build_scene(clips: List[Path], audio: Path, total: float, dst: Path, fade: float = 0.35,
@@ -232,7 +245,7 @@ def build_scene(clips: List[Path], audio: Path, total: float, dst: Path, fade: f
     if melt:
         fin = 0.0
     picture = [f"tpad=stop_mode=clone:stop_duration={total + 2:.2f}", f"trim=duration={total:.3f}", "setpts=PTS-STARTPTS",
-               *[LOOK_FILTERS[x] for x in look]]
+               *[{**GRADES, **LOOK_FILTERS}[x] for x in look]]
     fades = ([f"fade=t=in:st=0:d={fin}:color={in_color}"] if fin > 0 else []) + (
         [f"fade=t=out:st={max(0.0, total - fout):.3f}:d={fout}:color={out_color}"] if fout > 0 else [])
     audio_chain = (f"[1:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I={VOICE_LUFS}:TP=-1.5:LRA=11,"

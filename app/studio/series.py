@@ -18,6 +18,7 @@ from typing import List, Optional
 
 from app.core import costs
 from app.core.errors import BudgetStop
+from app.studio import cinema
 from app.studio import branding, guidelines
 from app.studio import genres
 from app.ai import llm
@@ -541,7 +542,7 @@ def build_complete(series_slug: str, replace: bool = False) -> None:
         try:
             with frame.use(frame.of(m)):
                 disc = disclaimer.make({**parts[0], "settings": {**parts[0]["settings"], **m["settings"]}}, work,
-                                       voice_on=bool(prefs.value("DISCLAIMER_VOICE")))
+                                       voice_on=bool(prefs.value("DISCLAIMER_VOICE")) and not cinema.no_narrator(m))
         except Exception:  # noqa: BLE001
             disc = None
     if intro or outro or disc:

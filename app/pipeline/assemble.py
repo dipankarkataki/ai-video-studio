@@ -1,9 +1,13 @@
 """Joining scenes into the video: sound design, music bed, title card, subtitles, quality checks."""
+import itertools
 import shutil
 import time
 from pathlib import Path
 from typing import List, Optional
 
+import numpy as np
+
+from app.studio import cinema
 from app.studio import audio_check
 from app.studio import music as music_cues
 from app.studio import branding
@@ -11,11 +15,13 @@ from app.studio import genres
 from app.ai import llm
 from app.media import ffmpeg as media
 from app.media import frame
+from app.media import lipfit
 from app.media import sounds
 from app.studio import storage
+from app.studio import talking
 from app.pipeline import looks
 from app.media import titlecard
-from app.core.config import (MUSIC_DIR, STILLS_MODE)
+from app.core.config import (FPS, MUSIC_DIR, STILLS_MODE)
 from app.pipeline.jobs import _log, _p, _progress, _set_job
 
 
@@ -36,11 +42,13 @@ def _beat(d: dict, g: dict) -> float:
 PICTURE_LEAD = 0.2      # the new picture arrives a moment BEFORE its words (editors cut ahead of the voice)
 
 
-def shot_spans(sc: dict) -> List[float]:
+def shot_spans(sc: dict, pins: Optional[dict] = None) -> List[float]:
     """How long each picture of a scene stays on screen, so it shows WHILE its own words are spoken.
     Each shot's share follows the length of its narration_part; the cut points then snap to the nearest real pause
     between recorded lines (when the scene has a line timeline), then move a fifth of a second earlier so the
-    picture leads the voice. The scene's trailing pause goes to the last shot."""
+    picture leads the voice. The scene's trailing pause goes to the last shot.
+    `pins` {shot index: {"a", "b"}}: talking shots, widened where their words reach past their planned time; the
+    shots around them give up that much."""
     shots = sc.get("shots") or []
     n = len(shots)
     total = float(sc.get("scene_duration") or 0)
@@ -61,6 +69,17 @@ def shot_spans(sc: dict) -> List[float]:
     for c in cuts:                                   # keep cuts in order and every shot at least 1.2 s
         edges.append(min(max(c, edges[-1] + 1.2), total - 1.2 * (n - len(edges))))
     edges.append(total)
+    if pins:
+        fixed = {0, n}
+        for k, at in sorted(pins.items()):
+            edges[k], edges[k + 1] = min(edges[k], at["a"]) if k else 0.0, max(edges[k + 1], at["b"]) if k < n - 1 else total
+            fixed |= {k, k + 1}
+        for i in range(n - 1, 0, -1):
+            if i not in fixed:
+                edges[i] = min(edges[i], edges[i + 1] - 1.2)
+        for i in range(1, n):
+            if i not in fixed:
+                edges[i] = max(edges[i], edges[i - 1] + 1.2)
     for a, b in zip(edges, edges[1:], strict=False):
         out.append(round(max(0.5, b - a), 3))
     return out
@@ -113,6 +132,40 @@ def bumpers(d: dict) -> tuple:
     return intro, outro, note
 
 
+def whole_frames(spans: List[float]) -> List[float]:
+    """The spans in whole video frames, rounded on the running total so the rounding never adds up along a scene."""
+    edges = [round(t * FPS) for t in itertools.accumulate(spans, initial=0.0)]
+    return [(b - a) / FPS for a, b in itertools.pairwise(edges)]
+
+
+TALK_RUNS_ON = 2.5    # seconds a talking clip may carry on after its words before the picture takes over again
+
+
+def _talk_parts(talk: dict, image: Path, voice_file: Path, at: float, frames: int, stem: Path, motion: str,
+                amount: float) -> list:
+    """A talking shot, on screen from `at` for `frames`: its picture until the words come, then the clip with its
+    mouth on the studio voice, and the picture again (seen a little closer) if much of the shot is left over."""
+    total = frames / FPS
+    head = round(max(0.0, talk["start"] - talking.LEAD - at) * FPS)
+    head = head if head >= FPS else 0                        # under a second: the clip simply waits on its first frame
+    until = round(min(total, talk["end"] + TALK_RUNS_ON - at) * FPS)
+    until = frames if frames - until < FPS else until
+    began, seconds = at + head / FPS, (until - head) / FPS
+    voice = lipfit.sound(voice_file, began, seconds)
+    voice = np.pad(voice, (0, max(0, round(seconds * lipfit.RATE) - len(voice))))     # the scene's closing pause
+    fitted = stem.with_name(f"{stem.name}-fit.mp4")
+    lipfit.fit(talk["file"], voice, fitted, (talk["start"] - began, talk["end"] - began))
+    parts = []
+    if head:
+        parts.append(stem.with_name(f"{stem.name}-before.mp4"))
+        media.still_to_clip(image, (head + 0.5) / FPS, parts[-1], motion=motion, amount=amount)
+    parts += media.normalize_clip(fitted, stem.with_name(f"{stem.name}-talk.mp4"), seconds)
+    if frames - until:
+        parts.append(stem.with_name(f"{stem.name}-after.mp4"))
+        media.still_to_clip(image, (frames - until + 0.5) / FPS, parts[-1], motion="out", amount=max(0.15, amount))
+    return parts
+
+
 def _assemble(slug: str, preview: bool, replace: bool) -> None:
     """preview=True builds a free animatic from the still images (no Veo needed).
     A finished video is only replaced with replace=True, which only the creator's confirmation sets. Clips that
@@ -147,11 +200,15 @@ def _assemble(slug: str, preview: bool, replace: bool) -> None:
     joins = looks.transitions(scenes) if _look_prefs.for_video(d, "TRANSITIONS") else ["black"] * max(0, total - 1)
     genre_id = d["settings"].get("genre", "")
     layers = [looks.atmosphere(sc, genre_id) if _look_prefs.for_video(d, "ATMOSPHERE") else [] for sc in scenes]
+    if cinema.cinematic(d):                   # one grade over every shot, so pictures and clips look like one film
+        layers = [["film", *x, *([] if "grain" in x else ["grain"])] for x in layers]
     melt = min(1.0, max(0.5, g["fade"] * 1.5))
     for i, sc in enumerate(scenes):
         _progress(slug, i, total, f"Assembling scene {i + 1}/{total}")
         parts = []
-        spans = shot_spans(sc)
+        talks = talking.pins(slug, sc)        # shots where a character says their own line on camera
+        spans = shot_spans(sc, talks)         # every picture, AI clip or still, is on screen while its words are spoken
+        screen = whole_frames(spans)
         for k, sh in enumerate(sc["shots"]):
             norm = work / f"norm_{storage.shot_stem(sh)}.mp4"
             clip = pdir / sh["clip"].split("?")[0] if sh.get("clip") else None
@@ -159,13 +216,24 @@ def _assemble(slug: str, preview: bool, replace: bool) -> None:
             if usable and frame.vertical() and media.is_wide(clip):      # filling a tall frame would cut and blow it up
                 usable = False
                 _log(slug, f"Shot {sh['id']}: its clip is wide, so the still picture is used (the clip is kept)")
+            if not preview and k in talks:
+                try:
+                    prev_move = media.kb_motion(sh.get("motion_prompt_en", ""), order[sh["id"]], camera=sh.get("camera"),
+                                                context=sh.get("image_prompt_en", ""), previous=prev_move)
+                    parts += _talk_parts(talks[k], storage.image_file(slug, sh), talking.scene_audio(slug, sc),
+                                         sum(screen[:k]), round(screen[k] * FPS),
+                                         work / f"talk_{storage.shot_stem(sh)}", prev_move, g["kb"])
+                    reused.append(sh["id"])
+                    continue
+                except Exception as e:  # noqa: BLE001 - one bad clip must not stop the video; it is said
+                    _log(slug, f"Shot {sh['id']}: the talking clip could not be fitted ({str(e)[:200]})")
             if usable:
-                media.normalize_clip(clip, norm)
+                parts += media.normalize_clip(clip, norm, screen[k])
                 reused.append(sh["id"])
+                continue
             else:
                 if not preview and not STILLS_MODE:
                     fallbacks.append(sh["id"])
-                # stills: on screen exactly while its own words are spoken (picture = words)
                 motion = media.kb_motion(sh.get("motion_prompt_en", ""), order[sh["id"]], camera=sh.get("camera"),
                                          context=sh.get("image_prompt_en", ""), previous=prev_move)
                 prev_move = motion
@@ -173,7 +241,7 @@ def _assemble(slug: str, preview: bool, replace: bool) -> None:
                     parts += media.still_edit(storage.image_file(slug, sh), spans[k] + 0.04, norm, motion=motion,
                                               amount=g["kb"], focus=sh.get("focus"), beat=beat)
                     continue
-                media.still_to_clip(storage.image_file(slug, sh), sh["duration"], norm, motion=motion, amount=g["kb"])
+                media.still_to_clip(storage.image_file(slug, sh), screen[k] + 0.5 / FPS, norm, motion=motion, amount=g["kb"])
             parts.append(norm)
         scene_out = work / f"scene_{sc['id']:03}.mp4"
         bed = _scene_bed(sc, work, f"{suffix_tag}{sc['id']:03}", d["settings"].get("genre", "")) if bed_volume > 0 else None
@@ -234,7 +302,7 @@ def _assemble(slug: str, preview: bool, replace: bool) -> None:
         from app.media import disclaimer
         from app.studio import prefs
         try:
-            disc = disclaimer.make(d, work, voice_on=bool(prefs.value("DISCLAIMER_VOICE")))
+            disc = disclaimer.make(d, work, voice_on=bool(prefs.value("DISCLAIMER_VOICE")) and not cinema.no_narrator(d))
         except Exception as e:  # noqa: BLE001
             _log(slug, f"Disclaimer clip skipped: {str(e)[:150]}")
     # the order: short disclaimer, the story, your intro, your ending. "Intro at the end" off = the intro before the story.

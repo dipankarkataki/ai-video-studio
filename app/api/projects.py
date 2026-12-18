@@ -20,7 +20,7 @@ from app.studio import fixes as fix_gate
 from app.studio import readiness
 from app.ai import voices
 from fastapi import APIRouter
-from app.studio import advisor, art_styles, episodes, policy, preflight, prefs, spend_approval, trash
+from app.studio import advisor, art_styles, episodes, policy, preflight, prefs, spend_approval, talking, trash
 from app.api.deps import _load, _require_idle, _require_stage, _confirm_replace
 from app.api.schemas import ArtStyle, NewProject, PlanRequest, Settings
 
@@ -95,6 +95,7 @@ def create(body: NewProject):
         (body.brief or {}).get("story_mode") if (body.brief or {}).get("story_mode") in policy.MODES
         else policy.default_mode(body.genre))
     orientation = body.orientation or (ch or {}).get("orientation") or prefs.value("VIDEO_ORIENTATION")
+    shot = {"look": body.look or prefs.value("VIDEO_LOOK"), "voices": body.voices or "narrator"}
     disclaimer = prefs.value("DISCLAIMER_DEFAULT") if body.disclaimer is None else bool(body.disclaimer)
     do_research = policy.MODES[mode]["research"] if body.research is None else body.research
     episode = None
@@ -116,7 +117,7 @@ def create(body: NewProject):
     if body.duration_min > config.VIDEO_TARGET_MIN:  # over 15 min: made in parts of ≤ 15 min
         base = {"topic": body.topic.strip(), "settings": {
             "language_style": body.language_style, "audience": body.audience, "notes": body.notes, "voice": body.voice,
-            "orientation": orientation, "pronunciations": {}, "burn_subtitles": bool(prefs.value("BURN_SUBTITLES")), "music_volume": 0.18, "title_card": True,
+            "orientation": orientation, **shot, "pronunciations": {}, "burn_subtitles": bool(prefs.value("BURN_SUBTITLES")), "music_volume": 0.18, "title_card": True,
             "studio": prefs.snapshot(), "story_mode": mode, "disclaimer": disclaimer, "autopilot": body.autopilot,
             "intro_mode": _intro_mode(ch),
             "outro_mode": "channel" if ch and ch.get("outro") else "default",
@@ -138,7 +139,7 @@ def create(body: NewProject):
         "topic": body.topic.strip(),
         "stage": "research",
         "settings": {"duration_min": body.duration_min, "language_style": body.language_style,
-                     "audience": body.audience, "notes": body.notes, "voice": body.voice, "orientation": orientation,
+                     "audience": body.audience, "notes": body.notes, "voice": body.voice, "orientation": orientation, **shot,
                      "pronunciations": {}, "burn_subtitles": bool(prefs.value("BURN_SUBTITLES")), "music_volume": 0.18,
                      "studio": prefs.snapshot(), "story_mode": mode, "disclaimer": disclaimer, "autopilot": body.autopilot,
                      "intro_mode": _intro_mode(ch),
@@ -214,6 +215,9 @@ def get(slug: str):
     if d.get("review"):
         d["review"] = fix_gate.review(d)
     d["locks"] = sorted(assets.locks(slug))
+    shown = talking.brief(slug, d) if d.get("script") else None
+    if shown:
+        d["talking"] = shown
     return d
 
 

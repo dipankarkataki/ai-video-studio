@@ -25,6 +25,8 @@ class NewProject(BaseModel):
     notes: str = ""
     voice: str = config.DEFAULT_VOICE
     orientation: Optional[str] = Field(None, pattern="^(vertical|horizontal)$")   # None = the channel's, else Settings
+    voices: Optional[str] = Field(None, pattern="^(narrator|characters)$")        # characters = no narrator
+    look: Optional[str] = Field(None, pattern="^(cinematic|classic)$")            # None = the Settings default
     continue_from: Optional[str] = Field(None, max_length=80)  # the earlier episode this video continues
     still_seconds: Optional[float] = Field(None, ge=6, le=20)  # stills mode: seconds each picture stays on screen
     brief: Optional[dict] = None   # the Strategist's plan made on the New video page (kept, not made again)
@@ -55,6 +57,14 @@ class ScriptEdit(BaseModel):
 class Feedback(BaseModel):
     feedback: str = Field(min_length=2)
     scenes: List[int] = Field(default_factory=list, max_length=60)     # rewrite only these scenes (empty = the whole script)
+
+
+class TalkClip(BaseModel):
+    usd: float = Field(ge=0, description="The price that was shown; the clip is only bought at that price")
+
+
+class TalkUse(BaseModel):
+    use: bool
 
 
 class Rejection(BaseModel):

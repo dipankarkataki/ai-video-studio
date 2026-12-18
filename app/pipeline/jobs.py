@@ -79,6 +79,9 @@ def _after_stop(d: dict, why: str = "Stopped by you") -> None:
         for k in ("image_status", "clip_status"):
             if s.get(k) == "running":
                 s[k] = "pending"
+        t = s.get("talk") or {}
+        if t.get("status") == "running":          # never bought again by itself: what was there before stays
+            s["talk"] = t.get("before") or {"status": "failed", "error": why}
     for t in (d.get("test") or {}).values():
         if isinstance(t, dict) and t.get("status") == "running":
             t["status"] = "failed"
@@ -298,8 +301,10 @@ def stop(slug: str) -> dict:
 def _channel_brief(d: dict, purpose: str = "") -> str:
     """Everything an AI step should know about who this video is for (app/intelligence/context.py)."""
     from app.intelligence import context
+    from app.studio import cinema
     brief = context.for_step(d, purpose)
-    return brief + "\n\n" + frame.SCRIPT_NOTE if frame.of(d) == frame.VERTICAL else brief
+    brief = brief + "\n\n" + frame.SCRIPT_NOTE if frame.of(d) == frame.VERTICAL else brief
+    return "\n\n".join(x for x in (brief, cinema.notes(d)) if x)
 
 
 def _attention_line(d: dict) -> str:

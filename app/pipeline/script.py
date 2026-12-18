@@ -4,6 +4,7 @@ from typing import Optional
 
 from app.media import frame
 from app.intelligence import predictions
+from app.studio import cinema
 from app.studio import dialogue
 from app.studio import fixes, part_labels
 from app.studio.fixes import scene_hash
@@ -100,6 +101,9 @@ def write_script(slug: str, feedback: str = "", scenes: Optional[list] = None) -
             calibration.record_length(s.get("genre", ""), asked,           # correction never cancels itself out)
                                       sum(len((sc.get("narration_hi") or "").split()) for sc in script.get("scenes", [])))
     script = series.inherit_script(d, script)  # a later part of a long video: same look, same characters
+    if cinema.no_narrator(d) and (left := cinema.narrator_lines(script)):
+        _log(slug, f"This video was to have no narrator, but {left} line(s) are still narrated. Edit them on the script "
+                   "step, or ask for a rewrite, before approving.")
     script = characters.apply(d, script)       # characters you chose from the channel's library
     if art:     # the chosen picture style; a look you edited on the script step stays through later rewrites
         script["style_bible"] = (d.get("script") or {}).get("style_bible") or art_styles.bible(s["art_style"])

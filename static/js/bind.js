@@ -172,6 +172,12 @@ function bind() {
     const rd = $(".sh-redraw", el);
     if (rd) rd.onclick = () => confirm(`Reject the image of shot ${id} (it is kept), then redraw?${data.stage !== "images" ? " A video clip it has is kept in video/kept." : ""}`)
       && act(() => api("POST", `${P}/shots/${id}/image/reject`, { feedback: fb(), prompt: $(".sh-img", el).value }), `Rejected (kept). Redrawing ${id}…`);
+    const tk = $(".sh-talk", el);
+    if (tk) tk.onclick = () => confirm(`Buy a talking clip for shot ${id}, about ${money(+tk.dataset.usd)}? The character's studio voice is used; earlier clips are kept.\n\nCheck first that their face is clearly seen in this shot's picture - lips can't be matched on a face turned away.`)
+      && act(() => api("POST", `${P}/shots/${id}/talk`, { usd: +tk.dataset.usd }), `Making the talking clip of ${id}…`);
+    const tu = $(".sh-talk-use", el);
+    if (tu) tu.onclick = () => act(() => api("POST", `${P}/shots/${id}/talk/use`, { use: tu.dataset.use === "1" }),
+      "Saved - re-assemble to see it in the video");
     const rc = $(".sh-reclip", el);
     if (rc) rc.onclick = () => confirm(`Reject the clip of shot ${id} and make a new one? The old clip is kept in video/kept.`)
       && act(() => api("POST", `${P}/shots/${id}/clip/reject`, { feedback: fb(), prompt: $(".sh-mot", el).value }), `Rejected (kept). Animating ${id}…`);

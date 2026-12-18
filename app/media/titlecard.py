@@ -81,7 +81,16 @@ def render(title_hi: str, title_en: str, genre: str, dst: Path, size=None) -> Pa
     step = int(fs * 1.22)
     sub = re.sub(r"\s+", " ", (title_en or "").strip()).upper()[:70]
     sub_font = ImageFont.truetype(str(font_path), max(22, int(fs * 0.26)), layout_engine=ImageFont.Layout.RAQM)
-    block_h = step * len(lines) + (int(fs * 0.55) if sub else 0)
+    # the English line is letter-spaced, so it is far wider than it reads: it wraps rather than leaving the picture
+    subs, room = [], W * 0.86
+    for word in sub.split():
+        joined = f"{subs[-1]} {word}" if subs else word
+        if subs and probe.textlength(" ".join(joined), font=sub_font) <= room:
+            subs[-1] = joined
+        else:
+            subs.append(word)
+    subs, sub_step = subs[:3], int(sub_font.size * 1.6)
+    block_h = step * len(lines) + (int(fs * 0.55) + sub_step * (len(subs) - 1) if subs else 0)
     y0 = (H - block_h) // 2
 
     # soft dark halo so the title reads on any picture
@@ -100,10 +109,10 @@ def render(title_hi: str, title_en: str, genre: str, dst: Path, size=None) -> Pa
             x = (W - d.textlength(line, font=font)) / 2
             d.text((x, y), line, font=font, fill=fill, stroke_width=stroke, stroke_fill=stroke_fill)
             y += step
-        if sub:
-            spaced = " ".join(sub)  # letter-spaced English line
+        for n, part in enumerate(subs):
+            spaced = " ".join(part)  # letter-spaced English line
             x = (W - d.textlength(spaced, font=sub_font)) / 2
-            d.text((x, y + int(fs * 0.08)), spaced, font=sub_font, fill=st["sub"] + (235,),
+            d.text((x, y + int(fs * 0.08) + n * sub_step), spaced, font=sub_font, fill=st["sub"] + (235,),
                    stroke_width=max(1, stroke // 3), stroke_fill=stroke_fill)
 
     if st["glow"]:

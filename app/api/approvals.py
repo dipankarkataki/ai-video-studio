@@ -17,9 +17,10 @@ from app import pipeline
 from app.pipeline import jobs
 from app.studio import series
 from app.studio import storage
+from app.studio import talking
 from fastapi import APIRouter
 from app.api.deps import _busy, _load, _require_idle, _require_stage, _shot, _confirm_replace
-from app.api.schemas import Feedback, Rejection, ScriptEdit, ShotEdit
+from app.api.schemas import Feedback, Rejection, ScriptEdit, ShotEdit, TalkClip, TalkUse
 
 router = APIRouter()
 
@@ -451,6 +452,39 @@ def reject_clip(slug: str, shot_id: str, body: Rejection):
             raise HTTPException(409, "This clip is being generated right now")
         pipeline.reject_clip_now(slug, shot_id)  # out of use immediately; kept
     pipeline.submit(slug, f"clip {shot_id}", pipeline.Call("regenerate_clip", slug, shot_id, body.feedback, body.prompt))
+    return {"ok": True}
+
+
+@router.post("/api/projects/{slug}/shots/{shot_id}/talk")
+def make_talking_clip(slug: str, shot_id: str, body: TalkClip):
+    """Buy one talking clip. Works in still-picture mode too, but only with "Talking shots" switched on."""
+    d = _load(slug)
+    if not talking.enabled():
+        raise HTTPException(409, "Talking shots are off - switch them on in Settings → Video defaults")
+    _require_stage(d, "images", "clips", "review")
+    sh = _shot(d, shot_id)
+    if (sh.get("talk") or {}).get("status") == "running":
+        raise HTTPException(409, "This talking clip is being made right now")
+    option = talking.options(slug, d).get(shot_id) or {}
+    if "words" not in option:
+        raise HTTPException(409, "This shot can't be a talking shot: " + option.get("why", "no character speaks in it"))
+    if sh.get("image_status") != "done":
+        raise HTTPException(409, "Wait for this shot's picture first")
+    if abs(option["usd"] - body.usd) > 0.005:
+        raise HTTPException(409, f"The price is now ${option['usd']:.2f} - reload the page and confirm again")
+    costs.require_room(option["usd"])
+    jobs._update_shot(slug, shot_id, talk={**{k: option[k] for k in ("speaker", "words", "beat")},
+                                                    "status": "running", "before": sh.get("talk")})
+    pipeline.submit(slug, f"talking clip {shot_id}", pipeline.Call("make_talking_clip", slug, shot_id))
+    return {"ok": True, "usd": option["usd"]}
+
+
+@router.post("/api/projects/{slug}/shots/{shot_id}/talk/use")
+def use_talking_clip(slug: str, shot_id: str, body: TalkUse):
+    d = _load(slug)
+    if (_shot(d, shot_id).get("talk") or {}).get("status") != "done":
+        raise HTTPException(409, "This shot has no talking clip")
+    pipeline.use_talking_clip(slug, shot_id, body.use)
     return {"ok": True}
 
 

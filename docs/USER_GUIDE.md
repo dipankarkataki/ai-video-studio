@@ -158,6 +158,21 @@ Think of your books as recipe books: the same dish in each, with different ingre
 
 **Rights matter.** For a book that is *copyrighted, or not sure*, only a name-free description of each ingredient is sent to the writer, so you get new characters and new words. The story is checked for that book's names and for any run of 8 words copied from a source. The check counts words, not plots: read a story before you publish it, and do not publish one that closely follows a copyrighted book.
 
+## 🎭 No narrator, and shot like a film
+On **New video**:
+- **Who tells the story → No narrator:** the story is written as dialogue only, each character in their own voice. Write the idea as a topic (your own script is spoken as written, so its narration is still read). The studio tells you on the script step if a narrated line slipped in.
+- **How it is shot → Like a film** (the default): pictures are staged like frames from a film (nobody looks into the lens, people are doing something, conversations are shot over the shoulder with reactions), and the whole video gets one gentle grade and grain.
+
+**Lips:** ordinary pictures and clips do not move their lips to the voices; the studio shows the listener, hands or the room while someone speaks. For a character who should be seen saying a line, use a talking shot.
+
+## 🗣 Talking shots: characters say their lines on camera
+1. Switch on **Settings → Video defaults → Talking shots**.
+2. Once the voices are recorded and the pictures drawn, a shot where a character speaks shows their words and **Make talking clip (~price)**. Check that the face is clearly seen in the picture, then confirm. Each clip is paid, also in still-picture mode, and bought only on your click.
+3. The AI animates the picture saying the words. Its own sound is thrown away and the picture is retimed to the character's studio voice, so the voice is the same in every scene. Your background sound and music are added as usual.
+4. Watch the preview under the shot. **Show the picture instead** sets the clip aside; **Make again** buys a new one (the earlier file is kept in `video/talk`). Then **Re-assemble**.
+
+**Limits:** one speaker per shot; a sentence longer than 8 seconds can't be a talking shot; if the script line or the picture changes, the old clip is no longer used and the card says so. The lip match warning is a rough guide: always watch the preview.
+
 ## 🎞 Video Studio: what is being made
 **Video Studio** (sidebar, or the button at the top of **New video**) lists every video that is being made, waiting for you, queued or stopped. Each row shows its step, a progress bar and the latest message; **Open** goes to the video, **Stop** stops it (nothing more is spent), and a stopped or failed video has its **Resume** button here. A video that BHIM started from a chat says which chat, with a link back, and a box at the top lists chats where BHIM is still working before it has started a video. The sidebar number is how many videos are being made right now. Finished videos are on **Projects**.
 

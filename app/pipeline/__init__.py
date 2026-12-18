@@ -66,6 +66,10 @@ from app.pipeline.images import (  # noqa: F401
     reject_image_now,
     write_scene_plan,
 )
+from app.pipeline.talking import (  # noqa: F401
+    make_talking_clip,
+    use_talking_clip,
+)
 from app.pipeline.clips import (  # noqa: F401
     _animate,
     _render_clip,

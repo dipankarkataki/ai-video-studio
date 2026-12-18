@@ -181,7 +181,7 @@ def test_reassembly_needs_a_yes_and_keeps_the_old_video(studio, made, monkeypatc
 
     used = []
     real = assembly.media.normalize_clip
-    monkeypatch.setattr(assembly.media, "normalize_clip", lambda a, b: used.append(a) or real(a, b))
+    monkeypatch.setattr(assembly.media, "normalize_clip", lambda a, *rest: used.append(a) or real(a, *rest))
     editing.assemble(slug, replace=True)             # stills mode: the clips you already have are used
     d = studio.wait(slug)
     assert len(used) == len(storage.all_shots(d)) and "existing clips reused" in d["final"]["checks"][0]["detail"]

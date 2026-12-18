@@ -151,7 +151,9 @@ B2. NARRATION MAPPING AND SYNCHRONISATION
 - Available: each picture stays on screen while its own words are spoken (its share follows the length of its narration_part), cuts
   snap to the nearest real pause, and the new picture arrives 0.2 s before its words, as editors cut ahead of the voice. The scene's
   trailing pause goes to the last picture. A picture that stays long is re-framed every few seconds with punch-ins on its faces and
-  key objects (the focal boxes found by the picture inspector).
+  key objects (the focal boxes found by the picture inspector). AI clips follow the same timing: a clip is cut when the next
+  words begin, and one that is shorter than its words carries on with a slow push into its last frame. Talking shots (bought one
+  at a time) hold their picture until the character's words, then show the clip retimed to the studio voice.
 - Never cut important narration, never speed it up or change its pitch or tone, never remove meaningful pauses, never put a loud
   effect over important speech, never let music overpower the voice. If the pictures do not cover the whole narration, extend a
   shot with a subtle move or another crop - never invent unrelated visuals.

@@ -262,6 +262,27 @@ function renderTestImage() {
 
 // ---------------- 5/7/8. shot grid
 
+function talkBlock(sh) {
+  const t = sh.talk, o = data.talking?.options?.[sh.id];
+  if (!t && !o) return "";
+  const buy = o?.words ? `<button class="small sh-talk" data-usd="${o.usd}">🗣 ${t?.file ? "Make again" : "Make talking clip"} (~${money(o.usd)})</button>` : "";
+  if (t?.status === "running") return `<div class="meta">🗣 Making the talking clip… takes a few minutes.</div>`;
+  if (t?.status !== "done") {
+    return `<div class="talk">${o?.words ? `<div class="meta hi">🗣 ${esc(o.name)} can say on camera: «${esc(o.words)}»</div>`
+      : o?.why ? `<div class="meta">🗣 No talking clip here: ${esc(o.why)}.</div>` : ""}
+      ${t?.error ? `<div class="err">${esc(t.error)}</div>` : ""}${buy}</div>`;
+  }
+  const stale = data.talking?.stale?.includes(sh.id);
+  return `<div class="talk">
+    <div class="meta hi">🗣 «${esc(t.words)}»</div>
+    ${t.preview ? `<video controls preload="metadata" poster="${file(sh.image)}" src="${file(t.preview)}"></video>` : ""}
+    ${stale ? `<div class="err">The picture or the line changed after this clip was made, so it is not used.</div>`
+      : t.score != null && t.score < 0.7 ? `<div class="err">The lips may not match well - watch it before using it.</div>` : ""}
+    ${t.error ? `<div class="err">${esc(t.error)}</div>` : ""}
+    <div class="row"><button class="small sh-talk-use" data-use="${t.off ? 1 : 0}">${t.off ? "Use the talking clip" : "Show the picture instead"}</button>${buy}</div>
+  </div>`;
+}
+
 function renderShot(sh, mode) {
   const clipReady = sh.clip_status === "done" && sh.clip;
   const showClip = (mode !== "images" || SYS.stills_mode) && clipReady;    // clips you already have stay visible
@@ -280,6 +301,7 @@ function renderShot(sh, mode) {
         ${sh.error ? `<div class="err">${esc(sh.error)}</div>` : ""}
         ${sh.qa?.auto_fixed ? `<div class="meta" title="${esc(sh.qa.auto_fixed)}">🛠 Auto-fixed by the inspector: ${esc(sh.qa.auto_fixed.slice(0, 90))}</div>` : ""}
         ${sh.qa && sh.qa.ok === false ? `<div class="err">Inspector: ${esc((sh.qa.fix || "").slice(0, 140))} - check before approving</div>` : ""}
+        ${talkBlock(sh)}
         <details><summary class="meta">Prompts & reject</summary>
           <label>Image prompt</label><textarea class="sh-img">${esc(sh.image_prompt_en)}</textarea>
           <label>Motion prompt</label><textarea class="sh-mot">${esc(sh.motion_prompt_en)}</textarea>

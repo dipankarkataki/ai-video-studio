@@ -456,15 +456,19 @@ def _deliver(req: dict, operation_id: str, save, out_path: Path) -> None:
 
 def video(prompt: str, start_image: Path, duration: int, out_path: Path,
           last_frame: Optional[Path] = None, timeout_s: int = 900, shot_id: Optional[str] = None,
-          aspect: str = "16:9") -> None:
-    """Animate a still image. VEO_MODEL decides the engine: gemini-omni-* uses the Interactions API,
+          aspect: str = "16:9", talking: bool = False) -> None:
+    """Animate a still image. `talking`: the prompt is a whole request for a character saying words aloud; you buy
+    these one at a time, so they are allowed in still-picture mode once "Talking shots" is switched on. VEO_MODEL decides the engine: gemini-omni-* uses the Interactions API,
     anything else (veo-*) uses generate_videos. A creation request is never repeated unless it surely was not
     accepted (see _rejection)."""
-    if config.STILLS_MODE:
+    from app.studio import prefs
+    if config.STILLS_MODE and not (talking and prefs.value("TALKING_SHOTS")):
         raise RuntimeError("Paid AI video is switched off (still-picture mode). Nothing was sent.")
     if costs.automatic.get():
         raise RuntimeError("Paid AI video waits for you: work the studio resumed by itself never starts it. Nothing "
                            "was sent.")
+    if talking and not VEO_MODEL.startswith("gemini-omni"):
+        raise RuntimeError("Talking clips need a Gemini Omni video model. Nothing was sent.")
     fingerprint = hashlib.sha256(Path(start_image).read_bytes()).hexdigest()[:24]
     client(), video_client()               # a missing key fails here, before anything is written down
     from app.studio import assets
@@ -472,13 +476,13 @@ def video(prompt: str, start_image: Path, duration: int, out_path: Path,
             "clip", out_path, prompt, VEO_MODEL, {"seconds": duration, "resolution": VEO_RESOLUTION, "aspect": aspect},
             inputs=[("start image", start_image)] + ([("last frame", last_frame)] if last_frame else [])) as take:
         with frame.use(frame.VERTICAL if aspect == "9:16" else frame.HORIZONTAL):
-            _video(prompt, start_image, duration, take, last_frame, timeout_s, shot_id, fingerprint)
+            _video(prompt, start_image, duration, take, last_frame, timeout_s, shot_id, fingerprint, talking)
 
 
 def _video(prompt: str, start_image: Path, duration: int, out_path: Path, last_frame: Optional[Path], timeout_s: int,
-           shot_id: Optional[str], fingerprint: str) -> None:
+           shot_id: Optional[str], fingerprint: str, talking: bool = False) -> None:
     if VEO_MODEL.startswith("gemini-omni"):
-        return _omni_video(prompt, start_image, duration, out_path, last_frame, timeout_s, shot_id, fingerprint)
+        return _omni_video(prompt, start_image, duration, out_path, last_frame, timeout_s, shot_id, fingerprint, talking)
     cfg = dict(
         aspect_ratio=frame.aspect(),
         duration_seconds=duration,
@@ -531,7 +535,7 @@ def _video(prompt: str, start_image: Path, duration: int, out_path: Path, last_f
 
 
 def _omni_video(prompt: str, start_image: Path, duration: int, out_path: Path, last_frame: Optional[Path],
-                timeout_s: int, shot_id: Optional[str], fingerprint: str) -> None:
+                timeout_s: int, shot_id: Optional[str], fingerprint: str, talking: bool = False) -> None:
     """Gemini Omni Flash image-to-video (Interactions API). Its own audio track is dropped at assembly."""
     def img(p: Path) -> dict:
         return {"type": "image", "data": base64.b64encode(Path(p).read_bytes()).decode(), "mime_type": "image/png"}
@@ -539,6 +543,8 @@ def _omni_video(prompt: str, start_image: Path, duration: int, out_path: Path, l
     text = (f"Animate this exact image as a {duration}-second shot: {prompt}. Keep the first frame, characters, "
             f"art style and lighting identical; smooth natural motion, no cuts. Characters do not talk. "
             f"{NO_TEXT} Avoid: {VIDEO_NEGATIVE}.")
+    if talking:
+        text = prompt              # it asks for speech and moving lips: none of the words above apply
     inputs = [img(start_image)] + ([img(last_frame)] if last_frame and duration <= 10 else []) + [{"type": "text", "text": text}]
 
     req, inter = _submit(lambda: video_client().interactions.create(

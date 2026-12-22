@@ -66,7 +66,8 @@ def copy_of(tree: str, folder: Path) -> Path:
 def pytest(work: Path, folder: Path, n: int, args: list) -> subprocess.Popen:
     cmd = [*sandbox(work), sys.executable, "-B", "-m", "pytest", "-p", "no:cacheprovider", "-rf",
            f"--basetemp={work / f'tmp{n}'}", f"--junitxml={work / f'p{n}.xml'}", *args]
-    return subprocess.Popen(cmd, cwd=folder, env=ENV, stdout=open(work / f"p{n}.log", "w"), stderr=subprocess.STDOUT)
+    with open(work / f"p{n}.log", "w") as log:      # the child keeps its own copy of the handle
+        return subprocess.Popen(cmd, cwd=folder, env=ENV, stdout=log, stderr=subprocess.STDOUT)
 
 
 def quick(work: Path, named: list) -> int:

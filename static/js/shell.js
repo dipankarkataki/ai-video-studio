@@ -255,7 +255,7 @@ async function checkVersion() {
 
 function startShell() {
   checkVersion();
-  setInterval(checkVersion, 60000);
+  everyVisible(checkVersion, 60000);
   window.addEventListener("hashchange", route);
   $("#searchBtn").onclick = openPalette;
   document.addEventListener("keydown", (e) => {
@@ -265,6 +265,6 @@ function startShell() {
   applyTheme(localStorage.getItem("theme") || "dark");
   loadOverview();
   loadChats();
-  setInterval(loadOverview, 15000);
-  setInterval(() => { if (document.body.dataset.view !== "dashboard") loadChats(); }, 30000);
+  everyVisible(loadOverview, 15000);
+  everyVisible(() => { if (document.body.dataset.view !== "dashboard") loadChats(); }, 30000);
 }

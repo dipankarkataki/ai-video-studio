@@ -10,22 +10,32 @@ from urllib.parse import urlparse
 
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse
+from starlette.datastructures import Headers
 
 LOCAL_HOSTS = {"127.0.0.1", "localhost"}
 SLUG_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,79}")  # what storage.slugify produces
 
 
-async def local_only(request, call_next):
-    if request.scope.get("remote_ok"):       # arrived on the remote listener and was verified by app.core.remote.remote_guard
-        return await call_next(request)
-    host = (request.headers.get("host") or "").rsplit(":", 1)[0].strip("[]").lower()
-    if host not in LOCAL_HOSTS:
-        return JSONResponse({"detail": "This app only accepts requests from this computer"}, status_code=403)
-    origin = request.headers.get("origin")
-    if origin and request.method not in ("GET", "HEAD", "OPTIONS"):
-        if (urlparse(origin).hostname or "") not in LOCAL_HOSTS:
-            return JSONResponse({"detail": "Cross-site request blocked"}, status_code=403)
-    return await call_next(request)
+class LocalOnly:
+    """Only this computer's own pages may talk to the studio (requests that came in on the remote listener were
+    checked there, by app.core.remote.RemoteGuard)."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope.get("remote_ok"):
+            return await self.app(scope, receive, send)
+        headers = Headers(scope=scope)
+        host = (headers.get("host") or "").rsplit(":", 1)[0].strip("[]").lower()
+        if host not in LOCAL_HOSTS:
+            return await JSONResponse({"detail": "This app only accepts requests from this computer"},
+                                      status_code=403)(scope, receive, send)
+        origin = headers.get("origin")
+        if origin and scope["method"] not in ("GET", "HEAD", "OPTIONS"):
+            if (urlparse(origin).hostname or "") not in LOCAL_HOSTS:
+                return await JSONResponse({"detail": "Cross-site request blocked"}, status_code=403)(scope, receive, send)
+        await self.app(scope, receive, send)
 
 
 def valid_slug(slug: str) -> bool:

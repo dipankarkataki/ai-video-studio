@@ -8,6 +8,19 @@ permissions:
   contents: read
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Ruff (exact tested version)
+        run: pip install "$(grep -E '^ruff==' requirements-dev.txt)"
+      - name: Lint (errors, likely bugs, security)
+        run: ruff check app tests
+
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -26,7 +39,5 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y ffmpeg libraqm0
       - name: Python packages (exact tested versions)
         run: pip install -r requirements.lock -r requirements-dev.txt
-      - name: Lint (errors, likely bugs, security)
-        run: ruff check app tests
       - name: Tests (all AI calls are faked - no API key, no cost)
         run: python scripts/test.py shard ${{ matrix.part }}/4

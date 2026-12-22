@@ -7,7 +7,6 @@ Two layers:
 """
 import ast
 import json
-import resource
 import shutil
 import subprocess
 import sys
@@ -85,9 +84,19 @@ def _profile(work: Path, readable: List[Path]) -> str:
             f"(allow file-read-data {reads})")
 
 
-def _limits():
-    resource.setrlimit(resource.RLIMIT_CPU, (150, 150))
-    resource.setrlimit(resource.RLIMIT_FSIZE, (800 * 1024 * 1024, 800 * 1024 * 1024))
+CPU_SECONDS = 150
+MAX_FILE_BYTES = 800 * 1024 * 1024
+
+
+def _launcher(runner: Path) -> str:
+    """Python that sets the limits, then runs the script. The limits are set inside the sandboxed process itself (not
+    with preexec_fn, which runs Python between fork and exec - unsafe in this many-threaded server). Hard = soft, so the
+    script cannot raise them again; its line numbers and `from __future__` imports stay as written."""
+    return ("import resource, runpy, sys\n"
+            f"resource.setrlimit(resource.RLIMIT_CPU, ({CPU_SECONDS}, {CPU_SECONDS}))\n"
+            f"resource.setrlimit(resource.RLIMIT_FSIZE, ({MAX_FILE_BYTES}, {MAX_FILE_BYTES}))\n"
+            f"sys.argv = [{str(runner)!r}]\n"
+            f"runpy.run_path({str(runner)!r}, run_name='__main__')\n")
 
 
 _AVAILABLE: Optional[bool] = None
@@ -121,10 +130,9 @@ def run(script: str, work: Path, stdin: str = "", timeout: int = 180, readable: 
     runner.write_text(script, encoding="utf-8")
     env = {"PATH": "/usr/bin:/bin", "HOME": str(work), "MPLCONFIGDIR": str(work / ".mpl"),
            "PYTHONDONTWRITEBYTECODE": "1", "LANG": "en_US.UTF-8"}
-    cmd = [SANDBOX_EXEC, "-p", _profile(work, readable or []), PYTHON, "-I", str(runner)]
+    cmd = [SANDBOX_EXEC, "-p", _profile(work, readable or []), PYTHON, "-I", "-c", _launcher(runner)]
     try:
-        p = subprocess.run(cmd, cwd=work, input=stdin, capture_output=True, text=True, timeout=timeout,
-                           env=env, preexec_fn=_limits)
+        p = subprocess.run(cmd, cwd=work, input=stdin, capture_output=True, text=True, timeout=timeout, env=env)
         out = {"ok": p.returncode == 0, "stdout": p.stdout[-8000:], "stderr": p.stderr[-4000:], "code": p.returncode}
     except subprocess.TimeoutExpired:
         out = {"ok": False, "stdout": "", "stderr": f"Timed out after {timeout}s", "code": -1}

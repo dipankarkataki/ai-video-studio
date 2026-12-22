@@ -2,10 +2,12 @@
 
 Every save also re-renders PROGRESS.md, the human-readable production log, until the
 project has been cleaned up after final approval."""
+import copy
 import json
 import re
 import threading
 import time
+import uuid
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
@@ -81,23 +83,39 @@ def load(slug: str) -> dict:
 LOG_KEEP = 300  # recent log entries kept in project.json; older ones move to log-archive.jsonl
 
 
+def _temp_beside(path: Path) -> Path:
+    """A temporary name next to `path` that no other writer uses (so two saves can never mix their halves)."""
+    return path.with_name(f".{path.name}.{uuid.uuid4().hex[:8]}.tmp")
+
+
 def save(slug: str, data: dict) -> None:
+    """Write project.json (and PROGRESS.md) atomically, under the project's lock: a save that does not go through
+    update() still never interleaves with one that does."""
     path = project_dir(slug) / "project.json"
-    log = data.get("log") or []
-    if len(log) > LOG_KEEP:  # keep project.json small and fast: archive the oldest entries
-        with (project_dir(slug) / "log-archive.jsonl").open("a", encoding="utf-8") as f:
-            for e in log[:-LOG_KEEP]:
-                f.write(json.dumps(e, ensure_ascii=False) + "\n")
-        data["log"] = log[-LOG_KEEP:]
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(path)
-    if not data.get("cleaned"):
-        from app.studio.progress import render  # local import: progress imports storage helpers
-        prog = project_dir(slug) / "PROGRESS.md"
-        ptmp = prog.with_suffix(".md.tmp")
-        ptmp.write_text(render(data), encoding="utf-8")
-        ptmp.replace(prog)
+    with lock_for(slug):
+        log = data.get("log") or []
+        if len(log) > LOG_KEEP:  # keep project.json small and fast: archive the oldest entries
+            with (project_dir(slug) / "log-archive.jsonl").open("a", encoding="utf-8") as f:
+                for e in log[:-LOG_KEEP]:
+                    f.write(json.dumps(e, ensure_ascii=False) + "\n")
+            data["log"] = log[-LOG_KEEP:]
+        tmp = _temp_beside(path)
+        try:
+            tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+            tmp.replace(path)
+        finally:
+            tmp.unlink(missing_ok=True)
+        with _summaries_guard:
+            _summaries.pop(str(path), None)
+        if not data.get("cleaned"):
+            from app.studio.progress import render  # local import: progress imports storage helpers
+            prog = project_dir(slug) / "PROGRESS.md"
+            ptmp = _temp_beside(prog)
+            try:
+                ptmp.write_text(render(data), encoding="utf-8")
+                ptmp.replace(prog)
+            finally:
+                ptmp.unlink(missing_ok=True)
 
 
 def update(slug: str, fn: Callable[[dict], Optional[dict]]) -> dict:
@@ -116,7 +134,30 @@ def log(slug: str, event: str) -> None:
     update(slug, lambda d: d.setdefault("log", []).append({"at": time.time(), "event": event}))
 
 
+# project.json path -> ((mtime_ns, size, inode), its summary): the listing is asked for constantly (every page's
+# overview, the queue, growth...) and most projects did not change since the last time.
+_summaries: Dict[str, tuple] = {}
+_summaries_guard = threading.Lock()
+
+
+def _summary(d: dict) -> dict:
+    return {
+        "slug": d["slug"],
+        "topic": d.get("topic"),
+        "title_hi": (d.get("script") or {}).get("title_hi"),
+        "stage": d.get("stage"),
+        "created_at": d.get("created_at"),
+        "job": d.get("job"),
+        "queue": d.get("queue") or [],
+        "kind": d.get("kind"),
+        "channel_id": (d.get("settings") or {}).get("channel_id"),    # whose video this is (growth._mine)
+        "part_of": d.get("part_of"),
+        "parts": len((d.get("series") or {}).get("parts", [])) or None,
+    }
+
+
 def list_projects() -> List[dict]:
+    """Every project's summary, newest first. A project.json is read again only when it changed."""
     out, found = [], []
     for p in PROJECTS_DIR.iterdir():
         try:
@@ -124,24 +165,24 @@ def list_projects() -> List[dict]:
         except FileNotFoundError:      # gone since it was listed (e.g. the temporary file of a save): nothing to show
             continue
     for _, p in sorted(found, key=lambda e: e[0], reverse=True):
-        if (p / "project.json").exists():
-            try:
-                d = load(p.name)
-            except Exception:
-                continue
-            out.append({
-                "slug": d["slug"],
-                "topic": d.get("topic"),
-                "title_hi": (d.get("script") or {}).get("title_hi"),
-                "stage": d.get("stage"),
-                "created_at": d.get("created_at"),
-                "job": d.get("job"),
-                "queue": d.get("queue") or [],
-                "kind": d.get("kind"),
-                "channel_id": (d.get("settings") or {}).get("channel_id"),    # whose video this is (growth._mine)
-                "part_of": d.get("part_of"),
-                "parts": len((d.get("series") or {}).get("parts", [])) or None,
-            })
+        pj = p / "project.json"
+        try:
+            st = pj.stat()
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        stamp, key = (st.st_mtime_ns, st.st_size, st.st_ino), str(pj)
+        with _summaries_guard:
+            hit = _summaries.get(key)
+        if hit and hit[0] == stamp:
+            out.append(copy.deepcopy(hit[1]))
+            continue
+        try:
+            summary = _summary(load(p.name))
+        except Exception:
+            continue
+        with _summaries_guard:
+            _summaries[key] = (stamp, summary)
+        out.append(copy.deepcopy(summary))
     return out
 
 

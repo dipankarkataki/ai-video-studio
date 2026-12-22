@@ -10,6 +10,7 @@ from logging.handlers import RotatingFileHandler
 
 from fastapi.responses import JSONResponse
 
+from app.core.asgi import watch_start
 from app.core.config import ROOT
 
 LOG_DIR = ROOT / "logs"
@@ -45,10 +46,26 @@ def record(where: str, exc: BaseException) -> str:
     return eid
 
 
-async def request_errors(request, call_next):
-    try:
-        return await call_next(request)
-    except Exception as e:  # noqa: BLE001 - last-resort handler; HTTPExceptions never reach here
-        eid = record("api", e)
-        return JSONResponse({"detail": f"Something went wrong (error {eid}). The details are in logs/app.log."},
-                            status_code=500)
+class RequestErrors:
+    """An unexpected error becomes a short message with an id (the details go to logs/app.log). An error after the
+    answer has started can only end the connection, as before."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        started = False
+
+        def mark(_message):
+            nonlocal started
+            started = True
+        try:
+            await self.app(scope, receive, watch_start(send, mark))
+        except Exception as e:  # noqa: BLE001 - last-resort handler; HTTPExceptions never reach here
+            if started:
+                raise
+            eid = record("api", e)
+            await JSONResponse({"detail": f"Something went wrong (error {eid}). The details are in logs/app.log."},
+                               status_code=500)(scope, receive, send)

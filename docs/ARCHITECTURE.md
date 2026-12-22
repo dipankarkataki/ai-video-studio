@@ -10,6 +10,8 @@ app/
   core/            no studio knowledge - usable from anywhere
     config.py        settings from .env (models, prices, limits, paths)
     security.py      local-only + cross-site guard (middleware), project-id validation
+    asgi.py          helper for the request middleware (all plain ASGI classes, no BaseHTTPMiddleware)
+    ui_bundle.py     the page's CSS and JS served as two content-hashed bundles (index.html lists the files)
     logs.py          rotating log file, error ids, last-resort error handler
     costs.py         spend ledger (every Gemini call), summaries, soft budget
     instance.py      one running studio per projects folder (file lock)
@@ -23,7 +25,8 @@ app/
     shape.py         answers checked against the schema they were asked for
     voices.py        the voice library
   media/           local audio/video work
-    ffmpeg.py        mixing, encoding, concatenation, quality checks, thumbnails
+    ffmpeg.py        mixing, encoding, concatenation, quality checks, thumbnails. run() stops on Stop and after
+                     a hang; _render() reuses a clip made from the same inputs by the same command
     sfx.py           sound effects (your library → Freesound → Wikimedia), licence-checked
     sounds.py        background ambience
     titlecard.py     the cinematic title
@@ -77,6 +80,21 @@ The browser polls the project and redraws: the step screen and the Advisor.
 - **Workspace:** `workspace/` holds channels, the spend ledger (`costs/YYYY-MM.jsonl`), the voice library and BHIM chats.
 - **Never in git:** `projects/`, `workspace/`, `backups/`, `logs/` and `.env`.
 
+## Performance rules
+
+- **Video assembly** plans every shot in order, renders the shot clips `RENDER_WORKERS` at a time (each in a copy of
+  the job's context: project, video shape, Stop), then builds the scenes side by side. Scenes joined by a dissolve
+  form one chain, built in order.
+- **Encoding:** a file that is encoded again before anyone sees it uses `V_ENC_WORK` (veryfast, CRF 14); what the
+  viewer sees uses `V_ENC` (medium, CRF 18). This was measured on real stills: half the encode time, same final
+  quality. Two things were measured and rejected: 1.5× oversizing for Ken Burns moves (no faster, more jitter) and
+  VideoToolbox (slower here, lower quality).
+- **Caches are keyed by the file** (modification time, size, inode) and hand out copies: the project list, the
+  spend ledger (only lines added since the last read are parsed), remote devices, and reference images.
+- **Database:** a small connection pool (`psycopg_pool`). A database found down is looked for again every 60 s.
+- **Browser:** background refreshes pause while the tab is hidden; the table-label observer runs only at phone
+  widths and only for added tables; the service worker keeps the device key in memory.
+
 ## Conventions
 
 - **The approval flow is sacred:** nothing that costs money runs before the creator approves the step before it. The Advisor suggests and can fix mechanical mistakes; it never approves.
@@ -88,6 +106,8 @@ The browser polls the project and redraws: the step screen and the Advisor.
 - **Fake AI in tests:** add a fake to `tests/conftest.py` for any new AI call. Tests must never need a key.
 - **Errors for people:** messages say what happened and what to do. Tracebacks only go to the log.
 - **Lint:** `ruff check app tests` must pass (configured in `pyproject.toml`).
+- **HTML in the page:** new templates use `html\`...\`` (escapes every value) or `esc()`. The number of values
+  that are not visibly escaped may only go down (`tests/test_html_escaping.py`).
 
 ## Tests
 

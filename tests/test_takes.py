@@ -382,13 +382,15 @@ ai/gemini:_draw_image image-save 1
 ai/gemini:_omni_video write_bytes 1
 ai/gemini:_speak write_bytes 1
 ai/gemini:_video write_bytes 2
-ai/gemini:ref_jpeg image-save 1
+ai/gemini:_ref_jpeg image-save 1
 ai/picture_memory:prune unlink 1
 api/bhim:bhim_delete_session rmtree 1
 api/bhim:bhim_remove_tool rmtree 1
+api/bhim:bhim_zip unlink 1
 api/bhim:bhim_upload unlink 1
 api/workspace:upload_sound rename 1
 api/workspace:upload_sound unlink 2
+api/files:download_zip unlink 1
 bhim/bridge:ask_bhim copyfile 1
 bhim/bridge:import_from_video_project copyfile 1
 bhim/factory:retire rename 1
@@ -419,6 +421,7 @@ media/sfx:_listen_and_pick write_bytes 1
 media/sfx:_save_index rename 1
 media/titlecard:apply rename 1
 media/titlecard:preview unlink 1
+media/ffmpeg:_render unlink 2
 pipeline/assemble:_assemble copyfile 1
 pipeline/assemble:_assemble rename 2
 pipeline/assemble:keep_previous copy2 1
@@ -494,6 +497,7 @@ studio/series:build_complete rename 1
 studio/series:create rmtree 1
 studio/speech_check:run rmtree 2
 studio/storage:save rename 2
+studio/storage:save unlink 2
 studio/tracking:startup unlink 1
 studio/trash:move shutil.move 1
 studio/trash:move_file shutil.move 1

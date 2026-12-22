@@ -9,9 +9,10 @@ import re
 import time
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import MutableHeaders
 
 from app.ai import voices
 from app.api import autopilot as autopilot_api
@@ -22,11 +23,12 @@ from app.api import references as references_api
 from app.api import (approvals, grow, publish_page, assistant, bhim, branding as branding_api, channels as channels_api, doctor as doctor_api, agents as agents_api, guidelines as guidelines_api, remote as remote_api, tracking as tracking_api,
                      editing, files, health, projects, sounds, spend, system, workspace)
 from app.bhim import store as bstore
-from app.core import config, instance, logs, metrics
+from app.core import config, instance, logs, metrics, ui_bundle
+from app.core.asgi import watch_start
 from app.core import remote
 from app.core import costs
 from app.core.errors import BudgetStop
-from app.core.security import local_only
+from app.core.security import LocalOnly
 from app.studio import assets, branding, channels, growth, storage, takes
 from app.api import takes as takes_api
 from app.api import earnings as earnings_api
@@ -67,7 +69,6 @@ def recover_interrupted_jobs() -> None:
         storage.update(p["slug"], fn)
 
 
-@asynccontextmanager
 def _start_db() -> None:
     """Migrate the studio database in the background (the studio runs without it)."""
     import threading
@@ -109,6 +110,7 @@ def _start_autopilot() -> None:
     threading.Thread(target=loop, daemon=True, name="growth-autopilot").start()
 
 
+@asynccontextmanager
 async def lifespan(_app: FastAPI):
     logs.setup()
     instance.acquire(storage.PROJECTS_DIR)  # refuse to run twice on the same projects folder
@@ -164,29 +166,45 @@ class BudgetGuard:
 
 app = FastAPI(title="AI Video Studio", lifespan=lifespan)
 app.add_middleware(BudgetGuard)          # added first = innermost: the paid work of a request happens inside it
-app.middleware("http")(local_only)
-app.middleware("http")(logs.request_errors)
-app.middleware("http")(metrics.middleware)      # local timings for the Doctor's UX audit
+app.add_middleware(LocalOnly)
+app.add_middleware(logs.RequestErrors)
+app.add_middleware(metrics.Timing)              # local timings for the Doctor's UX audit
 
 
-@app.middleware("http")
-async def browser_channel(request, call_next):
+class BrowserChannel:
     """Each browser carries its own channel profile (a cookie); everything this request starts works for that channel."""
-    tok = growth._browser.set(growth.browser_choice(request.cookies.get(growth.COOKIE)))
-    try:
-        return await call_next(request)
-    finally:
-        growth._browser.reset(tok)
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        tok = growth._browser.set(growth.browser_choice(Request(scope).cookies.get(growth.COOKIE)))
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            growth._browser.reset(tok)
 
 
-@app.middleware("http")
-async def replace_approved(request, call_next):
+class ReplaceApproved:
     """"?replace_approved=true" is your yes to replacing approved work (the page asks you first)."""
-    tok = takes.CONFIRMED.set(request.query_params.get("replace_approved") == "true")
-    try:
-        return await call_next(request)
-    finally:
-        takes.CONFIRMED.reset(tok)
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        tok = takes.CONFIRMED.set(Request(scope).query_params.get("replace_approved") == "true")
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            takes.CONFIRMED.reset(tok)
+
+
+app.add_middleware(BrowserChannel)
+app.add_middleware(ReplaceApproved)
 
 
 @app.exception_handler(takes.NeedsConfirm)
@@ -194,15 +212,27 @@ async def needs_confirmation(request, exc):
     return JSONResponse({"detail": str(exc), "confirm": "replace_approved"}, status_code=409)
 
 
-@app.middleware("http")
-async def fresh_ui(request, call_next):
-    """The page's own files are always re-checked, so an updated studio never shows an old screen."""
-    resp = await call_next(request)
-    if request.url.path == "/" or request.url.path.startswith("/static/"):
-        resp.headers["Cache-Control"] = "no-cache"
-    return resp
+class FreshUI:
+    """The page's own files are always re-checked, so an updated studio never shows an old screen. The bundles are the
+    exception: their name changes with their content, so a browser may keep each one for good."""
 
-app.middleware("http")(remote.remote_guard)    # added last = runs first: nothing reaches the app from the remote port unchecked
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        path = scope.get("path", "")
+        if scope["type"] != "http" or not (path == "/" or path.startswith("/static/")):
+            return await self.app(scope, receive, send)
+
+        def fresh(message: dict) -> None:
+            headers = MutableHeaders(scope=message)
+            if headers.get("cache-control") != ui_bundle.IMMUTABLE:
+                headers["Cache-Control"] = "no-cache"
+        await self.app(scope, receive, watch_start(send, fresh))
+
+
+app.add_middleware(FreshUI)
+app.add_middleware(remote.RemoteGuard)    # added last = runs first: nothing reaches the app from the remote port unchecked
 
 
 @app.get("/sw.js", include_in_schema=False)
@@ -227,9 +257,33 @@ app.mount("/fonts", StaticFiles(directory=str(config.FONTS_DIR)), name="fonts")
 for _area, _dir in workspace._areas().items():   # your own sounds, playable in the Library
     _dir.mkdir(parents=True, exist_ok=True)
     app.mount(f"/sound-files/{_area}", StaticFiles(directory=str(_dir)), name=f"sound-{_area}")
+def _bundle_file(request: Request, kind: str) -> Response:
+    """/static/bundle.js or .css: every listed file in index.html's order (compressed when the browser accepts it).
+    Kept for good only when asked for by its current version; an older page's link gets today's files, re-checked."""
+    b = ui_bundle.current()
+    raw, packed = (b.js, b.js_gz) if kind == "js" else (b.css, b.css_gz)
+    headers = {"Cache-Control": ui_bundle.IMMUTABLE if request.query_params.get("v") == b.version else "no-cache",
+               "Vary": "Accept-Encoding", "ETag": f'"{b.version}-{kind}"'}
+    if "gzip" in request.headers.get("accept-encoding", ""):
+        raw, headers["Content-Encoding"] = packed, "gzip"
+    media = "text/javascript" if kind == "js" else "text/css"
+    return Response(raw, media_type=f"{media}; charset=utf-8", headers=headers)
+
+
+@app.get("/static/bundle.js", include_in_schema=False)
+def bundle_js(request: Request):
+    return _bundle_file(request, "js")
+
+
+@app.get("/static/bundle.css", include_in_schema=False)
+def bundle_css(request: Request):
+    return _bundle_file(request, "css")
+
+
 app.mount("/static", StaticFiles(directory=str(config.ROOT / "static")), name="static")
 
 
 @app.get("/")
 def index():
-    return FileResponse(config.ROOT / "static" / "index.html")
+    """The page, loading its CSS and JavaScript as two bundles (index.html itself lists the separate files)."""
+    return Response(ui_bundle.current().index, media_type="text/html; charset=utf-8")

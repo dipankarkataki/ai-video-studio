@@ -22,6 +22,7 @@ A kill switch (pause) stops all remote requests at once; the local studio keeps 
 Nothing here makes an AI call. Devices, the audit log and the configuration live in workspace/remote/ (mode 600).
 """
 import base64
+import functools
 import hashlib
 import hmac
 import ipaddress
@@ -40,8 +41,11 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 from fastapi.responses import JSONResponse
+from starlette.datastructures import MutableHeaders
+from starlette.requests import Request
 
 from app.core import logs
+from app.core.asgi import watch_start
 from app.core.config import ROOT
 
 DIR = ROOT / "workspace" / "remote"
@@ -129,11 +133,30 @@ def public_config() -> dict:
 
 # ------------------------------------------------------------------ devices
 
+_devices_cache: tuple = (None, [])       # ((mtime_ns, size, inode) of devices.json, its rows)
+
+
 def devices(include_revoked: bool = True) -> List[dict]:
-    rows = _read("devices.json", []) or []
+    """Every enrolled device. Read again only when devices.json changed (every signed request asks); each caller gets its
+    own copies, so changing one never changes what the next request sees."""
+    global _devices_cache
+    try:
+        st = (DIR / "devices.json").stat()
+        stamp = (st.st_mtime_ns, st.st_size, st.st_ino)     # each save replaces the file: a new inode
+    except FileNotFoundError:
+        stamp = None
+    if stamp is None:
+        rows = []
+    elif _devices_cache[0] == stamp:
+        rows = _devices_cache[1]
+    else:
+        rows = _read("devices.json", []) or []
+        _devices_cache = (stamp, rows)
+    rows = [dict(d) for d in rows]
     return rows if include_revoked else [d for d in rows if not d.get("revoked")]
 
 
+@functools.lru_cache(maxsize=64)
 def _public_key(spki_b64: str) -> ec.EllipticCurvePublicKey:
     key = serialization.load_der_public_key(base64.b64decode(spki_b64))
     if not isinstance(key, ec.EllipticCurvePublicKey) or not isinstance(key.curve, ec.SECP256R1):
@@ -157,11 +180,14 @@ def revoke(did: str) -> None:
 
 
 def _touch(did: str) -> None:
-    rows = devices()
-    for d in rows:
-        if d["id"] == did and time.time() - d.get("last_seen", 0) > 60:
-            d["last_seen"] = time.time()
-            _write("devices.json", rows)
+    """Note when a device was last seen (at most once a minute). Read and written under the lock, so it can never put
+    back a device that was revoked (or drop one enrolled) between its read and its write."""
+    with _lock:
+        rows = devices()
+        for d in rows:
+            if d["id"] == did and time.time() - d.get("last_seen", 0) > 60:
+                d["last_seen"] = time.time()
+                _write("devices.json", rows)
 
 
 # ------------------------------------------------------------------ pairing
@@ -373,47 +399,80 @@ def _json(status: int, code: str, message: str):
                         headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 
-async def remote_guard(request, call_next):
+class RemoteGuard:
     """Runs first. Requests on the local port pass untouched; requests on the remote port must earn their way in."""
-    if not is_remote(request):
-        return await call_next(request)
-    c = config()
-    ip = (request.client.host if request.client else "?")
-    path, method = request.scope["path"], request.method
-    if not c["enabled"] or c["paused"]:
-        return _json(503, "paused", "Remote access is switched off.")
-    host = (request.headers.get("host") or "").rsplit(":", 1)[0].strip("[]").lower()
-    if host not in {c["host"].lower(), *[n.lower() for n in c["names"]]}:
-        audit("-", ip, method, path, "?", 403, "wrong Host name")
-        return _json(403, "bad_host", "Wrong address.")
-    cls = classify(method, path)
-    dev = None
-    try:
-        if locked_out(ip):
-            raise Denied(429, "locked_out", "Too many failed attempts. Try again later.")
-        if cls != "public":
-            size = int(request.headers.get("content-length") or 0)
-            body = await request.body() if (method not in ("GET", "HEAD") and size <= MAX_SIGNED_BODY) else b""
-            target = path + (("?" + request.url.query) if request.url.query else "")
-            try:
-                dev = verify(request.headers, method, target, body, size)
-            except Denied:
-                _fail(ip)
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        request = Request(scope, receive)
+        if not is_remote(request):
+            return await self.app(scope, receive, send)
+        c = config()
+        ip = (request.client.host if request.client else "?")
+        path, method = scope["path"], request.method
+        if not c["enabled"] or c["paused"]:
+            return await _json(503, "paused", "Remote access is switched off.")(scope, receive, send)
+        host = (request.headers.get("host") or "").rsplit(":", 1)[0].strip("[]").lower()
+        if host not in {c["host"].lower(), *[n.lower() for n in c["names"]]}:
+            audit("-", ip, method, path, "?", 403, "wrong Host name")
+            return await _json(403, "bad_host", "Wrong address.")(scope, receive, send)
+        cls = classify(method, path)
+        dev = None
+        started = False
+        downstream = receive
+
+        def answer(message: dict) -> None:          # as the answer starts: its headers, and the audit line
+            nonlocal started
+            started = True
+            status = message["status"]
+            headers = MutableHeaders(scope=message)
+            headers.setdefault("X-Content-Type-Options", "nosniff")
+            if path.startswith("/api/"):
+                headers["Cache-Control"] = "no-store"
+            if cls in ("write", "spend", "destructive", "admin", "security") or status >= 400:
+                audit(scope.get("remote_device", "-"), ip, method, path, cls, status)
+        try:
+            if locked_out(ip):
+                raise Denied(429, "locked_out", "Too many failed attempts. Try again later.")
+            if cls != "public":
+                size = int(request.headers.get("content-length") or 0)
+                signed_body = method not in ("GET", "HEAD") and size <= MAX_SIGNED_BODY
+                body = await request.body() if signed_body else b""
+                if signed_body:
+                    downstream = _replay(body, receive)       # the app reads the very body that was checked
+                target = path + (("?" + request.url.query) if request.url.query else "")
+                try:
+                    dev = verify(request.headers, method, target, body, size)
+                except Denied:
+                    _fail(ip)
+                    raise
+                authorize(cls)
+                scope["remote_device"] = dev["id"]
+            scope["remote_ok"] = True
+            scope["remote_class"] = cls
+            await self.app(scope, downstream, watch_start(send, answer))
+        except Denied as e:
+            if started:
                 raise
-            authorize(cls)
-            request.scope["remote_device"] = dev["id"]
-        request.scope["remote_ok"] = True
-        request.scope["remote_class"] = cls
-        resp = await call_next(request)
-    except Denied as e:
-        audit(dev["id"] if dev else "-", ip, method, path, cls, e.status, e.code)
-        return _json(e.status, e.code, e.message)
-    if cls in ("write", "spend", "destructive", "admin", "security") or resp.status_code >= 400:
-        audit(request.scope.get("remote_device", "-"), ip, method, path, cls, resp.status_code)
-    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
-    if path.startswith("/api/"):
-        resp.headers["Cache-Control"] = "no-store"
-    return resp
+            audit(dev["id"] if dev else "-", ip, method, path, cls, e.status, e.code)
+            await _json(e.status, e.code, e.message)(scope, receive, send)
+
+
+def _replay(body: bytes, receive):
+    """A receive() that gives the body already read, once, then whatever comes next (e.g. the client leaving)."""
+    given = False
+
+    async def replay() -> dict:
+        nonlocal given
+        if not given:
+            given = True
+            return {"type": "http.request", "body": body, "more_body": False}
+        return await receive()
+    return replay
 
 
 def refuse_if_remote(request) -> None:

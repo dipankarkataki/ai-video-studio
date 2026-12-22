@@ -12,5 +12,6 @@ matplotlib>=3.8
 defusedxml>=0.7
 pypdf>=5
 psycopg[binary]>=3.2
+psycopg-pool>=3.2         # a few reused database connections (app/db)
 numpy>=1.26
 mcp>=1.2,<2          # Claude controls the studio (scripts/studio_mcp.py)

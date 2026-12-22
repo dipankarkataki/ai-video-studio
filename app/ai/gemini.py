@@ -1,5 +1,6 @@
 """Gemini: Hindi TTS, scene images, Veo image-to-video clips."""
 import base64
+import functools
 import hashlib
 import io
 import random
@@ -80,11 +81,18 @@ def _counting_http():
     return http
 
 
+_client_lock = threading.Lock()     # one client (and one connection pool) even when many threads ask at once
+
+
 def client() -> genai.Client:
     global _client
     if not GEMINI_API_KEY:
         raise RuntimeError("GEMINI_API_KEY is missing in .env")
-    if _client is None:
+    if _client is not None:
+        return _client
+    with _client_lock:
+        if _client is not None:
+            return _client
         # v1beta: TTS (speech_config), Veo and the -latest aliases are only served on v1beta
         from app.core.config import GEMINI_ENDPOINT
         c = genai.Client(api_key=GEMINI_API_KEY, vertexai=False, http_options=types.HttpOptions(
@@ -103,12 +111,15 @@ def video_client() -> genai.Client:
     global _video_client
     if not GEMINI_API_KEY:
         raise RuntimeError("GEMINI_API_KEY is missing in .env")
-    if _video_client is None:
-        from app.core.config import GEMINI_ENDPOINT
-        http = _counting_http()
-        _video_client = genai.Client(api_key=GEMINI_API_KEY, vertexai=False, http_options=types.HttpOptions(
-            api_version="v1beta", base_url=GEMINI_ENDPOINT, httpx_client=http,
-            retry_options=types.HttpRetryOptions(attempts=1)))
+    if _video_client is not None:
+        return _video_client
+    with _client_lock:
+        if _video_client is None:
+            from app.core.config import GEMINI_ENDPOINT
+            http = _counting_http()
+            _video_client = genai.Client(api_key=GEMINI_API_KEY, vertexai=False, http_options=types.HttpOptions(
+                api_version="v1beta", base_url=GEMINI_ENDPOINT, httpx_client=http,
+                retry_options=types.HttpRetryOptions(attempts=1)))
     return _video_client
 
 
@@ -164,7 +175,42 @@ def _retry(fn, attempts: int = 4, base_delay: float = 8.0, stoppable: bool = Tru
                 if any(k in msg for k in ("429", "RESOURCE_EXHAUSTED", "quota")):
                     raise QuotaExhausted("Gemini", msg)
                 raise
-            (cancel.sleep if stoppable else time.sleep)(base_delay * (2 ** i) * random.uniform(0.8, 1.2))
+            (cancel.sleep if stoppable else time.sleep)(_backoff(e, i, base_delay))
+
+
+BUSY_STATUS = {429, 503}         # "slow down / overloaded": the full wait. A dropped connection or a 500/502/504: a short one
+QUICK_DELAY = 2.0                # seconds before the first retry of a brief failure
+MAX_SERVER_WAIT = 120.0          # longest wait Google may ask for that is honoured as asked
+
+
+def _server_wait(e: BaseException) -> Optional[float]:
+    """How long Google asked us to wait: the Retry-After header, or the RetryInfo detail ("30s") of the error."""
+    resp = getattr(e, "response", None)
+    try:
+        raw = (getattr(resp, "headers", None) or {}).get("retry-after")
+        if raw:
+            return float(raw)
+    except (TypeError, ValueError, AttributeError):
+        pass
+    details = getattr(e, "details", None)
+    for d in (((details or {}).get("error") or {}).get("details") or []) if isinstance(details, dict) else []:
+        m = re.fullmatch(r"\s*([0-9.]+)s\s*", str(d.get("retryDelay", ""))) if isinstance(d, dict) else None
+        if m:
+            return float(m.group(1))
+    return None
+
+
+def _backoff(e: BaseException, attempt: int, base_delay: float) -> float:
+    """Seconds before retry number attempt+1. What Google asked for wins (capped); "busy" waits base_delay, doubling;
+    a brief failure (a dropped connection, a 500/502/504) is tried again sooner."""
+    asked = _server_wait(e)
+    if asked is not None:
+        return min(MAX_SERVER_WAIT, max(1.0, asked)) * random.uniform(1.0, 1.1)
+    code = getattr(e, "code", None)
+    busy = code in BUSY_STATUS if code is not None else any(
+        k in str(e) for k in ("429", "RESOURCE_EXHAUSTED", "503", "UNAVAILABLE", "quota"))
+    first = base_delay if busy else min(base_delay, QUICK_DELAY)
+    return first * (2 ** attempt) * random.uniform(0.8, 1.2)
 
 
 def _track(source: str, e: BaseException, model: str, prompt: str) -> None:
@@ -235,8 +281,16 @@ def ref_jpeg(path) -> bytes:
     """A reference image as sent to the model: at most REF_MAX_SIDE px, JPEG - ~0.2-0.4 MB instead of a ~3 MB PNG.
     Same look to the model, and a picture with several characters stays far below the request size limit (a
     too-large request is refused as INVALID_ARGUMENT or cut off mid-upload as "Broken pipe"). Used by both
-    Draw now and Economy, so both modes send identical references."""
-    img = Image.open(path).convert("RGB")
+    Draw now and Economy, so both modes send identical references. The same style picture and character sheets go
+    with every shot of a video, so each is converted once and kept until the file changes."""
+    st = Path(path).stat()
+    return _ref_jpeg(str(path), st.st_mtime_ns, st.st_size, st.st_ino)
+
+
+@functools.lru_cache(maxsize=64)
+def _ref_jpeg(path: str, _mtime_ns: int, _size: int, _inode: int) -> bytes:
+    with Image.open(path) as src:
+        img = src.convert("RGB")
     img.thumbnail((REF_MAX_SIDE, REF_MAX_SIDE))
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=REF_QUALITY)

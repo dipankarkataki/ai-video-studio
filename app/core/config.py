@@ -1,9 +1,11 @@
 """All settings come from .env so model names / prices can change without code edits."""
+import functools
 import json
 import os
 import shutil
 import subprocess
 from pathlib import Path
+from typing import Optional
 
 from dotenv import load_dotenv
 
@@ -54,12 +56,23 @@ SETTINGS_FILE = Path(os.environ.get("STUDIO_SETTINGS_FILE") or ROOT / "workspace
 BEFORE_SAVED: dict = {}          # their .env / built-in values, shown on the Settings page as the default
 
 
+_SAVED_AT_START: Optional[dict] = None     # settings.json as it was at start (read once, however many settings ask)
+
+
+def _saved_at_start() -> dict:
+    global _SAVED_AT_START
+    if _SAVED_AT_START is None:
+        try:
+            data = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = {}
+        _SAVED_AT_START = data if isinstance(data, dict) else {}
+    return _SAVED_AT_START
+
+
 def _after_restart(key: str, from_env):
     BEFORE_SAVED[key] = from_env
-    try:
-        saved = json.loads(SETTINGS_FILE.read_text(encoding="utf-8")).get(key)
-    except (OSError, ValueError):
-        saved = None
+    saved = _saved_at_start().get(key)
     return from_env if saved is None else saved
 
 
@@ -120,12 +133,18 @@ def _works(binary: str) -> bool:
         return False
 
 
-def _has_filter(binary: str, name: str) -> bool:
+@functools.lru_cache(maxsize=8)
+def _filters(binary: str) -> frozenset:
+    """The filters this FFmpeg has (asked once per binary: choosing the binary and the subtitle check share it)."""
     try:
         out = subprocess.run([binary, "-hide_banner", "-filters"], capture_output=True, text=True, timeout=20).stdout
     except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
-        return False
-    return any(line.split()[1:2] == [name] for line in out.splitlines() if len(line.split()) > 1)
+        return frozenset()
+    return frozenset(line.split()[1] for line in out.splitlines() if len(line.split()) > 1)
+
+
+def _has_filter(binary: str, name: str) -> bool:
+    return name in _filters(binary)
 
 
 def _pick_ffmpeg() -> str:
@@ -144,6 +163,8 @@ def _pick_ffmpeg() -> str:
 
 
 FFMPEG = _pick_ffmpeg()
+# FFmpeg renders of one video run side by side (shot clips, independent scenes). Each mostly keeps one core busy.
+RENDER_WORKERS = max(1, int(_env("RENDER_WORKERS", str(min(4, os.cpu_count() or 2)))))
 _ff_dir = Path(FFMPEG).parent if "/" in FFMPEG else None
 FFPROBE = (str(_ff_dir / "ffprobe") if _ff_dir and (_ff_dir / "ffprobe").exists() else None) or shutil.which("ffprobe") or "ffprobe"
 

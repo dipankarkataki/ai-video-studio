@@ -22,14 +22,31 @@ function idb() {
   });
 }
 
-async function device() {
+async function readDevice() {
   const db = await idb();
-  return new Promise((res, rej) => {
-    const q = db.transaction(STORE).objectStore(STORE).get("device");
-    q.onsuccess = () => res(q.result || null);
-    q.onerror = () => rej(q.error);
-  });
+  try {
+    return await new Promise((res, rej) => {
+      const q = db.transaction(STORE).objectStore(STORE).get("device");
+      q.onsuccess = () => res(q.result || null);
+      q.onerror = () => rej(q.error);
+    });
+  } finally { db.close(); }
 }
+
+// The device, kept in memory instead of opening the database for every request. "No device" is never kept (pairing then
+// works at once), the page says when it pairs or forgets the device, a refusal from the studio drops it, and it is
+// read again at least every DEVICE_TTL ms.
+const DEVICE_TTL = 60000;
+let cached = null, cachedAt = 0;
+async function device() {
+  if (cached && Date.now() - cachedAt < DEVICE_TTL) return cached;
+  const dev = await readDevice();
+  cached = dev && dev.key ? dev : null;
+  cachedAt = Date.now();
+  return dev;
+}
+function forgetDevice() { cached = null; cachedAt = 0; }
+self.addEventListener("message", (e) => { if (e.data === "device-changed") forgetDevice(); });
 
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -70,7 +87,9 @@ self.addEventListener("fetch", (e) => {
   if (PUBLIC.some((r) => r.test(url.pathname))) return;                                // the page's own files and pairing carry no secrets
   e.respondWith((async () => {
     try {
-      return await fetch((await signed(e.request)) || e.request);
+      const res = await fetch((await signed(e.request)) || e.request);
+      if (res.status === 401) forgetDevice();            // revoked or re-paired: the next request reads the device again
+      return res;
     } catch (err) {
       return new Response(JSON.stringify({ detail: "Could not send the request: " + (err && err.message) }),
         { status: 502, headers: { "Content-Type": "application/json" } });

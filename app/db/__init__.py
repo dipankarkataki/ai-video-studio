@@ -5,6 +5,7 @@ the JSON files, so a stopped container never breaks production. Migrations in ap
 """
 import os
 import threading
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterable, List, Optional
@@ -14,7 +15,12 @@ from app.core import logs
 log = logs.get("db")
 MIGRATIONS = Path(__file__).parent / "migrations"
 _ok: Optional[bool] = None
-_lock = threading.Lock()
+_checked_at = 0.0           # when _ok was last decided
+RETRY_AFTER = 60.0          # seconds: a database found down is looked for again after this (it may start after the studio)
+_lock = threading.Lock()    # migrations run one at a time
+_state = threading.Lock()   # guards _ok, _checked_at and the pool
+_pool = None                # a few open connections, reused (one TCP connection + login per query cost ~ms each)
+_pool_url = ""
 
 
 def url() -> str:
@@ -22,31 +28,65 @@ def url() -> str:
 
 
 def enabled() -> bool:
-    """True when the database is configured and reachable (checked once, re-checked after a failure)."""
-    global _ok
+    """True when the database is configured and reachable. Checked once; after a failure, checked again at most every
+    RETRY_AFTER seconds, so a database that starts after the studio is picked up without a restart."""
+    global _ok, _checked_at
     if not url():
         return False
-    if _ok is None:
-        try:
-            import psycopg
-            with psycopg.connect(url(), connect_timeout=3):
-                _ok = True
-        except Exception as e:  # noqa: BLE001
-            log.info("database not reachable (%s) - using the JSON files", type(e).__name__)
-            _ok = False
-    return bool(_ok)
+    with _state:
+        if _ok is True or (_ok is False and time.monotonic() - _checked_at < RETRY_AFTER):
+            return bool(_ok)
+    try:
+        import psycopg
+        with psycopg.connect(url(), connect_timeout=3):
+            ok = True
+    except Exception as e:  # noqa: BLE001
+        log.info("database not reachable (%s) - using the JSON files", type(e).__name__)
+        ok = False
+    with _state:
+        if not ok and _ok is not False:
+            _close_pool()           # its connections point at a database that is gone
+        _ok, _checked_at = ok, time.monotonic()
+    return ok
 
 
 def reset() -> None:
-    global _ok
-    _ok = None
+    """Forget what is known about the database (the next use checks again) and close the open connections."""
+    global _ok, _checked_at
+    with _state:
+        _ok, _checked_at = None, 0.0
+        _close_pool()
+
+
+def _close_pool() -> None:          # with _state held
+    global _pool, _pool_url
+    if _pool is not None:
+        try:
+            _pool.close(timeout=1)
+        except Exception:  # noqa: BLE001 - closing what is already broken
+            pass
+    _pool, _pool_url = None, ""
+
+
+def _get_pool():
+    global _pool, _pool_url
+    with _state:
+        if _pool is None or _pool_url != url():
+            _close_pool()
+            from psycopg.rows import dict_row
+            from psycopg_pool import ConnectionPool
+            _pool = ConnectionPool(url(), min_size=1, max_size=4, open=True, name="studio",
+                                   kwargs={"connect_timeout": 5, "row_factory": dict_row},
+                                   check=ConnectionPool.check_connection,      # a connection dropped meanwhile is replaced
+                                   timeout=5)
+            _pool_url = url()
+        return _pool
 
 
 @contextmanager
 def conn():
-    import psycopg
-    from psycopg.rows import dict_row
-    with psycopg.connect(url(), connect_timeout=5, row_factory=dict_row) as c:
+    """A connection from the pool, as one transaction: committed when the block ends, rolled back on an error."""
+    with _get_pool().connection() as c:
         yield c
 
 

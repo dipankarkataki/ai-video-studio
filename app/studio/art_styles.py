@@ -37,20 +37,34 @@ STYLES: Dict[str, tuple] = {                         # id: (label, one line for 
     "devotional_art": ("Indian devotional art", "Golden, ornate, divine light",
                        "Indian devotional painting: luminous golden light, rich jewel colours, ornate jewellery and "
                        "temple detail, serene majestic figures, soft divine glow."),
+    "cinematic_semi_realistic": (
+        "Cinematic Semi-Realistic", "Believable human proportions, refined realistic textures and cinematic film aesthetics.",
+        "Cinematic semi-realistic visual storytelling with believable human anatomy and natural facial proportions, "
+        "refined yet realistic skin texture, detailed hair and fabric materials, expressive but restrained facial "
+        "features, physically plausible lighting, cinematic depth of field, carefully composed film frames, detailed "
+        "environments, realistic shadows, sophisticated colour grading, natural atmospheric perspective, premium "
+        "cinematic production quality. Characters must retain believable human proportions and realistic physical "
+        "characteristics while having a subtly refined artistic appearance. The result should resemble a high-budget "
+        "cinematic film with a restrained semi-realistic artistic treatment. Avoid anime characteristics, exaggerated "
+        "cartoon features, toy-like 3D rendering, plastic skin, artificial facial proportions, flat illustration "
+        "aesthetics and excessive visual stylisation."),
 }
 BEST: Dict[str, tuple] = {                           # genre: (best suited, then what also works)
-    "devotional": ("devotional_art", "realistic"),
+    "devotional": ("devotional_art", "realistic", "cinematic_semi_realistic"),
     "educational": ("animated_3d", "cartoon_2d"),
-    "history": ("realistic", "graphic_novel"),
+    "history": ("realistic", "graphic_novel", "cinematic_semi_realistic"),
     "horror": ("realistic", "graphic_novel", "anime"),
-    "mystery": ("noir", "graphic_novel"),
-    "fantasy": ("painted_anime", "anime", "animated_3d"),
+    "mystery": ("noir", "graphic_novel", "cinematic_semi_realistic"),
+    "fantasy": ("painted_anime", "anime", "animated_3d", "cinematic_semi_realistic"),
     "scifi": ("anime", "realistic", "animated_3d"),
     "comedy": ("cartoon_2d", "animated_3d"),
     "kids": ("animated_3d", "watercolour", "painted_anime"),
-    "motivational": ("realistic", "graphic_novel"),
-    "drama": ("realistic", "anime", "painted_anime"),
+    "motivational": ("realistic", "graphic_novel", "cinematic_semi_realistic"),
+    "drama": ("realistic", "anime", "painted_anime", "cinematic_semi_realistic"),
 }
+# Cinematic Semi-Realistic is added last to each list above, so every genre's earlier recommendations stay as they were.
+# It covers mythological, spiritual and folklore stories (devotional), historical drama and mysteries, fantasy,
+# motivational and emotional drama. There is no folklore or action genre, and any style can be chosen for any genre.
 
 
 def known(style: str) -> str:

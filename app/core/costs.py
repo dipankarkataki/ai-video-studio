@@ -194,15 +194,44 @@ def record_response(model: str, resp) -> None:
         record(model, u[0], u[1], usd=u[2], note=u[3])
 
 
-def _lines(f: Path):
-    if not f.exists():
-        return
-    for n, line in enumerate(f.read_text(encoding="utf-8", errors="replace").split("\n"), 1):
+def _parse(text: str, first: int) -> list:
+    """[(line number, entry or None if unreadable)] of `text`, numbered from `first`; blank lines are counted, not kept."""
+    rows = []
+    for n, line in enumerate(text.split("\n"), first):
         if line.strip():
             try:
-                yield n, json.loads(line)
+                rows.append((n, json.loads(line)))
             except ValueError:
-                yield n, None
+                rows.append((n, None))
+    return rows
+
+
+# ledger file -> (its complete lines as bytes, their rows, the next line number). Every paid call reads the month's
+# ledger to check the limits; the file only grows, so only what was added since is parsed. Anything else (a file
+# rewritten, shortened or replaced) is parsed again in full. A last line without its newline yet is never kept.
+_parsed: dict = {}
+_parsed_lock = threading.Lock()
+
+
+def _lines(f: Path):
+    try:
+        data = f.read_bytes()
+    except FileNotFoundError:
+        return
+    with _parsed_lock:
+        done, rows, nxt = _parsed.get(str(f), (b"", [], 1))
+        if not data.startswith(done):
+            done, rows, nxt = b"", [], 1
+        cut = data.rfind(b"\n") + 1                  # the complete lines end here
+        if cut > len(done):
+            fresh = data[len(done):cut].decode("utf-8", errors="replace")
+            rows = rows + _parse(fresh[:-1], nxt)     # (without the last newline: it ends a line, it starts none)
+            nxt += fresh.count("\n")
+            done = data[:cut]
+            _parsed[str(f)] = (done, rows, nxt)
+        tail = _parse(data[len(done):].decode("utf-8", errors="replace"), nxt) if len(data) > len(done) else []
+    for n, e in rows + tail:
+        yield n, (dict(e) if isinstance(e, dict) else e)      # a copy: a caller changing it never changes the ledger
 
 
 def lines(month: Optional[str] = None):

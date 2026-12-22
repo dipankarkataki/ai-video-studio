@@ -265,7 +265,7 @@ def test_this_computers_own_port_is_unchanged_and_cannot_borrow_remote_status(wo
     assert world.local.get("/api/projects").status_code == 200 and world.local.post("/api/projects/nope/stop").status_code == 404
     spoof = world.local.get("/api/projects", headers={"X-Device": "x"})
     assert spoof.status_code == 200                                                          # headers mean nothing on the local port
-    from app.core.security import local_only  # noqa: F401
+    from app.core.security import LocalOnly  # noqa: F401
     foreign = world.local.get("/api/projects", headers={"Host": "10.77.0.1:8000"})
     assert foreign.status_code == 403                                                        # another Host on the local port is still refused
 

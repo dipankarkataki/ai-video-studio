@@ -13,12 +13,15 @@
   });
   const kv = async (mode, key, value) => {
     const db = await idb();
-    return new Promise((res, rej) => {
+    const out = await new Promise((res, rej) => {
       const store = db.transaction(STORE, mode === "get" ? "readonly" : "readwrite").objectStore(STORE);
       const q = mode === "get" ? store.get(key) : mode === "put" ? store.put(value, key) : store.delete(key);
       q.onsuccess = () => res(q.result);
       q.onerror = () => rej(q.error);
     });
+    db.close();
+    if (mode !== "get") navigator.serviceWorker?.controller?.postMessage("device-changed");    // sw.js keeps it in memory
+    return out;
   };
   const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
   const wall = (html) => {

@@ -1,9 +1,12 @@
 """Joining scenes into the video: sound design, music bed, title card, subtitles, quality checks."""
+import contextvars
+import functools
 import itertools
 import shutil
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
-from typing import List, Optional
+from typing import Callable, List, Optional
 
 import numpy as np
 
@@ -21,7 +24,7 @@ from app.studio import storage
 from app.studio import talking
 from app.pipeline import looks
 from app.media import titlecard
-from app.core.config import (FPS, MUSIC_DIR, STILLS_MODE)
+from app.core.config import (FPS, MUSIC_DIR, RENDER_WORKERS, STILLS_MODE)
 from app.pipeline.jobs import _log, _p, _progress, _set_job
 
 
@@ -166,6 +169,35 @@ def _talk_parts(talk: dict, image: Path, voice_file: Path, at: float, frames: in
     return parts
 
 
+def _in_parallel(jobs: List[Callable[[], object]], done: Optional[Callable[[int], None]] = None) -> list:
+    """Run jobs side by side (RENDER_WORKERS at a time); their results in the jobs' order. Each runs in a copy of
+    this job's context, so it knows its project, the video's shape and whether Stop was pressed. The first failure
+    (in the jobs' order) is raised once the others started have ended; jobs not yet started are dropped."""
+    if not jobs:
+        return []
+    results, finished = [None] * len(jobs), 0
+    with ThreadPoolExecutor(max_workers=max(1, min(RENDER_WORKERS, len(jobs))), thread_name_prefix="render") as pool:
+        futures = [pool.submit(contextvars.copy_context().run, job) for job in jobs]
+        index = {f: i for i, f in enumerate(futures)}
+        try:
+            for f in as_completed(futures):
+                if f.exception() is not None:
+                    break
+                results[index[f]] = f.result()
+                finished += 1
+                if done:
+                    done(finished)
+        finally:
+            for f in futures:
+                f.cancel()
+    for f in futures:            # all have ended now (the pool waited): the earliest failure wins
+        if not f.cancelled() and f.exception() is not None:
+            raise f.exception()
+    if any(f.cancelled() for f in futures):
+        raise RuntimeError("a render was cancelled")      # only after a failure, which was raised above
+    return results
+
+
 def _assemble(slug: str, preview: bool, replace: bool) -> None:
     """preview=True builds a free animatic from the still images (no Veo needed).
     A finished video is only replaced with replace=True, which only the creator's confirmation sets. Clips that
@@ -180,7 +212,7 @@ def _assemble(slug: str, preview: bool, replace: bool) -> None:
     work = pdir / "work"
     work.mkdir(exist_ok=True)
     scenes = d["script"]["scenes"]
-    scene_files, srt_scenes, t = [], [], 0.0
+    srt_scenes, t = [], 0.0
     total = len(scenes)
     fallbacks, reused = [], []
     order = {x["id"]: k for k, x in enumerate(storage.all_shots(d))}
@@ -203,9 +235,15 @@ def _assemble(slug: str, preview: bool, replace: bool) -> None:
     if cinema.cinematic(d):                   # one grade over every shot, so pictures and clips look like one film
         layers = [["film", *x, *([] if "grain" in x else ["grain"])] for x in layers]
     melt = min(1.0, max(0.5, g["fade"] * 1.5))
+    # burned subtitles encode the whole picture once more: until then the faster work encoding loses nothing
+    encode_again = bool(d["settings"].get("burn_subtitles", True)) and media.BURN_SUBTITLES
+
+    # 1. Plan every shot, in order (each move depends on the one before). What is already made is kept as files; the
+    #    renders are collected, to run side by side next.
+    plans = []                                # per scene: [files already made | a render that returns its files]
     for i, sc in enumerate(scenes):
-        _progress(slug, i, total, f"Assembling scene {i + 1}/{total}")
-        parts = []
+        _progress(slug, i, total, f"Planning scene {i + 1}/{total}")
+        items = []
         talks = talking.pins(slug, sc)        # shots where a character says their own line on camera
         spans = shot_spans(sc, talks)         # every picture, AI clip or still, is on screen while its words are spoken
         screen = whole_frames(spans)
@@ -220,30 +258,55 @@ def _assemble(slug: str, preview: bool, replace: bool) -> None:
                 try:
                     prev_move = media.kb_motion(sh.get("motion_prompt_en", ""), order[sh["id"]], camera=sh.get("camera"),
                                                 context=sh.get("image_prompt_en", ""), previous=prev_move)
-                    parts += _talk_parts(talks[k], storage.image_file(slug, sh), talking.scene_audio(slug, sc),
-                                         sum(screen[:k]), round(screen[k] * FPS),
-                                         work / f"talk_{storage.shot_stem(sh)}", prev_move, g["kb"])
+                    items.append(_talk_parts(talks[k], storage.image_file(slug, sh), talking.scene_audio(slug, sc),
+                                             sum(screen[:k]), round(screen[k] * FPS),
+                                             work / f"talk_{storage.shot_stem(sh)}", prev_move, g["kb"]))
                     reused.append(sh["id"])
                     continue
                 except Exception as e:  # noqa: BLE001 - one bad clip must not stop the video; it is said
                     _log(slug, f"Shot {sh['id']}: the talking clip could not be fitted ({str(e)[:200]})")
             if usable:
-                parts += media.normalize_clip(clip, norm, screen[k])
+                items.append(functools.partial(media.normalize_clip, clip, norm, screen[k]))
                 reused.append(sh["id"])
                 continue
-            else:
-                if not preview and not STILLS_MODE:
-                    fallbacks.append(sh["id"])
-                motion = media.kb_motion(sh.get("motion_prompt_en", ""), order[sh["id"]], camera=sh.get("camera"),
-                                         context=sh.get("image_prompt_en", ""), previous=prev_move)
-                prev_move = motion
-                if STILLS_MODE:
-                    parts += media.still_edit(storage.image_file(slug, sh), spans[k] + 0.04, norm, motion=motion,
-                                              amount=g["kb"], focus=sh.get("focus"), beat=beat)
-                    continue
-                media.still_to_clip(storage.image_file(slug, sh), screen[k] + 0.5 / FPS, norm, motion=motion, amount=g["kb"])
-            parts.append(norm)
-        scene_out = work / f"scene_{sc['id']:03}.mp4"
+            if not preview and not STILLS_MODE:
+                fallbacks.append(sh["id"])
+            motion = media.kb_motion(sh.get("motion_prompt_en", ""), order[sh["id"]], camera=sh.get("camera"),
+                                     context=sh.get("image_prompt_en", ""), previous=prev_move)
+            prev_move = motion
+            image = storage.image_file(slug, sh)
+            if STILLS_MODE:
+                items += media.still_edit_jobs(image, spans[k] + 0.04, norm, motion=motion, amount=g["kb"],
+                                               focus=sh.get("focus"), beat=beat)
+                continue
+            items.append(functools.partial(media.still_clip, image, screen[k] + 0.5 / FPS, norm, motion, g["kb"]))
+        plans.append(items)
+        if sc.get("timeline"):  # one subtitle cue group per spoken line, timed exactly
+            srt_scenes += [{"narration_hi": e["text_hi"], "start": t + e["start"], "speech": e["end"] - e["start"]}
+                           for e in sc["timeline"] if e["kind"] == "line"]
+        else:
+            srt_scenes.append({"narration_hi": sc["narration_hi"], "start": t, "speech": sc["audio_duration"]})
+        t += sc["scene_duration"]
+
+    # 2. Render every shot's clip, several at once (each is one FFmpeg process; most of its time is one CPU core)
+    renders = [it for items in plans for it in items if callable(it)]
+    made = iter(_in_parallel(renders, lambda n: _progress(slug, total * n // max(1, len(renders)), total,
+                                                          f"Rendering shots {n}/{len(renders)}")))
+    scene_parts = [[f for it in items for f in (next(made) if callable(it) else it)] for items in plans]
+
+    # 3. Build the scenes. A scene that dissolves in needs the finished scene before it, so such scenes are built in
+    #    order as one chain; separate chains are built side by side.
+    scene_files = [work / f"scene_{sc['id']:03}.mp4" for sc in scenes]
+    chains = []
+    for i in range(total):
+        if i and joins[i - 1] == "dissolve":
+            chains[-1].append(i)
+        else:
+            chains.append([i])
+    built = []
+
+    def build(i: int) -> None:
+        sc, scene_out = scenes[i], scene_files[i]
         bed = _scene_bed(sc, work, f"{suffix_tag}{sc['id']:03}", d["settings"].get("genre", "")) if bed_volume > 0 else None
         fx = pdir / sc["sfx_audio"] if sc.get("sfx_audio") and (pdir / sc["sfx_audio"]).exists() else None
         into = joins[i - 1] if i else None                      # how this scene is entered and left
@@ -251,28 +314,26 @@ def _assemble(slug: str, preview: bool, replace: bool) -> None:
         last_picture = None
         if into == "dissolve":
             last_picture = work / f"dissolve_{sc['id']:03}.png"
-            media.last_frame(scene_files[-1], last_picture)
-        media.build_scene(parts, pdir / sc["audio"], sc["scene_duration"], scene_out, fade=g["fade"],
+            media.last_frame(scene_files[i - 1], last_picture)
+        media.build_scene(scene_parts[i], pdir / sc["audio"], sc["scene_duration"], scene_out, fade=g["fade"],
                           fade_out=0.0 if leave == "dissolve" else None,
                           in_color="white" if into == "white" else "black",
                           out_color="white" if leave == "white" else "black",
                           dissolve_from=last_picture, dissolve=melt, look=layers[i],
                           bed=bed, bed_volume=bed_volume, sfx=fx,
                           sfx_volume=float(d["settings"].get("sfx_volume", 1.0)),
-                          fade_in=0.0 if i == 0 else None)    # the story starts at 0:00 - no fade from black
+                          fade_in=0.0 if i == 0 else None,    # the story starts at 0:00 - no fade from black
+                          encode_again=encode_again)
         if i == 0 and d["settings"].get("title_card", True):  # cinematic title over the opening, then it fades
-            _progress(slug, i, total, "Adding the cinematic title…")
             sc_ = d["script"]
             if not titlecard.apply(scene_out, d["settings"].get("title_card_text") or sc_["title_hi"],
-                                   sc_.get("title_en", ""), d["settings"].get("genre", ""), work):
+                                   sc_.get("title_en", ""), d["settings"].get("genre", ""), work,
+                                   encode_again=encode_again):
                 _log(slug, "Title card skipped: Hindi text can't be drawn on this computer (brew install fribidi)")
-        scene_files.append(scene_out)
-        if sc.get("timeline"):  # one subtitle cue group per spoken line, timed exactly
-            srt_scenes += [{"narration_hi": e["text_hi"], "start": t + e["start"], "speech": e["end"] - e["start"]}
-                           for e in sc["timeline"] if e["kind"] == "line"]
-        else:
-            srt_scenes.append({"narration_hi": sc["narration_hi"], "start": t, "speech": sc["audio_duration"]})
-        t += sc["scene_duration"]
+        built.append(i)
+        _progress(slug, len(built), total, f"Assembled scene {len(built)}/{total}")
+
+    _in_parallel([lambda chain=chain: [build(i) for i in chain] for chain in chains])
 
     _progress(slug, total, total, "Joining all scenes…")
     name = d["script"].get("slug_en") or slug
@@ -284,14 +345,12 @@ def _assemble(slug: str, preview: bool, replace: bool) -> None:
     cues = music_cues.plan(d, usual)          # scenes with their own music; None = one track for the whole video
     music = music_cues.bed(cues, work / f"music_bed{suffix}.wav") if cues else usual
     tracks = list(dict.fromkeys(t for _, t in cues if t)) if cues else [usual] if usual else []
-    current = joined
-    if music:
-        _progress(slug, total, total, "Mixing background music…")
-        mixed = work / f"mixed{suffix}.mp4"
-        media.mix_music(joined, music, mixed, d["settings"].get("music_volume", 0.18))
-        current = mixed
     mastered = work / f"mastered{suffix}.mp4"     # the whole mix levelled to YouTube's loudness
-    media.master(current, mastered)
+    if music:                                      # music and levelling in one pass: one sound encode less
+        _progress(slug, total, total, "Mixing background music…")
+        media.mix_music(joined, music, mastered, d["settings"].get("music_volume", 0.18), mastered=True)
+    else:
+        media.master(joined, mastered)
     current = mastered
 
     out_dir = work if preview else pdir / "publish"

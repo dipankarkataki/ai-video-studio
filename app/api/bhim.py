@@ -96,15 +96,22 @@ def bhim_cancel(sid: str):
 
 @router.get("/api/bhim/sessions/{sid}/download.zip")
 def bhim_zip(sid: str, background: BackgroundTasks):
+    import os
     import tempfile
     import zipfile
     d = _bs(sid)
-    tmp = Path(tempfile.mkstemp(suffix=".zip")[1])
-    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
-        for f in d["files"]:
-            src = bstore.fdir(sid) / f["path"]
-            if btools.sandbox.inside(bstore.fdir(sid), src):
-                z.write(src, f["path"])
+    fd, name = tempfile.mkstemp(suffix=".zip")
+    os.close(fd)                      # only the name is needed: zipfile opens it itself
+    tmp = Path(name)
+    try:
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+            for f in d["files"]:
+                src = bstore.fdir(sid) / f["path"]
+                if btools.sandbox.inside(bstore.fdir(sid), src):
+                    z.write(src, f["path"])
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     background.add_task(tmp.unlink, missing_ok=True)
     return FileResponse(tmp, media_type="application/zip", filename=f"bhim-{d['title'][:40]}.zip")
 

@@ -15,6 +15,7 @@ from collections import defaultdict, deque
 from typing import Deque, Dict, List
 
 from app.core import config
+from app.core.asgi import watch_start
 
 WINDOW = 200              # requests remembered per route
 MAX_ERRORS = 200          # distinct page errors remembered
@@ -24,20 +25,33 @@ _routes: Dict[str, Deque[tuple]] = defaultdict(lambda: deque(maxlen=WINDOW))   #
 _errors: Dict[str, dict] = {}
 
 
-async def middleware(request, call_next):
-    t0 = time.perf_counter()
-    status = 500
-    try:
-        resp = await call_next(request)
-        status = resp.status_code
-        return resp
-    finally:
-        route = request.scope.get("route")
-        path = getattr(route, "path", None)
-        if path and path.startswith("/api/") and not path.startswith("/api/telemetry"):
-            ms = (time.perf_counter() - t0) * 1000
-            with _lock:
-                _routes[f"{request.method} {path}"].append((time.time(), round(ms, 1), status))
+class Timing:
+    """How long each API route takes to answer: until its answer starts (a download's transfer is not the route's
+    time). A request that fails before answering counts as 500 at the moment it failed."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        t0 = time.perf_counter()
+        noted = False
+
+        def note(status: int) -> None:
+            nonlocal noted
+            if noted:
+                return
+            noted = True
+            path = getattr(scope.get("route"), "path", None)
+            if path and path.startswith("/api/") and not path.startswith("/api/telemetry"):
+                ms = (time.perf_counter() - t0) * 1000
+                with _lock:
+                    _routes[f"{scope['method']} {path}"].append((time.time(), round(ms, 1), status))
+        try:
+            await self.app(scope, receive, watch_start(send, lambda m: note(m["status"])))
+        finally:
+            note(500)
 
 
 def record_error(message: str, where: str, page: str, kind: str = "js") -> None:

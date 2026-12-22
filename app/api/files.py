@@ -89,17 +89,24 @@ def list_files(slug: str):
 
 @router.get("/api/projects/{slug}/download.zip")
 def download_zip(slug: str, background: BackgroundTasks, folder: Optional[str] = None):
+    import os
     import tempfile
     import zipfile
     _load(slug)
-    tmp = Path(tempfile.mkstemp(suffix=".zip")[1])
-    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
-        for f, rel_ in _downloadable(slug):
-            if folder and (rel_.parts[0] if len(rel_.parts) > 1 else "project") != folder:
-                continue
-            # videos/images are already compressed - store them as-is (much faster)
-            ctype = zipfile.ZIP_STORED if f.suffix.lower() in (".mp4", ".mov", ".png", ".jpg", ".wav", ".mp3") else zipfile.ZIP_DEFLATED
-            z.write(f, f"{slug}/{rel_}", compress_type=ctype)
+    fd, name = tempfile.mkstemp(suffix=".zip")
+    os.close(fd)                      # only the name is needed: zipfile opens it itself
+    tmp = Path(name)
+    try:
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+            for f, rel_ in _downloadable(slug):
+                if folder and (rel_.parts[0] if len(rel_.parts) > 1 else "project") != folder:
+                    continue
+                # videos/images are already compressed - store them as-is (much faster)
+                ctype = zipfile.ZIP_STORED if f.suffix.lower() in (".mp4", ".mov", ".png", ".jpg", ".wav", ".mp3") else zipfile.ZIP_DEFLATED
+                z.write(f, f"{slug}/{rel_}", compress_type=ctype)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     background.add_task(tmp.unlink, missing_ok=True)
     return FileResponse(tmp, media_type="application/zip",
                         filename=f"{slug}{'-' + folder if folder else ''}.zip")

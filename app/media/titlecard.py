@@ -150,24 +150,25 @@ def _filter(motion: str, start: float, dur: float) -> tuple:
     return title, enable, y
 
 
-def overlay(video: Path, png: Path, genre: str, dst: Path, start: float = START, dur: float = HOLD) -> None:
-    """Animate the title PNG over the start of `video` (audio copied untouched)."""
+def overlay(video: Path, png: Path, genre: str, dst: Path, start: float = START, dur: float = HOLD,
+            encode_again: bool = False) -> None:
+    """Animate the title PNG over the start of `video` (audio copied untouched). encode_again: see media.build_scene."""
     st = style(genre)
     total = media.duration(video)
     dur = max(2.0, min(dur, total - start - 0.2))
     title, enable, y = _filter(st["motion"], start, dur)
     fc = f"{title};[0:v][ttl]overlay=x=(W-w)/2:y='{y}':enable='{enable}':eof_action=pass:format=auto[v]"
     media.run(["-i", str(video), "-loop", "1", "-t", f"{dur:.2f}", "-i", str(png), "-filter_complex", fc,
-               "-map", "[v]", "-map", "0:a?", *media.V_ENC, "-c:a", "copy", str(dst)])
+               "-map", "[v]", "-map", "0:a?", *(media.V_ENC_WORK if encode_again else media.V_ENC), "-c:a", "copy", str(dst)])
 
 
-def apply(video: Path, title_hi: str, title_en: str, genre: str, work: Path) -> bool:
+def apply(video: Path, title_hi: str, title_en: str, genre: str, work: Path, encode_again: bool = False) -> bool:
     """Put the title card on a scene file in place. False if Hindi text can't be drawn on this computer."""
     if not available() or not title_hi.strip():
         return False
     png = render(title_hi, title_en, genre, work / "title-card.png")
     out = video.with_name(video.stem + "-titled.mp4")
-    overlay(video, png, genre, out)
+    overlay(video, png, genre, out, encode_again=encode_again)
     out.replace(video)
     return True
 

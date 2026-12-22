@@ -296,6 +296,8 @@ def _small_renders(request, monkeypatch):
             monkeypatch.setattr(mod, "HEIGHT", SMALL[1])
         if hasattr(mod, "V_ENC"):
             monkeypatch.setattr(mod, "V_ENC", fast)
+        if hasattr(mod, "V_ENC_WORK"):
+            monkeypatch.setattr(mod, "V_ENC_WORK", fast)
 
 
 @pytest.fixture(autouse=True)

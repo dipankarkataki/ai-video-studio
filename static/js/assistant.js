@@ -147,7 +147,7 @@ function renderBhimStrip() {
 async function pollBhim() {
   clearTimeout(bhimTimer);
   const sid = data?.bhim_session;
-  if (sid && current) {
+  if (sid && current && !document.hidden) {             // a hidden tab asks nothing; it asks at once when shown again
     try {
       const s = await api("GET", `/api/bhim/sessions/${sid}`);
       const st = s.turn?.state || "idle";
@@ -158,4 +158,5 @@ async function pollBhim() {
   bhimTimer = setTimeout(pollBhim, working ? 2500 : 10000);
 }
 setTimeout(pollBhim, 1500);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) pollBhim(); });
 

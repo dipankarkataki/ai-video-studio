@@ -1,15 +1,21 @@
 """FFmpeg / audio helpers: measure, normalize, fit clips to narration, join, music, subtitles."""
+import functools
+import hashlib
 import json
 import re
 import subprocess
+import time
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from app.core.config import (BURN_SUBTITLES, FFMPEG, FFPROBE, FONTS_DIR, FPS, SUBTITLE_FONT_NAME,
                      TITLE_FONT_FILE, pillow_can_shape_devanagari)
 from app.media import frame
 
 V_ENC = ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(FPS)]
+# A file that is encoded again before anyone sees it (a shot's clip; a scene when subtitles are burned in later). Measured on
+# real stills: half the time of V_ENC, and after the final V_ENC pass the picture is as good (SSIM 0.9801 vs 0.9800).
+V_ENC_WORK = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-pix_fmt", "yuv420p", "-r", str(FPS)]
 A_ENC = ["-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2"]
 
 
@@ -25,12 +31,60 @@ def _oversized() -> str:
     return f"scale={w * 2}:{h * 2}:force_original_aspect_ratio=increase,crop={w * 2}:{h * 2}"
 
 
-def run(cmd: List[str], cwd: Optional[Path] = None) -> None:
-    p = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", *cmd],
-                       capture_output=True, text=True, cwd=cwd)
+RUN_TIMEOUT = 3 * 3600      # seconds: no single FFmpeg step of a video takes this long; one that does has hung
+
+
+def run(cmd: List[str], cwd: Optional[Path] = None, timeout: float = RUN_TIMEOUT) -> None:
+    """Run FFmpeg. Pressing Stop ends it within a moment (instead of after the step), and a step that hangs is ended
+    after `timeout`. A job already stopped before the step began still runs it (clean-up after a stop keeps working)."""
+    from app.core import cancel
+    stopped_before = cancel.stale()
+    p = subprocess.Popen([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", *cmd], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=cwd)
+    end = time.monotonic() + timeout
+    try:
+        while True:
+            try:
+                _, err = p.communicate(timeout=0.25)        # also keeps reading its output, so it never blocks on a full pipe
+                break
+            except subprocess.TimeoutExpired:
+                if not stopped_before:
+                    cancel.check()
+                if time.monotonic() > end:
+                    raise RuntimeError(f"ffmpeg did not finish in {timeout / 60:.0f} minutes and was stopped "
+                                       f"(command: {' '.join(str(c) for c in cmd)[:600]})")
+    except BaseException:
+        p.kill()
+        p.communicate()
+        raise
     if p.returncode != 0:
         used = " ".join(str(c) for c in cmd)
-        raise RuntimeError(f"ffmpeg failed: {p.stderr.strip()[-1500:]}\n(command: {used[:600]})")
+        raise RuntimeError(f"ffmpeg failed: {err.strip()[-1500:]}\n(command: {used[:600]})")
+
+
+def _render(cmd: List[str], dst: Path, inputs: Sequence[Path]) -> None:
+    """Run FFmpeg to make `dst`, unless `dst` was already made by exactly this command from exactly these input files
+    (same bytes on disk by size and time). Re-assembling after changing the music, the subtitles or one scene then
+    re-renders only what changed. The key file is removed before rendering and written after, so a half-made file is
+    never taken for a finished one."""
+    key_file = dst.with_name(dst.name + ".key")
+    stamps = []
+    try:
+        for f in inputs:
+            st = Path(f).stat()
+            stamps.append([str(Path(f).resolve()), st.st_size, st.st_mtime_ns])
+    except OSError:                  # an input that can't be read: no reuse, and FFmpeg says what is wrong
+        key_file.unlink(missing_ok=True)
+        return run(cmd)
+    key = hashlib.sha256(json.dumps([FFMPEG, [str(c) for c in cmd], stamps]).encode()).hexdigest()
+    try:
+        if dst.exists() and key_file.read_text(encoding="utf-8") == key:
+            return
+    except OSError:
+        pass
+    key_file.unlink(missing_ok=True)
+    run(cmd)
+    key_file.write_text(key, encoding="utf-8")
 
 
 def duration(path: Path) -> float:
@@ -68,12 +122,12 @@ def normalize_clip(src: Path, dst: Path, seconds: float = 0.0) -> List[Path]:
     words outlast it its last frame carries on with a slow push in. Returns the file(s) in order."""
     frames = round(seconds * FPS)
     cut = ["-frames:v", str(frames)] if frames > 0 else []
-    run(["-i", str(src), "-an", "-vf", _scale(), *cut, *V_ENC, str(dst)])
+    _render(["-i", str(src), "-an", "-vf", _scale(), *cut, *V_ENC_WORK, str(dst)], dst, [src])
     missing = frames - round(duration(dst) * FPS) if frames > 0 else 0
     if missing <= 0:
         return [dst]
     still, tail = dst.with_name(f"{dst.stem}-last.png"), dst.with_name(f"{dst.stem}-tail.mp4")
-    run(["-sseof", "-0.5", "-i", str(dst), "-update", "1", str(still)])          # ends holding the very last frame
+    _render(["-sseof", "-0.5", "-i", str(dst), "-update", "1", str(still)], still, [dst])   # ends holding the very last frame
     still_to_clip(still, (missing + 0.5) / FPS, tail, motion="in", amount=min(0.06, 0.02 * missing / FPS))
     return [dst, tail]
 
@@ -151,7 +205,7 @@ def still_to_clip(image: Path, seconds: float, dst: Path, motion: str = "in", am
     w, h = frame.size()
     vf = (f"{_oversized()},zoompan=z='{z}':x='{x}':y='{y}':"
           f"d={frames}:s={w}x{h}:fps={FPS},format=yuv420p")
-    run(["-loop", "1", "-i", str(image), "-vf", vf, "-frames:v", str(frames), *V_ENC, str(dst)])
+    _render(["-loop", "1", "-i", str(image), "-vf", vf, "-frames:v", str(frames), *V_ENC_WORK, str(dst)], dst, [image])
 
 
 def _punch(box: dict, amount: float, frames: int) -> Tuple[str, str, str]:
@@ -171,27 +225,46 @@ def still_edit(image: Path, seconds: float, dst: Path, motion: str = "in", amoun
     """A still edited like a pro would: if it stays on screen long, cut between framings of the same picture every
     ~`beat` seconds - the wide shot with its move, then punch-ins on the focal points (faces, the key object).
     A fresh view every few seconds holds attention at no extra picture cost. Returns the clip(s) in order."""
+    outs = []
+    for job in still_edit_jobs(image, seconds, dst, motion, amount, focus, beat):
+        outs += job()
+    return outs
+
+
+def still_edit_jobs(image: Path, seconds: float, dst: Path, motion: str = "in", amount: float = 0.12,
+                    focus: Optional[List[dict]] = None, beat: float = 4.5) -> List[Callable[[], List[Path]]]:
+    """still_edit as separate renders, in order (each returns its clip): they don't depend on each other, so they
+    may run side by side."""
     boxes = [b for b in (focus or []) if b.get("w", 1) < 0.85]
     n = min(4, max(1, round(seconds / beat))) if boxes else 1
     if n == 1:
-        still_to_clip(image, seconds, dst, motion, amount)
-        return [dst]
-    outs, left = [], seconds
+        return [functools.partial(still_clip, image, seconds, dst, motion, amount)]
+    jobs, left = [], seconds
     for i in range(n):
         secs = left if i == n - 1 else round(seconds / n, 3)
         left -= secs
         out = dst.with_name(f"{dst.stem}-{i}{dst.suffix}")
         if i == 0:
-            still_to_clip(image, secs, out, motion, amount)
+            jobs.append(functools.partial(still_clip, image, secs, out, motion, amount))
         else:
-            frames = max(1, int(secs * FPS))
-            z, x, y = _punch(boxes[(i - 1) % len(boxes)], amount, frames)
-            w, h = frame.size()
-            vf = (f"{_oversized()},zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s={w}x{h}:fps={FPS},"
-                  "format=yuv420p")
-            run(["-loop", "1", "-i", str(image), "-vf", vf, "-frames:v", str(frames), *V_ENC, str(out)])
-        outs.append(out)
-    return outs
+            jobs.append(functools.partial(_punch_clip, image, secs, out, boxes[(i - 1) % len(boxes)], amount))
+    return jobs
+
+
+def still_clip(image: Path, seconds: float, dst: Path, motion: str = "in", amount: float = 0.12) -> List[Path]:
+    """still_to_clip, returning the clip made (the shape of every render job)."""
+    still_to_clip(image, seconds, dst, motion, amount)
+    return [dst]
+
+
+def _punch_clip(image: Path, secs: float, out: Path, box: dict, amount: float) -> List[Path]:
+    frames = max(1, int(secs * FPS))
+    z, x, y = _punch(box, amount, frames)
+    w, h = frame.size()
+    vf = (f"{_oversized()},zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s={w}x{h}:fps={FPS},"
+          "format=yuv420p")
+    _render(["-loop", "1", "-i", str(image), "-vf", vf, "-frames:v", str(frames), *V_ENC_WORK, str(out)], out, [image])
+    return [out]
 
 
 def _concat_list(paths: List[Path], list_file: Path) -> None:
@@ -217,6 +290,7 @@ VOICE_LUFS = -16.0      # narration, every scene the same loudness
 BED_LUFS = -28.0        # background sounds: ~12 dB under the voice
 MUSIC_LUFS = -26.0      # music: ~10 dB under the voice
 MASTER_LUFS = -15.0     # the finished video (YouTube plays at about -14)
+MASTER_FILTER = f"loudnorm=I={MASTER_LUFS}:TP=-1.5:LRA=11,aresample=48000"
 DUCK = "sidechaincompress=threshold=0.06:ratio=2:attack=80:release=700"   # ~3 dB dip while someone speaks
 
 
@@ -230,13 +304,15 @@ def build_scene(clips: List[Path], audio: Path, total: float, dst: Path, fade: f
                 bed: Optional[Path] = None, bed_volume: float = 0.2, sfx: Optional[Path] = None,
                 sfx_volume: float = 1.0, fade_in: Optional[float] = None, fade_out: Optional[float] = None,
                 in_color: str = "black", out_color: str = "black", dissolve_from: Optional[Path] = None,
-                dissolve: float = 0.0, look: Sequence[str] = ()) -> None:
+                dissolve: float = 0.0, look: Sequence[str] = (), encode_again: bool = False) -> None:
     """Join a scene's clips, then trim/extend the picture to exactly match its narration (+pad).
     `bed` (background sounds for this scene) is mixed under the narration and ducks while someone speaks.
     `sfx` (this scene's sound effects track) sits on top, not ducked.
     Joins (the scene's length never changes): fade_in/fade_out seconds through in_color/out_color (0 = none), or
     `dissolve_from` (a picture: the last frame of the scene before) melting away over the first `dissolve` seconds.
-    `look`: atmosphere layers from LOOK_FILTERS, applied under the fades."""
+    `look`: atmosphere layers from LOOK_FILTERS, applied under the fades.
+    encode_again=True: the scene is encoded once more later (subtitles burned in), so it is made with the faster
+    V_ENC_WORK; otherwise this encode is what the viewer sees."""
     list_file = dst.with_suffix(".txt")
     _concat_list(clips, list_file)
     fin = fade if fade_in is None else fade_in
@@ -276,7 +352,8 @@ def build_scene(clips: List[Path], audio: Path, total: float, dst: Path, fade: f
         mixes.append("[fx]")
     vf += (f";{''.join(mixes)}amix=inputs={len(mixes)}:duration=first:normalize=0,alimiter=limit=0.94:level=disabled[a]"
            if len(mixes) > 1 else ";[voice]anull[a]")
-    run([*inputs, "-filter_complex", vf, "-map", "[v]", "-map", "[a]", *V_ENC, *A_ENC, str(dst)])
+    run([*inputs, "-filter_complex", vf, "-map", "[v]", "-map", "[a]", *(V_ENC_WORK if encode_again else V_ENC), *A_ENC,
+         str(dst)])
 
 
 def make_bed(layers: List[Tuple[Path, float]], seconds: float, dst: Path, fade: float = 1.0) -> None:
@@ -328,10 +405,11 @@ def keep_ranges(src: Path, ranges: List[Tuple[float, float]], dst: Path) -> None
          *V_ENC, *A_ENC, "-movflags", "+faststart", str(dst)])
 
 
-def mix_music(video: Path, music: Path, dst: Path, music_volume: float = 0.18) -> None:
+def mix_music(video: Path, music: Path, dst: Path, music_volume: float = 0.18, mastered: bool = False) -> None:
     """Loop background music under the narration (about 10 dB under the voice at the default level) and dip it
     gently (~3 dB) while someone speaks - it stays audible, the narrator stays clearly on top.
-    music_volume is relative: 0.18 (the default) = the reference level; 0.36 = 6 dB louder; 0 = off."""
+    music_volume is relative: 0.18 (the default) = the reference level; 0.36 = 6 dB louder; 0 = off.
+    mastered=True also levels the mix as master() does, in the same pass (one sound encode less, same result)."""
     total = duration(video)
     gain = max(0.0, music_volume / 0.18)
     fc = (f"[0:a]asplit=2[voice][sc];"
@@ -339,7 +417,7 @@ def mix_music(video: Path, music: Path, dst: Path, music_volume: float = 0.18) -
           f"volume={gain:.3f},afade=t=in:d=2,afade=t=out:st={max(0, total - 3):.2f}:d=3[m];"
           f"[m][sc]{DUCK}[duck];"
           f"[voice][duck]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
-          f"alimiter=limit=0.94:level=disabled[a]")
+          f"alimiter=limit=0.94:level=disabled{',' + MASTER_FILTER if mastered else ''}[a]")
     run(["-i", str(video), "-stream_loop", "-1", "-i", str(music), "-filter_complex", fc,
          "-map", "0:v", "-map", "[a]", "-c:v", "copy", *A_ENC, "-t", f"{total:.3f}",
          "-movflags", "+faststart", str(dst)])
@@ -348,7 +426,7 @@ def mix_music(video: Path, music: Path, dst: Path, music_volume: float = 0.18) -
 def master(video: Path, dst: Path) -> None:
     """The finished mix levelled to YouTube's loudness (picture copied, sound only)."""
     run(["-i", str(video), "-map", "0:v", "-map", "0:a", "-c:v", "copy",
-         "-af", f"loudnorm=I={MASTER_LUFS}:TP=-1.5:LRA=11,aresample=48000", *A_ENC, "-movflags", "+faststart", str(dst)])
+         "-af", MASTER_FILTER, *A_ENC, "-movflags", "+faststart", str(dst)])
 
 
 def burn_subtitles(video: Path, srt: Path, dst: Path) -> bool:

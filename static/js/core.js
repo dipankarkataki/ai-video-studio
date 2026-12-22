@@ -13,6 +13,15 @@ function genreInfo(id) {
 // A link from an AI reply or a web page: only an ordinary web address or a place in this app - never "javascript:".
 const safeUrl = (u) => /^\s*(https?:\/\/|#|\/(?!\/))/i.test(String(u ?? "")) ? String(u).trim() : "#";
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// HTML templates that escape by default: html`<b>${title}</b>` escapes every value (a list's items each), so text from
+// the web, YouTube or a model can never become markup. raw(s) marks HTML that is already safe, and what html`` returns
+// is such HTML, so templates nest. Use it for new templates: tests/test_html_escaping.py counts the ones that don't.
+class RawHTML { constructor(s) { this.s = String(s); } toString() { return this.s; } }
+const raw = (s) => (s instanceof RawHTML ? s : new RawHTML(s ?? ""));
+const htmlPart = (v) => (v instanceof RawHTML ? v.s : Array.isArray(v) ? v.map(htmlPart).join("") : esc(v));
+function html(strings, ...values) {
+  return raw(strings.reduce((out, s, i) => out + htmlPart(values[i - 1]) + s));
+}
 const STAGES = [
   ["research", "1 · Research"],
   ["script", "2 · Script"],
@@ -102,7 +111,33 @@ function labelTableCells(root) {
     }
   }
 }
-new MutationObserver(() => labelTableCells(document.body)).observe(document.documentElement, { childList: true, subtree: true });
+// Only where the labels show (the width at which responsive.css turns table rows into blocks), only when what was added
+// holds a table part, and once per burst of changes: toasts, chat streaming and progress ticks change the page constantly.
+const NARROW_TABLES = window.matchMedia("(max-width: 1100px)");
+const TABLE_PARTS = new Set(["TABLE", "THEAD", "TBODY", "TFOOT", "TR", "TD", "TH"]);
+let labelsQueued = false;
+function queueTableLabels() {
+  if (labelsQueued) return;
+  labelsQueued = true;
+  setTimeout(() => { labelsQueued = false; labelTableCells(document.body); }, 0);
+}
+new MutationObserver((mutations) => {
+  if (!NARROW_TABLES.matches) return;
+  for (const m of mutations) {
+    for (const n of m.addedNodes) {
+      if (n.nodeType === 1 && (TABLE_PARTS.has(n.tagName) || n.querySelector("table"))) return queueTableLabels();
+    }
+  }
+}).observe(document.documentElement, { childList: true, subtree: true });
+NARROW_TABLES.addEventListener("change", (e) => { if (e.matches) queueTableLabels(); });    // the window was made narrow
+if (NARROW_TABLES.matches) queueTableLabels();
+
+// Background refreshes rest while the tab is hidden (no requests, no disk scans on the studio, no battery) and catch up
+// the moment it is shown again.
+function everyVisible(fn, ms) {
+  setInterval(() => { if (!document.hidden) fn(); }, ms);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) fn(); });
+}
 
 // On a phone the keyboard's Enter makes a new line and the Send button sends (all of BHIM's message boxes).
 const TOUCH = window.matchMedia("(pointer: coarse)").matches;

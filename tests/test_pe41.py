@@ -25,9 +25,10 @@ from pathlib import Path
 home, names = Path(sys.argv[1]), sys.argv[2].split(",")
 os.environ["DATABASE_URL"] = ""
 from app.core import config, costs
-from app.studio import prefs, storage
+from app.studio import prefs, storage, tracking
 storage.PROJECTS_DIR = config.PROJECTS_DIR = home
 costs.DIR, prefs.FILE = home / "_costs", home / "_settings.json"
+tracking.SPOOL = home / "_tracking" / "spool.jsonl"     # the runs this child starts must never reach the real spool
 from app import pipeline
 
 def mark(slug, tag):

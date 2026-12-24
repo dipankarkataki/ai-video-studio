@@ -9,6 +9,7 @@ from PIL import Image
 
 from app.ai import gemini
 from app.api.schemas import NarratorClips, NewProject, TalkUse
+from app.core import config
 from app.media import circle
 from app.media import ffmpeg as media
 from app.studio import channels, narrator, prefs, storage, talking
@@ -107,9 +108,8 @@ def made(studio, channel, monkeypatch):
     studio.to_review(slug)
     monkeypatch.setattr(narrator, "END_SCREEN_S", 0.0)
     monkeypatch.setattr(gemini, "video", _clip_with_voice)
-    from app.core import config
-    monkeypatch.setattr(config, "VEO_MODEL", "gemini-omni-test")          # not whatever this computer's .env says
     prefs.save({"TALKING_SHOTS": True})
+    monkeypatch.setattr(config, "VEO_MODEL", "gemini-omni-test")          # not whatever this computer's .env says
     return slug
 
 

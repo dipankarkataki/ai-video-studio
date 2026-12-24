@@ -40,11 +40,12 @@ def entries(slug: str) -> List[dict]:
     return storage.load(slug).get("saved_queue") or []
 
 
-def add(slug: str, name: str, fn, priority: int, *, unattended: bool = False) -> str:
+def add(slug: str, name: str, fn, priority: int, *, unattended: bool = False,
+        own_accord: bool = False) -> str:
     call = fn if isinstance(fn, Call) else None
     entry = {"id": uuid.uuid4().hex[:12], "name": name, "op": call.op if call else None,
              "args": call.args if call else [], "kwargs": call.kwargs if call else {}, "priority": priority,
-             "attempts": 0, "state": "queued", "at": time.time(), "unattended": unattended}
+             "attempts": 0, "state": "queued", "at": time.time(), "unattended": unattended, "own_accord": own_accord}
 
     def put(d):
         rows = d.setdefault("saved_queue", [])

@@ -279,7 +279,7 @@ def advance(slug: str) -> None:
     tok = cancel.token.get()
     if tok and cancel.stale(tok):
         return
-    by = jobs.BY.set("autopilot")
+    by, own = jobs.BY.set("autopilot"), costs.own_accord.set(True)
     try:
         note(slug, None)
         _next(slug, d)
@@ -288,6 +288,7 @@ def advance(slug: str) -> None:
         note(slug, str(getattr(e, "detail", e))[:200])
     finally:
         jobs.BY.reset(by)
+        costs.own_accord.reset(own)
 
 
 jobs.AFTER_STEP.append(advance)

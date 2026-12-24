@@ -102,6 +102,7 @@ def _start_autopilot() -> None:
     from app.studio import autonomy, growth
 
     def loop():
+        costs.own_accord.set(True)          # nothing this loop starts may pay without your approval
         _t.sleep(120)                       # let the studio start first
         from app.core import tasks
         while True:      # a background task (listed on Runs & queue while it works; quiet when nothing was due)

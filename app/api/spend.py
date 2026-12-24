@@ -126,9 +126,10 @@ def paid_steps_approve(slug: str, body: StepApproval):
     """Approve one paid step of unattended work on a video. Only the creator's own click comes here."""
     d = _load(slug)
     out = _only_you(lambda: paid_steps.approve(slug, body.step, body.max_usd, body.confirm))
-    if body.resume and body.max_usd is not None and d.get("autonomy_job") and (d.get("job") or {}).get("state") == "paused":
+    if body.resume and body.max_usd is not None and (d.get("job") or {}).get("state") == "paused":
         from app import pipeline
-        token = costs.autonomy_spend.set(True)       # it stays the studio's own work: every paid call is still checked
+        origin = costs.autonomy_spend if d.get("autonomy_job") else costs.own_accord
+        token = origin.set(True)       # it stays the studio's own work: every paid call is still checked
         try:
             # Resume goes on from the checkpoint (a saved shot plan is drawn from, not bought again). Only past an
             # approved research, where the stage has not moved yet, it would buy the research again: there the step
@@ -136,7 +137,7 @@ def paid_steps_approve(slug: str, body: StepApproval):
             past = d.get("stage") == "research" and (d.get("job") or {}).get("name") != "research"
             out["resumed"] = (pipeline.retry_paused(slug) if past else None) or pipeline.resume(slug, paid=True)
         finally:
-            costs.autonomy_spend.reset(token)
+            origin.reset(token)
     return out
 
 

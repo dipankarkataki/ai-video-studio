@@ -88,7 +88,7 @@ function paidStepCard() {
     <label for="paidStepAmount">Most the step "${w.step}" may cost for this video in total (US$)</label>
     <div class="row" style="flex-wrap:wrap"><input id="paidStepAmount" type="number" min="0" step="0.5" inputmode="decimal" style="max-width:140px">
       <button class="small primary" id="paidStepApprove">Approve and continue</button></div>
-    <p class="meta">The unattended daily and monthly ceilings still apply. Every other paid step asks again.</p></div>`;
+    <p class="meta">Every other paid step asks again. Commissioned videos also keep the unattended daily and monthly ceilings.</p></div>`;
 }
 
 async function bindPaidStep() {

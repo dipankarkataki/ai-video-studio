@@ -1,6 +1,6 @@
 """Your yes for each paid step of unattended work.
 
-Work the studio does by itself (a commissioned video, its automatic follow-ups) may only pay for a step you approved
+Work the studio does by itself (a commissioned video, Autopilot, automatic resume, background loops) may only pay for a step you approved
 for that video, up to the amount you approved for it. Without that, the step stops before the call is sent and waits
 for you; everything free goes on by itself. This holds whether or not "Stop at the budget" is on, and on top of the
 unattended daily and monthly ceilings. Work you start yourself is not affected.
@@ -76,7 +76,7 @@ def approve(slug: str, step: str, max_usd: Optional[float], confirm: bool = Fals
     if not confirm:
         raise ValueError("Confirm the change")
     amount = None if max_usd is None else spend_approval.check_amount(max_usd)     # refuses anything but your click
-    if costs.automatic.get() or costs.autonomy_spend.get():
+    if costs.automatic.get() or costs.autonomy_spend.get() or costs.own_accord.get():
         raise PermissionError("Only you can approve spending")
     step = (step or "").strip()
     if not step or len(step) > 120:
@@ -119,7 +119,8 @@ def status(slug: str) -> dict:
 def brief(d: dict) -> Optional[dict]:
     """Cheap enough to send with every refresh: for videos the studio makes by itself, and any video on which its
     own work (a horizon post-mortem) waits."""
-    w = waiting(d)
+    part = d.get("part_of")     # a part's approvals are kept on its long video
+    w = waiting(storage.load(_video(part["id"])) if part else d)
     if not w and not d.get("autonomy_job"):
         return None
     return {"waiting": w and {"step": w["step"], "need": w["need"]}}

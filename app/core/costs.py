@@ -35,6 +35,8 @@ step: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("step", def
 # true inside work the studio started by itself (automatic resume); it follows jobs and agents into their threads
 automatic: contextvars.ContextVar[bool] = contextvars.ContextVar("automatic", default=False)
 autonomy_spend: contextvars.ContextVar[bool] = contextvars.ContextVar("autonomy_spend", default=False)
+# true inside steps a video's Autopilot or a background loop started; like `automatic`, paid calls need your approval
+own_accord: contextvars.ContextVar[bool] = contextvars.ContextVar("own_accord", default=False)
 
 DIR = config.ROOT / "workspace" / "costs"
 

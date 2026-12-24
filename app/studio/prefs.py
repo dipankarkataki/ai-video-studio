@@ -118,7 +118,7 @@ SPEC: List[Dict[str, Any]] = [
     {"key": "AUTO_RESUME", "group": "cost", "label": "Resume interrupted work by itself", "type": "bool", "default": True,
      "help": "After the Mac sleeps, the network drops or the studio restarts, a video step or BHIM request that was cut "
              "off carries on (at most twice). Never a step you stopped, a quota pause or a spending limit. The call that "
-             "was in progress is paid again.", "apply": "live"},
+             "was in progress is paid again, and only for a paid step you approved for that video.", "apply": "live"},
     {"key": "IMAGE_MODE_DEFAULT", "group": "cost", "label": "Default way to draw pictures", "type": "select",
      "options": [["economy", "💰 Economy - half price, ready within minutes to hours"], ["now", "⚡ Now - full price, right away"]],
      "default": "economy", "help": "Which button is highlighted when you approve the test picture. " + ("" if config.ECONOMY_BATCHES else config.ECONOMY_OFF + " Pictures are drawn now whatever is chosen here."), "apply": "live"},

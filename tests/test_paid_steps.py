@@ -1,4 +1,5 @@
 """Unattended work pays only for a step of a video that you approved, up to what you approved for it."""
+import importlib
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -7,8 +8,10 @@ from fastapi.testclient import TestClient
 
 from app.core import costs
 from app.core.errors import BudgetStop
-from app.pipeline import jobs
-from app.studio import autonomy, paid_steps, prefs, storage
+from app import pipeline
+from app.api import autopilot, spend
+from app.pipeline import jobs, saved
+from app.studio import autonomy, paid_steps, prefs, revive, storage
 
 
 @pytest.fixture
@@ -254,3 +257,81 @@ def test_an_unattended_video_request_waits_for_your_yes_too(studio):
         costs.step.reset(step)
         costs.autonomy_spend.reset(unattended)
         costs.project.reset(project)
+
+
+@pytest.mark.parametrize("flag", [costs.automatic, costs.own_accord])
+def test_work_the_studio_starts_by_itself_on_your_video_waits_for_your_yes(studio, flag):
+    storage.create_project("mine", {"settings": {"autopilot": True}})
+    project, token = costs.project.set("mine"), flag.set(True)
+    step = costs.step.set("script")
+    try:
+        with pytest.raises(BudgetStop, match="not been approved"):
+            costs.reserve("text", 0.1)
+        with pytest.raises(PermissionError):
+            paid_steps.approve("mine", "script", 1, confirm=True)
+        costs.project.set("bhim:nothing")
+        with pytest.raises(BudgetStop, match="belongs to no video"):
+            costs.reserve("text", 0.1)
+    finally:
+        costs.step.reset(step)
+        flag.reset(token)
+        costs.project.reset(project)
+    paid_steps.approve("mine", "script", 1, confirm=True)
+    project, token, step = costs.project.set("mine"), flag.set(True), costs.step.set("script")
+    try:
+        costs.reserve("text", 0.1)                                   # the autonomy switch plays no part
+    finally:
+        costs.step.reset(step)
+        flag.reset(token)
+        costs.project.reset(project)
+
+
+def test_a_part_shows_the_step_its_long_video_waits_on(studio):
+    storage.create_project("long", {"settings": {}, "approvals": {"paid_wait": {"step": "script", "need": 0.1}}})
+    storage.create_project("long-1", {"settings": {}, "part_of": {"id": "long", "k": 1}})
+    assert paid_steps.brief(storage.load("long-1")) == {"waiting": {"step": "script", "need": 0.1}}
+
+
+@pytest.mark.parametrize("saved_before_the_flag", [False, True])
+def test_a_held_autopilot_step_is_approved_then_continued(studio, monkeypatch, saved_before_the_flag):
+    storage.create_project("mine", {"stage": "script", "queue_paused": True, "settings": {"autopilot": True}})
+    paid = []
+
+    def write(slug):
+        costs.reserve("text", 0.1)
+        paid.append(True)
+
+    monkeypatch.setattr(pipeline, "write_script", write)
+    monkeypatch.setattr(importlib.import_module("app.pipeline.resume"), "write_script", write)
+    monkeypatch.setattr(autopilot, "_next", lambda slug, d: jobs.submit(slug, "script", saved.Call("write_script", slug)))
+    autopilot.advance("mine")                                       # held: the queue is paused
+    settle("mine")
+    if saved_before_the_flag:
+        storage.update("mine", lambda d: [d["saved_queue"][0].pop("own_accord")] and None)
+    jobs.continue_queue("mine")
+    d = settle("mine")
+    assert not paid and d["job"]["state"] == "paused" and d["approvals"]["paid_wait"]["step"] == "script"
+
+    monkeypatch.setattr(autopilot, "_next", lambda slug, d: None)
+    spend.paid_steps_approve("mine", spend.StepApproval(step="script", max_usd=1, confirm=True, resume=True))
+    studio.wait("mine")
+    assert paid == [True]
+
+
+def test_an_auto_resumed_chat_is_started_as_the_studios_own_work(studio, monkeypatch):
+    from app.bhim import orchestrator
+    from app.bhim import store as chats
+
+    monkeypatch.setattr(chats, "list_sessions", lambda: [{"id": "c"}])
+    monkeypatch.setattr(chats, "load", lambda sid: {"turn": {"state": "error", "interrupted": True, "at": time.time()}})
+    monkeypatch.setattr(chats, "update", lambda sid, fn: None)
+    stopped = []
+
+    def post(sid, *args, **kwargs):
+        with pytest.raises(BudgetStop, match="belongs to no video"):
+            costs.reserve("text", 0.1)
+        stopped.append(sid)
+
+    monkeypatch.setattr(orchestrator, "post_message", post)
+    revive.chats()
+    assert stopped == ["c"]

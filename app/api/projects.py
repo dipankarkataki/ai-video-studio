@@ -20,7 +20,7 @@ from app.studio import fixes as fix_gate
 from app.studio import readiness
 from app.ai import voices
 from fastapi import APIRouter
-from app.studio import advisor, art_styles, episodes, narrator, policy, preflight, prefs, spend_approval, talking, trash
+from app.studio import advisor, art_styles, episodes, narrator, paid_steps, policy, preflight, prefs, spend_approval, talking, trash
 from app.api.deps import _load, _require_idle, _require_stage, _confirm_replace
 from app.api.schemas import ArtStyle, NewProject, PlanRequest, Settings
 
@@ -256,6 +256,7 @@ def get(slug: str):
         d["cost"] = pipeline.cost_estimate(d)
     d["branding"] = branding.project_status(d)
     d["spend_gate"] = spend_approval.brief(slug)
+    d["paid_steps"] = paid_steps.brief(d)
     d["advice"] = advisor.review(d)
     if d.get("review"):
         d["review"] = fix_gate.review(d)

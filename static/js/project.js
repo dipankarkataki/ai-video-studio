@@ -22,7 +22,7 @@ function signature(d) {
   // everything except live progress text, so typing isn't interrupted by progress updates
   const j = d.job || {};
   return JSON.stringify([d.stage, d.research, d.script, d.test, d.final, d.preview, d.settings, d.branding, j.state, j.name, d.queue,
-    d.series, d.advice?.length, d.autopilot_note, d.spend_gate, d.locks]);
+    d.series, d.advice?.length, d.autopilot_note, d.spend_gate, d.paid_steps, d.locks]);
 }
 
 async function refresh(force = false) {

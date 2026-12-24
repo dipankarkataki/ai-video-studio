@@ -77,6 +77,39 @@ function bindApprovalForm(s, slug) {
   if (c) c.onclick = () => save(null, "Cancel the approval? While 'Stop at the budget' is on, this video's paid steps will wait for a new one.", "Approval cancelled");
 }
 
+// ---------------------------------------------------------------- a paid step of unattended work that waits for your yes
+
+function paidStepCard() {
+  const w = data.paid_steps?.waiting;
+  if (!w) return "";
+  return html`<div class="card warn" id="paidStep" style="margin-bottom:16px"><b>🔒 A paid step waits for your approval</b>
+    <p class="meta">The studio made this video by itself and stopped before paying for <b>${w.step}</b>
+      (the next call could cost up to ${money(w.need)}). Nothing was sent. Free work is not held back.</p>
+    <label for="paidStepAmount">Most the step "${w.step}" may cost for this video in total (US$)</label>
+    <div class="row" style="flex-wrap:wrap"><input id="paidStepAmount" type="number" min="0" step="0.5" inputmode="decimal" style="max-width:140px">
+      <button class="small primary" id="paidStepApprove">Approve and continue</button></div>
+    <p class="meta">The unattended daily and monthly ceilings still apply. Every other paid step asks again.</p></div>`;
+}
+
+async function bindPaidStep() {
+  const w = data.paid_steps?.waiting, slug = current;
+  if (!w || !$("#paidStep")) return;
+  try {
+    const s = await api("GET", `/api/projects/${slug}/paid-steps`);
+    if (slug === current && $("#paidStepAmount") && !$("#paidStepAmount").value) $("#paidStepAmount").value = s.waiting?.suggested ?? "";
+  } catch (e) { /* the box stays empty */ }
+  $("#paidStepApprove").onclick = async () => {
+    const v = parseFloat($("#paidStepAmount").value);
+    if (!(v > 0)) return toast("Enter an amount first");
+    if (!confirm(`Approve the paid step "${w.step}" up to ${money(v)} for this video, and continue?`)) return;
+    try {
+      await api("POST", `/api/projects/${slug}/paid-steps`, { step: w.step, max_usd: v, confirm: true, resume: true });
+      toast("Approved - continuing");
+    } catch (e) { toast("⚠️ " + e.message); }
+    refresh(true);
+  };
+}
+
 // ---------------------------------------------------------------- the New video page
 
 let newEstimateKey = "", newEstimateTimer = null;

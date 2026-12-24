@@ -9,6 +9,7 @@ from fastapi import HTTPException
 
 from app.core import config, costs
 from app.studio import assets
+from app.studio import microdrama
 from app.studio import takes
 from app.studio import dialogue
 from app.studio import part_labels
@@ -476,7 +477,6 @@ def make_talking_clip(slug: str, shot_id: str, body: TalkClip):
     if not talking.enabled():
         raise HTTPException(409, "Talking shots are off - switch them on in Settings → Video defaults")
     _require_stage(d, "images", "clips", "review")
-    from app.studio import microdrama
     if why := microdrama.video_block(slug, d):
         raise HTTPException(409, why)
     sh = _shot(d, shot_id)

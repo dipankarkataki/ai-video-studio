@@ -62,13 +62,16 @@ def check(need: float) -> None:
     wait = {"step": step, "need": round(need, 4), "counted": round(used, 4), "at": time.time()}
     storage.update(video, lambda x: x.setdefault("approvals", {}).__setitem__("paid_wait", wait))
     if cap is None:
-        raise BudgetStop("approval", f"Waiting for your approval: the paid step '{step}' has not been approved for this "
-                                     f"video (the next call could cost up to ${need:.2f}). Nothing was sent. Approve it "
-                                     "on the video's Overview tab.")
-    raise BudgetStop("approval", f"Waiting for your approval: the ${cap:.2f} you approved for the paid step '{step}' "
-                                 f"would be passed (counted ${used:.2f}; the next call could cost up to ${need:.2f}). "
-                                 "Nothing was sent. Approve more on the video's "
-                                 "Overview tab.")
+        stop = BudgetStop("approval", f"Waiting for your approval: the paid step '{step}' has not been approved for this "
+                          f"video (the next call could cost up to ${need:.2f}). Nothing was sent. Approve it "
+                          "on the video's Overview tab.")
+    else:
+        stop = BudgetStop("approval", f"Waiting for your approval: the ${cap:.2f} you approved for the paid step '{step}' "
+                          f"would be passed (counted ${used:.2f}; the next call could cost up to ${need:.2f}). "
+                          "Nothing was sent. Approve more on the video's "
+                          "Overview tab.")
+    stop.wait = wait     # kept on the paused job: the video's record shows only the last one
+    raise stop
 
 
 def approve(slug: str, step: str, max_usd: Optional[float], confirm: bool = False) -> dict:

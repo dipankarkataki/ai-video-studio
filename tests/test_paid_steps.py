@@ -400,10 +400,14 @@ def test_approving_on_a_long_video_continues_every_part_that_waited(studio, monk
         spend.paid_steps_approve(slug, spend.StepApproval(step=step, max_usd=1, confirm=True, resume=True))
         for part in steps:
             settle(part)
+        return step
 
-    approve(opened)
-    approve(opened)
+    first = approve(opened)
+    assert paid == [slug for slug, step in steps.items() if step == first]     # the other part was not restarted
+    approve(opened)                                                            # and still has its card
     assert sorted(paid) == ["long-1", "long-2"]
+    long = storage.load("long")
+    assert long["series"]["parts"] and len(long["approvals"]["paid_steps"]) == 2
 
 
 def test_approving_the_sound_search_searches_instead_of_redoing_the_stage(studio, monkeypatch):

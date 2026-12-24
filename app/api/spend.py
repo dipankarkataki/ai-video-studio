@@ -9,7 +9,7 @@ from app.api.deps import _load
 from app.core import costs
 from app.studio import cost_review as cost_review_mod
 from app.studio import preflight
-from app.studio import paid_steps, series, spend_approval
+from app.studio import paid_steps, series, spend_approval, storage
 from app.studio import prefs
 
 router = APIRouter()
@@ -128,11 +128,16 @@ def paid_steps_approve(slug: str, body: StepApproval):
     out = _only_you(lambda: paid_steps.approve(slug, body.step, body.max_usd, body.confirm))
     if body.resume and body.max_usd is not None:
         from app import pipeline
-        # a long video's parts share its approvals: each one that stopped to wait for them goes on too
+        step, others = body.step.strip(), []
+        # a long video's parts share its approvals: each one that waits for this step goes on too
         for name in [slug] + sorted(costs.family(out["video"]) - {slug}):
             d = _load(name)
             job = d.get("job") or {}
-            if job.get("state") != "paused" or name != slug and job.get("stop") != "approval":
+            wait = job.get("waits")
+            if job.get("state") != "paused" or name != slug and not wait:
+                continue
+            if wait and wait["step"] != step:
+                others.append(wait)
                 continue
             origin = costs.autonomy_spend if d.get("autonomy_job") else costs.own_accord
             token = origin.set(True)       # it stays the studio's own work: every paid call is still checked
@@ -145,6 +150,10 @@ def paid_steps_approve(slug: str, body: StepApproval):
                 out.setdefault("resumed", resumed)
             finally:
                 origin.reset(token)
+        if others:      # keep a card up for a part that waits for a different step
+            def keep(d):
+                d["approvals"].setdefault("paid_wait", others[0])
+            storage.update(out["video"], keep)
     return out
 
 

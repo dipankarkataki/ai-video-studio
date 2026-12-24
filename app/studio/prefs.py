@@ -79,11 +79,16 @@ SPEC: List[Dict[str, Any]] = [
     {"key": "ATMOSPHERE", "group": "video", "label": "Atmosphere layers (vignette, film grain)", "type": "bool", "default": True,
      "help": "Dark corners on horror and mystery scenes, fine film grain on history and flashback scenes. Free.",
      "apply": "new videos", "snapshot": True},
+    {"key": "MUSIC_SWELL_DB", "group": "video", "label": "Music rises in the pauses of intense scenes (dB)", "type": "number",
+     "min": 0, "max": 10, "step": 1, "default": 6,
+     "help": "In a tense, frightening or climactic scene, the background music rises this much in every pause of at least "
+             "0.8 s between lines, and is back under the voice before the next word. Calm scenes are unchanged. 0 = off. "
+             "Free. Videos made before this setting keep their old mix.", "apply": "new videos", "snapshot": True},
     {"key": "USE_ATTENTION_MODEL", "group": "video", "label": "Use the learned attention timing", "type": "bool", "default": True,
      "help": "Scene length, picture time and framing cuts from the attention model (Grow → Attention timing).", "apply": "new videos"},
     {"key": "DEFAULT_VOICE", "group": "video", "label": "Fallback narrator voice", "type": "text",
      "help": "Used only when a genre or channel has no voice of its own.", "apply": "restart"},
-    {"key": "BURN_SUBTITLES", "group": "video", "label": "Burn Hindi subtitles into the video", "type": "bool",
+    {"key": "BURN_SUBTITLES", "group": "video", "label": "Burn subtitles into the video", "type": "bool",
      "help": "Needs FFmpeg with libass; otherwise only the .srt file is made. Each video can still change it.", "apply": "new videos"},
     {"key": "DISCLAIMER_DEFAULT", "group": "video", "label": "Add a disclaimer clip after the intro", "type": "bool", "default": True,
      "help": "Chosen by the story type (scripture / inspired by true events / fiction / factual) and what the video contains. Each video can turn it off.",

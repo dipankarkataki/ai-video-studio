@@ -24,6 +24,9 @@ FAILURES = ROOT / "workspace" / "evals" / "script-failures.jsonl"
 MAX_FAILURES = 300
 
 GREETINGS = ("दोस्तों", "नमस्कार", "नमस्ते", "आज हम बात", "आज हम जानेंगे", "स्वागत", "welcome", "hello", "hi guys", "आप सभी का")
+GREETINGS_EN = ("welcome", "hello", "hi guys", "hey guys", "hey everyone", "today we're going to", "today we are going to",
+                "today we will", "in this video", "what's up")
+DEVANAGARI = re.compile(r"[ऀ-ॿ]")
 SENTENCE = re.compile(r"(?<=[।?!.])\s+")
 LATIN = re.compile(r"[A-Za-z][A-Za-z'\-]{2,}")
 DIGITS = re.compile(r"[0-9०-९]")
@@ -42,14 +45,17 @@ def _sentences(t: str) -> List[str]:
     return [s.strip() for s in SENTENCE.split(t or "") if s.strip()]
 
 
-def script_lint(script: Optional[dict]) -> List[dict]:
-    """[{kind, scene, detail}] - empty when the script passes. Plain text checks only."""
+def script_lint(script: Optional[dict], lang: Optional[str] = None) -> List[dict]:
+    """[{kind, scene, detail}] - empty when the script passes. Plain text checks only.
+    lang: the video's language ("hi"/"en"); None = the language of the video being worked on now."""
+    from app.core import language
+    english = (lang or language.current()) == language.ENGLISH
     out: List[dict] = []
     scenes = (script or {}).get("scenes") or []
     if not scenes:
         return out
     first = " ".join(_words(scenes[0].get("narration_hi") or "")[:25]).lower()
-    if any(g.lower() in first for g in GREETINGS):
+    if any(g.lower() in first for g in (GREETINGS_EN if english else GREETINGS)):
         out.append({"kind": "weak_opening", "scene": scenes[0].get("id"), "detail": "opens with a greeting or 'today we will talk'"})
     seen: Dict[str, int] = {}
     starts: List[str] = []
@@ -61,10 +67,16 @@ def script_lint(script: Optional[dict]) -> List[dict]:
         elif n < SHORT_SCENE_WORDS:
             out.append({"kind": "scene_length", "scene": sid, "detail": f"only {n} words"})
         if DIGITS.search(text):
-            out.append({"kind": "digits_in_speech", "scene": sid, "detail": "digits must be written as spoken Hindi words"})
+            out.append({"kind": "digits_in_speech", "scene": sid,
+                        "detail": f"digits must be written as spoken {'English' if english else 'Hindi'} words"})
         if DIRECTION.search(text):
             out.append({"kind": "direction_in_speech", "scene": sid, "detail": "brackets, symbols or emoji inside the spoken text"})
-        latin = sorted(set(LATIN.findall(text)))
+        if english:          # an English voice reads Latin letters; Devanagari is the wrong script for it
+            if DEVANAGARI.search(text):
+                out.append({"kind": "wrong_script", "scene": sid, "detail": "Devanagari letters in English narration"})
+            latin = []
+        else:
+            latin = sorted(set(LATIN.findall(text)))
         if latin:
             out.append({"kind": "latin_in_speech", "scene": sid, "detail": "English words the voice may misread: " + ", ".join(latin[:4])})
         for s in _sentences(text):
@@ -95,11 +107,16 @@ def metrics(d: dict) -> dict:
     redrawn = sum(1 for s in done if (s.get("qa") or {}).get("auto_fixed"))
     flagged = sum(1 for s in done if (s.get("qa") or {}).get("ok") is False)
     issues = (d.get("review") or {}).get("issues") or []
-    lint = script_lint(d.get("script"))
+    lint = script_lint(d.get("script"), _lang(d))
     return {"pictures": len(done), "redrawn": redrawn, "flagged": flagged,
             "redraw_rate": round(redrawn / len(done), 3) if done else None,
             "script_issues": len(issues), "script_important": sum(1 for i in issues if i.get("severity") == "important"),
             "drafts": d.get("script_version") or 0, "lint": len(lint), "lint_kinds": sorted({x["kind"] for x in lint})}
+
+
+def _lang(d: dict) -> str:
+    from app.core import language
+    return language.of_settings(d.get("settings"))
 
 
 def average(rows: List[dict], key: str) -> Optional[float]:
@@ -109,7 +126,7 @@ def average(rows: List[dict], key: str) -> Optional[float]:
 
 def remember_failures(d: dict) -> int:
     """Keep this script's lint failures as real examples (once per script version). Returns how many were added."""
-    lint = script_lint(d.get("script"))
+    lint = script_lint(d.get("script"), _lang(d))
     if not lint:
         return 0
     key = f"{d.get('slug')}#{d.get('script_version', 0)}"

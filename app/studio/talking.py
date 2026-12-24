@@ -49,11 +49,17 @@ def image_mark(slug: str, shot: dict) -> str:
     return hashlib.sha256(f.read_bytes()).hexdigest()[:16] if f.exists() else ""
 
 
-@lru_cache(maxsize=512)
 def _sentence_times(wav: str, stamp: float, start: float, end: float, text: str) -> Tuple[Tuple[str, float, float], ...]:
     """(sentence, start, end) of one recorded line, in the scene's time. Sentence breaks are the real pause nearest to
     where the words' length says they should be. `stamp` (the file's date) drops the answer when the line is re-recorded."""
-    parts = [p for p in _ENDS.split(text.strip()) if p]
+    return timed(wav, stamp, start, end, tuple(p for p in _ENDS.split(text.strip()) if p))
+
+
+@lru_cache(maxsize=1024)
+def timed(wav: str, stamp: float, start: float, end: float, parts: Tuple[str, ...]) -> Tuple[Tuple[str, float, float], ...]:
+    """(part, start, end) for pieces of text spoken one after another between start and end of a recording: each break
+    is the real pause nearest to where the length of the text says it should be."""
+    parts = list(parts)
     y = lipfit.sound(Path(wav), start, end - start)
     quiet = lipfit.quiet_stretches(y)
     length = len(y) / lipfit.RATE

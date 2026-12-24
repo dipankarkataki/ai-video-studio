@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 from typing import List, Optional
 
+from app.core import language
 from app.core import cancel, config, costs, tasks
 from app.core.errors import BudgetStop
 from app.media import ffmpeg as media
@@ -216,7 +217,7 @@ def _watch(proxy: Path, prompt: str) -> dict:
         if getattr(up.state, "name", str(up.state)) == "FAILED":
             raise RuntimeError("Google could not read this video. Try another file.")
         resp = llm._generate([up, prompt], _system(), "medium", response_mime_type="application/json",
-                             response_json_schema=SCHEMA, max_output_tokens=24000)
+                             response_json_schema=language.localize(SCHEMA), max_output_tokens=24000)
         if not resp.text:
             raise RuntimeError("The AI returned no study. It may have declined this video.")
         return json.loads(resp.text)

@@ -40,6 +40,9 @@ The fuller audit is in [the gap analysis](BHIM_PRODUCTION_WORKFLOW_GAP_ANALYSIS.
 | M1, learning data and part labels | Committed (`dfcdb83`) | [M1](BHIM_M1_REPORT.md) |
 | PE0, no duplicate video billing | Closed | [PE0](BHIM_PE0_REPORT.md) |
 | PE1, spending gate, estimates, approvals | Accepted, with two faults outstanding | [PE1](BHIM_PE1_REPORT.md), [1.2](BHIM_PE1_2_REPORT.md), [1.3](BHIM_PE1_3_REPORT.md) |
+| NC, narrator circle (authorized 23 Dec 2026) | Built, paid test done ($1.26), accepted by the owner 24 Dec 2026 | [NC](NARRATOR_CIRCLE_2026-12-23.md) |
+| EN, videos in English (authorized 24 Dec 2026) | Built and tested free; paid acceptance test waiting for the owner | [EN](ENGLISH_LANGUAGE_PLAN_2026-12-24.md) |
+| MS, music rises in intense pauses (authorized 24 Dec 2026) | Built and tested free (no paid call); waiting for the owner's acceptance | [MS](MUSIC_SWELL_2026-12-24.md) |
 
 Last full run: 675 passed, 0 failed, 0 skipped. Commits are local; the GitHub CI has never run on them.
 

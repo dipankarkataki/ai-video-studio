@@ -16,6 +16,7 @@ import time
 import uuid
 from typing import Optional
 
+from app.core import language
 from app.core import cancel
 from app.core.errors import BudgetStop
 from app.core import costs, logs
@@ -81,7 +82,8 @@ CAND_SCHEMA = {"type": "object", "properties": {"ideas": {"type": "array", "item
 def _youtube_crowding(query: str) -> dict:
     """How crowded is this idea on YouTube already? Top results for the search, with views."""
     r = youtube._get(f"{youtube.DATA_API}/search", part="snippet", q=query, type="video", maxResults=10,
-                     regionCode="IN", relevanceLanguage="hi")
+                     regionCode="US" if language.is_english() else "IN",           # EN: the channel's audience
+                     relevanceLanguage=language.current())
     ids = [i["id"]["videoId"] for i in r.get("items", []) if i.get("id", {}).get("videoId")]
     if not ids:
         return {"level": "open", "similar": []}

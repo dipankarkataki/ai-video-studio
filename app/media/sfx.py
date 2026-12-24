@@ -122,6 +122,10 @@ def _freesound(query: str) -> List[dict]:
              "page": r["url"], "download": r["previews"]["preview-hq-mp3"]} for r in res.get("results", [])]
 
 
+# Commons also holds people reading words aloud (dictionary pronunciations): never a sound effect
+SPOKEN_FILE = re.compile(r"^(LL-Q\d+|(En|De|Fr|Es|Hi|It|Ja|Nl|Pl|Pt|Ru|Sv|Zh|Ar|Bn|Ta|Te|Ur)(-[a-z]{2,5})?-)|pronunciation")
+
+
 def _commons(query: str) -> List[dict]:
     q = urllib.parse.urlencode({
         "action": "query", "format": "json", "generator": "search", "gsrnamespace": 6,
@@ -135,6 +139,8 @@ def _commons(query: str) -> List[dict]:
     for p in (res.get("query") or {}).get("pages", {}).values():
         ii = (p.get("imageinfo") or [{}])[0]
         lic = ((ii.get("extmetadata") or {}).get("LicenseShortName") or {}).get("value", "")
+        if SPOKEN_FILE.search(p["title"].replace("File:", "")):
+            continue
         if not OK_LICENCE.match(lic.strip()) or re.search(r"\b(sa|nc|nd)\b", lic, re.I) or ii.get("size", 0) > MAX_DL:
             continue  # only licences that are safe for monetised YouTube videos
         artist = re.sub(r"<[^>]+>", "", html.unescape(((ii.get("extmetadata") or {}).get("Artist") or {}).get("value", "")))

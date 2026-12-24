@@ -234,6 +234,30 @@ CATALOG: Dict[str, Entry] = {e.id: e for e in [
           _attr("app.bhim.frontdesk", "SYSTEM")),
 ]}
 AREAS = ("craft", "strategy", "studio", "hard rules")
+EN = ".en"     # "<id>.en": the English version of an instruction, used while the current video is English
+
+
+def _english_entries() -> Dict[str, Entry]:
+    """The English twins (milestone EN, app/ai/prompts_en.py): same area, lock and required blanks as the Hindi entry."""
+    from app.ai import prompts_en
+    out = {}
+    for gid, (title, where, default) in prompts_en.ENTRIES.items():
+        base = CATALOG[gid]
+        out[gid + EN] = Entry(gid + EN, title, base.area, where,
+                              base.purpose + " (English videos)", default, locked=base.locked, required=base.required,
+                              notes="Used instead of the Hindi instruction while an English video is being made.")
+    return out
+
+
+CATALOG.update(_english_entries())
+
+
+def resolve(gid: str) -> str:
+    """The id to use for `gid` in the current video's language: its English twin while an English video is made."""
+    from app.core import language
+    if language.is_english() and not gid.endswith(EN) and gid + EN in CATALOG:
+        return gid + EN
+    return gid
 
 
 # ------------------------------------------------------------------ files
@@ -277,11 +301,13 @@ def _active(data: dict) -> Optional[dict]:
 
 
 def get(gid: str, default: Optional[str] = None) -> str:
-    """The text to use now: your saved version, else the built-in one. An unknown id gives `default`."""
+    """The text to use now: your saved version, else the built-in one. An unknown id gives `default`.
+    While an English video is made, an instruction with an English twin gives the twin (see resolve)."""
     if gid not in CATALOG:
         if default is None:
             raise KeyError(gid)
         return default
+    gid = resolve(gid)
     cur = _active(_load(gid))
     text, v = (cur["text"], cur["v"]) if cur and cur.get("text") else (CATALOG[gid].default(), 0)
     if gid in (_trial.get() or {}):

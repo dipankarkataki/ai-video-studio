@@ -11,6 +11,7 @@ import shutil
 import time
 from typing import List, Optional
 
+from app.core import language
 from app.core import config, costs
 from app.studio import fixes, genres, storage
 
@@ -135,11 +136,11 @@ def review(d: dict) -> List[dict]:
                  "The final video will be noticeably " + ("shorter" if longer else "longer") + " than planned.",
                  _a("Ask for a " + ("longer" if longer else "shorter") + " draft", "POST", f"{P}/script/revise",
                     {"feedback": f"Make the script about {target:g} minutes long "
-                                 f"(≈{int(target * g['wpm'])} Hindi words); it is about {est:.1f} minutes now."}),
+                                 f"(≈{int(target * g['wpm'])} {language.NAMES[language.of_settings(s)]} words); it is about {est:.1f} minutes now."}),
                  "length")
 
-    # ---- words the Hindi voice may say wrong
-    if scenes and stage in ("script", "voice"):
+    # ---- words the Hindi voice may say wrong (an English voice reads them as they are)
+    if scenes and stage in ("script", "voice") and language.of_settings(s) != "en":
         latin = sorted({w for sc in scenes for w in LATIN_WORD.findall(sc.get("narration_hi") or "")}
                        - set((s.get("pronunciations") or {}).keys()))
         if latin:
@@ -150,7 +151,7 @@ def review(d: dict) -> List[dict]:
     # ---- free script lint: the mistakes the writer is told not to make
     if scenes and stage == "script":
         from app.studio import quality
-        lint = [x for x in quality.script_lint(script) if x["kind"] != "latin_in_speech"
+        lint = [x for x in quality.script_lint(script, language.of_settings(s)) if x["kind"] != "latin_in_speech"
                 and not (x["kind"] == "scene_length" and "long time" in x["detail"])]   # "Split them" covers long scenes
         if lint:
             lines = [f"{'Scene ' + str(x['scene']) + ': ' if x['scene'] else ''}{x['detail']}" for x in lint[:8]]
@@ -229,7 +230,7 @@ def review(d: dict) -> List[dict]:
             _tip(tips, "warn", f"Quality check: {c['name']}", c.get("detail", ""), key=f"check-{c['name']}")
     if stage == "review" and not config.CAN_BURN_SUBTITLES:
         _tip(tips, "info", "Subtitles are a separate .srt file",
-             "This computer's FFmpeg can't burn Hindi subtitles into the picture. Upload the .srt to YouTube "
+             f"This computer's FFmpeg can't burn {language.NAMES[language.of_settings(s)]} subtitles into the picture. Upload the .srt to YouTube "
              "with the video (YouTube shows it as captions).", key="srt")
     yt = final.get("youtube") or {}
     if genres.has(s.get("genre"), "kids") and stage in ("review", "done"):

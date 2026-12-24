@@ -35,6 +35,19 @@ LINT = {
     "repeated_line": ("A repeated line sounds like an error", "Never say the same line in two scenes."),
     "same_start": ("Sounds monotonous", "Do not start several sentences in a row with the same word."),
 }
+# EN: the rules an English video learns where its wording differs; its script lessons are kept apart ("script.en"),
+# so a Hindi habit ("write English words in Devanagari") never reaches an English script, nor the other way round
+LINT_EN = {
+    "digits_in_speech": ("The voice misreads digits", "Write every number as spoken English words, never as digits."),
+    "wrong_script": ("The English voice can't read Devanagari", "Write every word in English (Latin letters); names "
+                     "from other languages in plain Roman letters."),
+}
+
+
+def _area(area: str) -> str:
+    """Script lessons are learned and used per language; other areas (pictures) are the same in every language."""
+    from app.core import language
+    return area + ".en" if area == "script" and language.is_english() else area
 
 
 def _file():
@@ -74,7 +87,7 @@ def _count(rows: List[dict], area: str, key: str, where: str, example: str, mist
     """Add one occurrence. Returns the record when this occurrence switched its rule on."""
     r = next((x for x in rows if x["area"] == area and x["key"] == key), None)
     if not r:
-        why, how = LINT.get(key, (reason, correct))
+        why, how = (LINT_EN if area.endswith(".en") and key in LINT_EN else LINT).get(key, (reason, correct))
         r = {"id": uuid.uuid4().hex[:10], "area": area, "key": key, "source": source, "mistake": mistake or key.replace("_", " "),
              "reason": why, "correct": how, "count": 0, "after_rule": 0, "rule": "none", "where": []}
         rows.append(r)
@@ -99,11 +112,12 @@ def _tell(slug: str, new: List[dict]) -> None:
 def from_script(d: dict) -> None:
     """Count this draft's mistakes (once per video each). Never raises: learning never stops a video."""
     try:
+        from app.core import language
         from app.studio import quality
-        with _lock:
+        with _lock, language.using(language.of_settings(d.get("settings"))):
             rows = _load()
-            new = [r for x in quality.script_lint(d.get("script")) if x["kind"] in LINT
-                   for r in [_count(rows, "script", x["kind"], d["slug"], x["detail"])] if r]
+            new = [r for x in quality.script_lint(d.get("script")) if x["kind"] in LINT or x["kind"] in LINT_EN
+                   for r in [_count(rows, _area("script"), x["kind"], d["slug"], x["detail"])] if r]
             _save(rows)
         _tell(d["slug"], new)
     except Exception as e:  # noqa: BLE001
@@ -114,10 +128,13 @@ def from_redo(area: str, slug: str, comment: str) -> None:
     """The creator asked for a redo and said why: the same request three times becomes a rule."""
     try:
         from app.bhim import skillbook
+        from app.core import language
         from app.studio import playbook
         text = skillbook.lint(comment)
         if not text:
             return                              # too short, too long, or not safe to put in a prompt
+        with language.using(language.of_project(slug)):
+            area = _area(area)
         with _lock:
             rows = _load()
             same = next((x for x in rows if x["area"] == area and x["source"] == "creator"
@@ -132,6 +149,7 @@ def from_redo(area: str, slug: str, comment: str) -> None:
 
 
 def for_prompt(area: str) -> str:
+    area = _area(area)
     try:
         with _lock:
             rules = sorted((x for x in _load() if x["area"] == area and x["rule"] == "on"), key=lambda x: -x.get("last", 0))

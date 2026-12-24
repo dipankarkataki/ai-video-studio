@@ -4,6 +4,7 @@ from typing import Dict, List, Optional
 from fastapi import File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
+from app.core import language
 from app.studio import channels, characters, world
 from app.studio import genres
 from app.ai import voices
@@ -33,6 +34,7 @@ class ChannelDraft(BaseModel):
     name: str = Field(min_length=1)
     handle: str = ""
     notes: str = ""
+    language: Optional[str] = Field(None, pattern="^(hi|en)$")   # EN: the language chosen in the form
 
 
 def _ch(cid: str) -> dict:
@@ -92,7 +94,8 @@ def channel_media_remove(cid: str, kind: str):
 @router.post("/api/channels/draft")
 def draft_channel(body: ChannelDraft):
     try:
-        return channels.draft_with_ai(body.name, body.handle, body.notes)
+        with language.using(body.language):          # None: the browser channel's language, as for any page
+            return channels.draft_with_ai(body.name, body.handle, body.notes)
     except Exception as e:  # noqa: BLE001
         raise HTTPException(502, f"Couldn't draft the profile: {str(e)[:200]}")
 

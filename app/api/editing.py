@@ -5,6 +5,7 @@ from typing import List, Optional
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
+from app.core import language
 from app.studio import dialogue
 from app import pipeline
 from app.studio import assets, lines, speech_check, storage, takes
@@ -140,13 +141,15 @@ class TitlePreview(BaseModel):
 @router.post("/api/projects/{slug}/title-card/preview")
 def title_card_preview(slug: str, body: TitlePreview):
     d = _load(slug)
-    if not titlecard.available():
-        raise HTTPException(409, "Hindi text can't be drawn on this computer - install FriBiDi: brew install fribidi")
     sc = d.get("script") or {}
+    title = body.text.strip() or sc.get("title_hi") or d["topic"]
+    if not titlecard.available(title):
+        raise HTTPException(409, "Hindi text can't be drawn on this computer - install FriBiDi: brew install fribidi")
     shots = storage.all_shots(d) if sc else []
     bg = next((storage.project_dir(slug) / s["image"].split("?")[0] for s in shots if s.get("image")), None)
+    english = language.of_settings(d.get("settings")) == language.ENGLISH       # EN: no English line under an English title
     with frame.use(frame.of(d)):
-        out = titlecard.preview(body.text.strip() or sc.get("title_hi") or d["topic"], sc.get("title_en", ""),
+        out = titlecard.preview(title, "" if english else sc.get("title_en", ""),
                                 d["settings"].get("genre", ""), bg, storage.project_dir(slug) / "work")
     return {"url": f"/files/{slug}/work/{out.name}?v={int(time.time())}",
             "font": titlecard.style(d["settings"].get("genre", ""))["font_name"]}

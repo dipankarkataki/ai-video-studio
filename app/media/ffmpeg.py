@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from app.core.config import (BURN_SUBTITLES, FFMPEG, FFPROBE, FONTS_DIR, FPS, SUBTITLE_FONT_NAME,
-                     TITLE_FONT_FILE, pillow_can_shape_devanagari)
+                     TITLE_FONT_FILE, pillow_can_shape_devanagari, can_draw_text, text_layout)  # noqa: F401 (re-exported)
 from app.media import frame
 
 V_ENC = ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(FPS)]
@@ -405,16 +405,19 @@ def keep_ranges(src: Path, ranges: List[Tuple[float, float]], dst: Path) -> None
          *V_ENC, *A_ENC, "-movflags", "+faststart", str(dst)])
 
 
-def mix_music(video: Path, music: Path, dst: Path, music_volume: float = 0.18, mastered: bool = False) -> None:
+def mix_music(video: Path, music: Path, dst: Path, music_volume: float = 0.18, mastered: bool = False,
+              swell: Optional[str] = None) -> None:
     """Loop background music under the narration (about 10 dB under the voice at the default level) and dip it
     gently (~3 dB) while someone speaks - it stays audible, the narrator stays clearly on top.
     music_volume is relative: 0.18 (the default) = the reference level; 0.36 = 6 dB louder; 0 = off.
-    mastered=True also levels the mix as master() does, in the same pass (one sound encode less, same result)."""
+    mastered=True also levels the mix as master() does, in the same pass (one sound encode less, same result).
+    swell: a volume expression over time (app/media/swell.py) that raises the music in the pauses of intense scenes."""
     total = duration(video)
     gain = max(0.0, music_volume / 0.18)
     fc = (f"[0:a]asplit=2[voice][sc];"
           f"[1:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I={MUSIC_LUFS}:TP=-4:LRA=15,aresample=48000,"
-          f"volume={gain:.3f},afade=t=in:d=2,afade=t=out:st={max(0, total - 3):.2f}:d=3[m];"
+          f"volume={gain:.3f}," + (f"volume='{swell}':eval=frame," if swell else "")
+          + f"afade=t=in:d=2,afade=t=out:st={max(0, total - 3):.2f}:d=3[m];"
           f"[m][sc]{DUCK}[duck];"
           f"[voice][duck]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
           f"alimiter=limit=0.94:level=disabled{',' + MASTER_FILTER if mastered else ''}[a]")
@@ -489,12 +492,12 @@ def make_srt(scenes: List[dict], dst: Path, offset: float = 0.0, offset_from: fl
 # ---------------------------------------------------------------- thumbnail text
 
 def thumbnail_with_text(bg: Path, text: str, dst: Path, size=(1280, 720)) -> bool:
-    """Draw Hindi text on the thumbnail. Needs Devanagari shaping (Pillow+raqm or ffmpeg+libass).
+    """Draw the title on the thumbnail. Hindi needs Devanagari shaping (Pillow+raqm or ffmpeg+libass); English doesn't.
     Landscape: left side, vertically centred. Portrait (Instagram/Status): centred, in the lower-middle,
     clear of the app's top/bottom bars."""
     W, H = size
     portrait = H > W
-    if pillow_can_shape_devanagari():
+    if can_draw_text(text):           # EN: English lettering needs no Devanagari shaping
         from PIL import Image, ImageDraw, ImageFont
         img = Image.open(bg).convert("RGB").resize(size)
         draw = ImageDraw.Draw(img)
@@ -503,7 +506,7 @@ def thumbnail_with_text(bg: Path, text: str, dst: Path, size=(1280, 720)) -> boo
         maxw = W * (0.86 if portrait else 0.48)
         room = H * (0.60 if portrait else 0.88)
         while True:
-            font = ImageFont.truetype(str(TITLE_FONT_FILE), fs, layout_engine=ImageFont.Layout.RAQM)
+            font = ImageFont.truetype(str(TITLE_FONT_FILE), fs, layout_engine=text_layout())
             words, lines, cur = text.split(), [], ""
             for w in words:
                 trial = (cur + " " + w).strip()

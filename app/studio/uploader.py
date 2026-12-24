@@ -3,7 +3,7 @@
 The destination: the project's channel profile → its linked YouTube channel; else the only connected channel.
 Resumable upload in 8 MB chunks (an interrupted upload continues where it stopped; Stop works between chunks),
 then the custom thumbnail. Every upload declares altered/synthetic content (AI voice and pictures), sets the
-language to Hindi, made-for-kids from the genre, the category, and privacy: private, unlisted, public or scheduled.
+language to the video's own (Hindi or English), made-for-kids from the genre, the category, and privacy: private, unlisted, public or scheduled.
 
 Note: YouTube locks uploads from API projects that haven't passed its free compliance audit to PRIVATE.
 After the audit (YouTube API Services form) public and scheduled uploads work as chosen.
@@ -15,6 +15,7 @@ from typing import Optional
 
 import requests
 
+from app.core import language
 from app.core import cancel
 from app.studio import channels, genres, storage, youtube
 
@@ -95,12 +96,14 @@ def upload(slug: str, privacy: str = "private", publish_at: Optional[str] = None
     if not dest["can_upload"]:
         raise RuntimeError(f"Reconnect '{dest['title']}' on the Grow page to allow uploading")
     pdir = storage.project_dir(slug)
+    spoken = language.of_settings(d["settings"])      # EN: "hi" or "en" - captions, audio and the Short's link line
     key = f"short-{short}" if short else "video"
     if short:
         s = (f.get("shorts") or [])[short - 1]
         file = pdir / s["file"].split("?")[0]
         title = s["title_hi"][:95] + (" #shorts" if "#short" not in s["title_hi"].lower() else "")
-        description = f"{s['title_hi']}\n\n▶ पूरा वीडियो देखें: {meta.get('title', '')}\n\n#shorts"
+        watch = "▶ Watch the full video" if spoken == language.ENGLISH else "▶ पूरा वीडियो देखें"
+        description = f"{s['title_hi']}\n\n{watch}: {meta.get('title', '')}\n\n#shorts"
     else:
         file = pdir / f["video"].split("?")[0]
         title, description = meta.get("title", "")[:100], meta.get("full_description") or meta.get("description", "")
@@ -118,7 +121,8 @@ def upload(slug: str, privacy: str = "private", publish_at: Optional[str] = None
         status["publishAt"] = when.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
     body = {"snippet": {"title": _plain(title), "description": _plain(description[:5000]), "tags": fit_tags(meta.get("tags")),
                         "categoryId": _category(meta, d["settings"].get("genre", "")),
-                        "defaultLanguage": "hi", "defaultAudioLanguage": "hi"}, "status": status}
+                        # EN: the video's own language ("hi" for every video made before EN)
+                        "defaultLanguage": spoken, "defaultAudioLanguage": spoken}, "status": status}
 
     token = youtube._access(dest["id"])
     total = file.stat().st_size

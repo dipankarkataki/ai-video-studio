@@ -70,6 +70,10 @@ from app.pipeline.talking import (  # noqa: F401
     make_talking_clip,
     use_talking_clip,
 )
+from app.pipeline.narrator import (  # noqa: F401
+    make_narrator_clips,
+    use_narrator_circle,
+)
 from app.pipeline.clips import (  # noqa: F401
     _animate,
     _render_clip,

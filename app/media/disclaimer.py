@@ -11,7 +11,8 @@ import uuid
 from pathlib import Path
 from typing import Optional
 
-from app.core.config import FPS, ROOT
+from app.core import language
+from app.core.config import FPS, ROOT, text_layout
 from app.media import frame
 from app.media import ffmpeg as media
 
@@ -48,14 +49,14 @@ def render(hi: str, en: str, genre: str, dst: Path, background: Optional[Path] =
     d = ImageDraw.Draw(bg)
     size = 58
     while size > 34:
-        font = ImageFont.truetype(str(font_path), size, layout_engine=ImageFont.Layout.RAQM)
+        font = ImageFont.truetype(str(font_path), size, layout_engine=text_layout())
         lines = _wrap(d, hi, font, int(WIDTH * 0.74))
         if len(lines) <= 6:
             break
         size -= 4
     step = int(size * 1.45)
-    small = ImageFont.truetype(str(font_path), 28, layout_engine=ImageFont.Layout.RAQM)
-    head = ImageFont.truetype(str(font_path), 30, layout_engine=ImageFont.Layout.RAQM)
+    small = ImageFont.truetype(str(font_path), 28, layout_engine=text_layout())
+    head = ImageFont.truetype(str(font_path), 30, layout_engine=text_layout())
     total = 60 + step * len(lines) + 70
     y = (HEIGHT - total) // 2
     label = "DISCLAIMER"
@@ -64,7 +65,7 @@ def render(hi: str, en: str, genre: str, dst: Path, background: Optional[Path] =
     for ln in lines:
         d.text(((WIDTH - d.textlength(ln, font=font)) / 2, y), ln, font=font, fill=(245, 245, 245))
         y += step
-    en_lines = _wrap(d, en, small, int(WIDTH * 0.8))
+    en_lines = _wrap(d, en, small, int(WIDTH * 0.8)) if en else []
     y += 24
     for ln in en_lines:
         d.text(((WIDTH - d.textlength(ln, font=small)) / 2, y), ln, font=small, fill=(170, 170, 180))
@@ -98,7 +99,12 @@ def make(d: dict, work: Path, voice_on: bool = True) -> Path:
     text = policy.disclaimer(d)
     shots = storage.all_shots(d) if d.get("script") else []
     first = next((storage.project_dir(d["slug"]) / s["image"].split("?")[0] for s in shots if s.get("image")), None)
-    png = render(text["short_hi"], text["short_en"], (d.get("settings") or {}).get("genre", ""), work / "disclaimer.png", first)
+    english = language.of_settings(d.get("settings")) == language.ENGLISH
+    if english:   # EN: one English line on screen, never spoken (decision EN-D3: a spoken disclaimer loses viewers)
+        png = render(text["short_en"], "", (d.get("settings") or {}).get("genre", ""), work / "disclaimer.png", first)
+        voice_on = False
+    else:
+        png = render(text["short_hi"], text["short_en"], (d.get("settings") or {}).get("genre", ""), work / "disclaimer.png", first)
     audio = narration(text["short_hi"], (d.get("settings") or {}).get("voice") or "Kore") if voice_on else None
     secs = max(2.5, (media.duration(audio) + 0.6) if audio else 3.0)
     dst = work / "disclaimer.mp4"

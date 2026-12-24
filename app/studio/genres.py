@@ -167,8 +167,10 @@ def has(genre: str, gid: str) -> bool:
 
 
 def _about(gid: str) -> str:
-    """One-sentence description of a genre (the first sentence of its script guide)."""
-    return GENRES[gid]["script"].split(".")[0] + "."
+    """One-sentence description of a genre (the first sentence of its script guide), in the current video's language."""
+    from app.core import language
+    about = GENRES[gid]["script"].split(".")[0] + "."
+    return english_guide(about) if language.is_english() else about
 
 
 def get(genre: str) -> dict:
@@ -184,7 +186,23 @@ def get(genre: str) -> dict:
             g[k] = (f"A blend of {names}. Main: {g[k]} " if k == "script" else f"{g[k]} ") + " ".join(
                 f"Also bring in {GENRES[x]['label'].split(' ', 1)[-1]}: {GENRES[x][k]}" for x in ids[1:])
         g["mix"] = ids
+    from app.core import language
+    if language.is_english():                 # EN: the same guide, for a video told in English
+        g["script"] = english_guide(g["script"])            # (the "about" line is already English: _about)
     return g
+
+
+_ENGLISH_GUIDE = (("A Hindi horror story", "A horror story"), ("Rich but easy-to-follow Hindi.", "Rich but easy-to-follow English."),
+                  ("family-friendly Hindi comedy", "family-friendly comedy"), ("Very simple Hindi words", "Very simple English words"),
+                  ("Gripping Hindi drama", "Gripping drama"), ("('पुराणों के अनुसार…')", "('According to the Puranas…')"),
+                  ("('आप')", "('you')"), ("('इस कहानी से हमें सीख मिलती है…')", "('And so this story teaches us…')"))
+
+
+def english_guide(text: str) -> str:
+    """A genre's writing guide for an English video (it names Hindi in a few genres)."""
+    for old, new in _ENGLISH_GUIDE:
+        text = text.replace(old, new)
+    return text
 
 
 def default_voice(genre: str) -> str:

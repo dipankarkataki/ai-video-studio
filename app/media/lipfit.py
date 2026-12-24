@@ -15,6 +15,7 @@ RATE = 16000
 HOP = 160                       # one analysis step = 10 ms
 SLOWEST, FASTEST = 0.55, 1.8    # how much the picture may be slowed or hurried at any moment
 GOOD_SCORE = 0.7                # below this the lips should be checked by eye
+PAUSE = 0.3                     # a silence this long in our recording: the mouth waits for the voice
 
 
 def sound(path: Path, start: float = 0.0, seconds: Optional[float] = None) -> np.ndarray:
@@ -97,6 +98,15 @@ def _align(ours: np.ndarray, theirs: np.ndarray) -> np.ndarray:
     return np.array([np.median(x) for x in found])
 
 
+def _spoken(y: np.ndarray) -> Tuple[int, int]:
+    """(first, end) step of the clip's sound that holds speech, without the silence before and after it."""
+    level = loudness(y)
+    loud = np.flatnonzero(level > 0.05 * float(np.percentile(level, 98)))
+    if not len(loud):
+        return 0, len(level)
+    return max(0, int(loud[0]) - 3), min(len(level), int(loud[-1]) + 8)
+
+
 def mapping(ours: np.ndarray, theirs: np.ndarray, speech: Tuple[float, float]) -> np.ndarray:
     """The clip's time (seconds) to show at every 10 ms of our recording. `speech` = where in our recording the
     character talks; before and after it the clip simply runs on at its own speed."""
@@ -104,13 +114,21 @@ def mapping(ours: np.ndarray, theirs: np.ndarray, speech: Tuple[float, float]) -
     count = int(np.ceil(len(ours) / HOP))
     a = min(max(0, int(speech[0] / step)), count - 2)
     b = max(a + 2, min(int(np.ceil(speech[1] / step)), count))
-    want = _align(_features(ours[a * HOP:b * HOP]), _features(theirs))
+    mine = _features(ours[a * HOP:b * HOP])
+    talking = np.ones(len(mine), dtype=bool)
+    for start, end in quiet_stretches(ours[a * HOP:b * HOP], PAUSE):    # the model often speaks straight through these
+        talking[int(start / step):int(end / step)] = False
+    if talking.sum() < 2:
+        talking[:] = True
+    lo, hi = _spoken(theirs)
+    want = _align(mine[talking], _features(theirs)[lo:hi]) + lo
     if len(want) > 17:
         want = np.convolve(np.pad(want, 8, mode="edge"), np.ones(17) / 17, mode="valid")
-    inside = [float(want[0])]
+    path = [float(want[0])]
     for v in want[1:]:
-        inside.append(float(np.clip(v, inside[-1] + SLOWEST, inside[-1] + FASTEST)))
-    inside = np.array(inside) * step
+        path.append(float(np.clip(v, path[-1] + SLOWEST, path[-1] + FASTEST)))
+    # in a pause the picture holds; otherwise it follows the path
+    inside = np.array(path)[np.maximum(np.cumsum(talking) - 1, 0)] * step
     before = inside[0] - step * np.arange(a, 0, -1)
     after = inside[-1] + step * np.arange(1, count - a - len(inside) + 1)
     return np.clip(np.concatenate([before, inside, after]), 0, len(theirs) / RATE)

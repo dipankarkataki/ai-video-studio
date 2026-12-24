@@ -105,7 +105,7 @@ function castCard() {
     const n = sc.scenes.filter((s) => beatsOf(s).some((b) => b.speaker === c.id)).length;
     return `<div class="cast-row" data-cid="${esc(c.id)}"><b>🎭 ${esc(c.name)}</b>
       <span class="meta">${esc([c.gender, c.age, c.personality].filter(Boolean).join(" · "))}</span>
-      <div class="row" style="gap:6px"><select class="cast-sel grow">${c.voice ? "" : `<option value="">(cast automatically when recording)</option>`}${voiceOptions(c.voice || "", data.settings.genre)}</select>
+      <div class="row" style="gap:6px"><select class="cast-sel grow">${c.voice ? "" : `<option value="">(cast automatically when recording)</option>`}${voiceOptions(c.voice || "", data.settings.genre, videoLang(data.settings))}</select>
         <button type="button" class="small cast-hear">▶ Hear</button>
         <button type="button" class="small primary cast-use" ${busy() ? "disabled" : ""}>${recorded ? `Use & re-record ${n} scene${n > 1 ? "s" : ""}` : "Use"}</button></div>
       ${c.voice_why ? `<div class="meta">${esc(c.voice_why)}</div>` : ""}</div>`;

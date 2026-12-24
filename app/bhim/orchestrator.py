@@ -3,6 +3,7 @@ Assemble → Deliver. BHIM is the single point of contact; agents only talk to e
 import json
 import re
 
+from app.core import language
 from app.studio import revive
 from app.ai import english
 from app.studio import policy
@@ -635,6 +636,7 @@ class Orchestrator:
                                duration_min=None if script_text else float(args.get("duration_min") or (ch or {}).get("duration_min") or 3),
                                genre=g, channel_id=ch["id"] if ch else None,
                                language_style=(ch or {}).get("language_style") or "conversational",
+                               language=language.of_channel(ch) if ch else None,      # EN: the channel's language
                                audience=args.get("audience") or (ch or {}).get("audience", ""), notes=args.get("notes", ""),
                                voice=args.get("voice") if _valid_voice(args.get("voice")) else
                                ((ch or {}).get("voice") if _valid_voice((ch or {}).get("voice")) else genres.default_voice(g)),

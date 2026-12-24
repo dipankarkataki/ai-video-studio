@@ -8,6 +8,8 @@ Atmosphere is at most two quiet layers: a vignette (dark corners) and film grain
 import re
 from typing import List
 
+from app.core import language
+
 NAMES = {"dissolve": "cross dissolve", "black": "fade through black", "white": "fade through white"}
 LAYERS = {"vignette": "vignette", "grain": "film grain"}
 
@@ -17,17 +19,32 @@ _DIVINE_EN = r"\b(divine (light|vision|apparition|revelation)|celestial (light|v
 # a jump in time, said at the start of the scene's narration
 _TIME_JUMP_HI = ("अगली सुबह", "अगले दिन", "अगली रात", "के बाद", "महीने बीत", "महीने गुज़र", "साल बीत", "दिन बीत", "फिर एक", "दूसरी रात",
                  "तीसरी रात", "चौथी रात", "कुछ दिन बाद")
+# EN: the same cues in an English narration (matched in lower case)
+_FLASHBACK_SAID_EN = ("years ago", "years earlier", "years before", "centuries ago", "long ago", "in a dream",
+                      "she dreamed", "he dreamed", "she remembered", "he remembered")
+_TIME_JUMP_SAID_EN = ("the next morning", "the next day", "the next night", "the following", "days later", "weeks later",
+                      "months later", "years later", "a week later", "a month later", "the second night",
+                      "the third night", "by morning", "a few days later")
 _DARK_EN = r"\b(horror|eerie|haunted|ghost|corpse|sinister|ominous|terrifying|creepy)\b"
 _DARK_GENRES = ("horror", "mystery")
 _OPENING = 60          # characters of narration in which a time cue counts as how the scene begins
 
 
 def _opening(sc: dict) -> str:
-    return (sc.get("narration_hi") or "")[:_OPENING]
+    text = (sc.get("narration_hi") or "")[:_OPENING]
+    return text.lower() if language.is_english() else text
+
+
+def _flashback_words() -> tuple:
+    return _FLASHBACK_SAID_EN if language.is_english() else _FLASHBACK_HI
+
+
+def _time_jump_words() -> tuple:
+    return _TIME_JUMP_SAID_EN if language.is_english() else _TIME_JUMP_HI
 
 
 def is_flashback(sc: dict) -> bool:
-    return any(w in _opening(sc) for w in _FLASHBACK_HI) or bool(re.search(_FLASHBACK_EN, sc.get("visual_en") or "", re.I))
+    return any(w in _opening(sc) for w in _flashback_words()) or bool(re.search(_FLASHBACK_EN, sc.get("visual_en") or "", re.I))
 
 
 def transitions(scenes: List[dict]) -> List[str]:
@@ -39,7 +56,7 @@ def transitions(scenes: List[dict]) -> List[str]:
             kind = "black"          # the hook ends on a beat; with a cold open the intro plays right here
         elif is_flashback(nxt) or re.search(_DIVINE_EN, nxt.get("visual_en") or "", re.I):
             kind = "dissolve" if out[-1] == "white" else "white"
-        elif i == len(scenes) - 2 or any(w in _opening(nxt) for w in _TIME_JUMP_HI):
+        elif i == len(scenes) - 2 or any(w in _opening(nxt) for w in _time_jump_words()):
             kind = "black"
         else:
             kind = "dissolve"

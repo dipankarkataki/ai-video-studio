@@ -16,6 +16,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional
 
+from app.core import language
 from app.core import costs, logs
 from app.studio import genres, growth, youtube, guidelines
 
@@ -34,6 +35,37 @@ QUERIES: Dict[str, List[str]] = {
     "motivational": ["मोटिवेशनल कहानी", "प्रेरणादायक कहानी"],
     "drama": ["हिंदी ड्रामा कहानी", "emotional story hindi"],
 }
+# EN: what an English-speaking audience types, read on YouTube in the US and in English (decision for Third Eye Lore)
+QUERIES_EN: Dict[str, List[str]] = {
+    "devotional": ["hindu mythology stories", "mythology explained"],
+    "educational": ["interesting facts explained", "how it works explained"],
+    "history": ["ancient history mysteries", "history story documentary"],
+    "horror": ["scary folklore stories", "horror story animated"],
+    "mystery": ["unsolved mystery explained", "murder mystery story"],
+    "fantasy": ["mythical creatures explained", "fantasy story animated"],
+    "scifi": ["sci fi short story", "future story animated"],
+    "comedy": ["funny animated story", "comedy short story"],
+    "kids": ["bedtime stories for kids", "moral stories for kids"],
+    "motivational": ["motivational story", "inspirational life story"],
+    "drama": ["emotional story animated", "drama story"],
+}
+FORMATS_EN: Dict[str, str] = {
+    "ai_drama": "AI drama story",
+    "micro_drama": "micro drama episode",
+    "ai_story": "AI animated story",
+}
+REGION = {"hi": ("IN", "hi", "India", "Hindi"), "en": ("US", "en", "US", "English")}
+
+
+def _region() -> tuple:
+    """(regionCode, relevanceLanguage, place, language) for the current channel's language."""
+    return REGION[language.current()]
+
+
+def _file() -> str:
+    return "demand.json" if language.current() == "hi" else f"demand-{language.current()}.json"
+
+
 FORMATS: Dict[str, str] = {           # emerging formats watched beside the genres
     "ai_drama": "AI drama hindi",
     "micro_drama": "micro drama hindi episode",
@@ -48,7 +80,7 @@ def _iso(dt: datetime) -> str:
 
 def _window(q: str, after: datetime, before: datetime, n: int = 25, supply: Optional[dict] = None) -> List[dict]:
     r = youtube._get(f"{youtube.DATA_API}/search", part="snippet", q=q, type="video", order="viewCount",
-                     maxResults=n, regionCode="IN", relevanceLanguage="hi",
+                     maxResults=n, regionCode=_region()[0], relevanceLanguage=_region()[1],
                      publishedAfter=_iso(after), publishedBefore=_iso(before))
     if supply is not None:   # how many videos YouTube found for it in the window (approximate) = supply
         supply["total"] = int((r.get("pageInfo") or {}).get("totalResults") or 0)
@@ -106,23 +138,25 @@ def scan(say=None) -> dict:
     now = datetime.now(timezone.utc)
     m30, m60 = now - timedelta(days=30), now - timedelta(days=60)
     out = {"at": time.time(), "genres": {}, "formats": {}}
-    for i, (gid, qs) in enumerate(QUERIES.items()):
+    english = language.is_english()
+    queries, formats = (QUERIES_EN, FORMATS_EN) if english else (QUERIES, FORMATS)
+    for i, (gid, qs) in enumerate(queries.items()):
         if not genres.is_valid(gid):
             continue
-        say(f"Reading YouTube for {genres.get(gid)['label']} ({i + 1}/{len(QUERIES)})…")
+        say(f"Reading YouTube for {genres.get(gid)['label']} ({i + 1}/{len(queries)})…")
         sup = {}
         cur = _window(qs[0], m30, now, supply=sup)
         prev = _window(qs[0], m60, m30, n=15)
         out["genres"][gid] = {"query": qs[0], **_stats(cur, prev, sup.get("total", 0))}
     _rank(out["genres"])
-    for k, q in FORMATS.items():
+    for k, q in formats.items():
         say(f"Checking emerging format: {q}…")
         sup = {}
         out["formats"][k] = {"query": q, **_stats(_window(q, m30, now, supply=sup), [], sup.get("total", 0))}
-    say("Reading India's most-popular chart…")
+    say(f"Reading {_region()[2]}'s most-popular chart…" if not english else "Reading the US most-popular chart…")
     try:
         chart = youtube._get(f"{youtube.DATA_API}/videos", part="snippet,statistics", chart="mostPopular",
-                             regionCode="IN", maxResults=50)
+                             regionCode=_region()[0], maxResults=50)
         out["chart"] = [{"id": x["id"], "title": x["snippet"]["title"], "channel": x["snippet"]["channelTitle"],
                          "views": int(x["statistics"].get("viewCount", 0))} for x in chart.get("items", [])]
     except Exception as e:  # noqa: BLE001
@@ -130,7 +164,7 @@ def scan(say=None) -> dict:
         out["chart"] = []
     say("The market analyst is reading the numbers…")
     out["analysis"] = analyse(out)
-    growth._write("demand.json", out)
+    growth._write(_file(), out)
     return out
 
 
@@ -187,7 +221,7 @@ def analyse(d: dict) -> dict:
 
 
 def demand() -> dict:
-    return growth._read("demand.json", {}) or {}
+    return growth._read(_file(), {}) or {}
 
 
 def for_prompt() -> str:
@@ -199,4 +233,4 @@ def for_prompt() -> str:
     lines = [f"- {g['genre']}: {g['status']} ({g['evidence']['reasoning'][:160]}); overdone: "
              f"{'; '.join(g['overdone'][:4])}; fresh: {'; '.join(g['fresh_angles'][:3])}" for g in a.get("genres", [])]
     lines += [f"- emerging format {e['format']}: {e['why_it_works'][:160]}" for e in a.get("emerging", [])]
-    return "YOUTUBE DEMAND MAP (last 30 days, India, Hindi):\n" + "\n".join(lines)
+    return f"YOUTUBE DEMAND MAP (last 30 days, {_region()[2]}, {_region()[3]}):\n" + "\n".join(lines)

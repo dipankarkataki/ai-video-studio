@@ -29,7 +29,19 @@ LANGUAGE_STYLES = {
                 "where that sounds more natural. Write English words in Latin script.",
     "shuddh": "Formal, documentary-style शुद्ध हिंदी with rich vocabulary, still easy to follow "
               "when heard aloud.",
+    # English (milestone EN): the video's language follows its style (app/core/language.py)
+    "global_english": "Clear, warm, spoken English for viewers around the world: grade-8 words, short sentences, talk "
+                      "to the viewer as 'you'. No slang that only one country uses. A name or term from another "
+                      "language is said once, then explained in plain words.",
+    "storyteller_english": "Rich, atmospheric spoken English, like a campfire storyteller or a great audiobook "
+                           "narrator: vivid images and rhythm, still easy to follow when heard once.",
 }
+
+
+def style_text(language_style: str) -> str:
+    """The wording of a script style; an unknown style gets the default style of the current video's language."""
+    from app.core import language
+    return LANGUAGE_STYLES.get(language_style) or LANGUAGE_STYLES[language.style_for(language.current())]
 
 
 def _config(system: str, effort: str, **kw) -> types.GenerateContentConfig:
@@ -80,6 +92,8 @@ def _json(system: str, user: str, schema: dict, effort: str = "high", max_tokens
 
 
 def _json_once(system: str, user: str, schema: dict, effort: str, max_tokens: int) -> dict:
+    from app.core import language
+    schema = language.localize(schema)       # EN: an English video's *_hi fields are described in English
     if frame.vertical() and "Always 16:9." in (described := json.dumps(schema)):     # the script's visual style
         schema = json.loads(described.replace("Always 16:9.", "Always vertical 9:16."))
     resp = _generate(user, system, effort, response_mime_type="application/json",
@@ -95,6 +109,23 @@ def _json_once(system: str, user: str, schema: dict, effort: str, max_tokens: in
     answer = json.loads(text)
     shape.check(answer, schema)
     return answer
+
+
+def _general_audience() -> str:
+    from app.core import language
+    return language.pick("general Indian YouTube audience", "general English-speaking YouTube audience around the world")
+
+
+def _spoken_name() -> str:
+    from app.core import language
+    return language.name()
+
+
+def _own_style(language_style: str) -> str:
+    """The creator's own script: an unknown style says nothing for a Hindi video (as before), the English default
+    for an English one."""
+    from app.core import language
+    return LANGUAGE_STYLES[language.style_for(language.ENGLISH)] if language.is_english() else ""
 
 
 # ================================================================ research
@@ -196,7 +227,7 @@ BRIEF_SYSTEM = (
 def research(topic: str, duration_min: float, audience: str, notes: str = "",
              previous: Optional[dict] = None, feedback: str = "") -> dict:
     user = (f"Research the topic: {topic}\n"
-            f"Video audience: {audience or 'general Indian YouTube audience'}; target runtime: {duration_min} minutes.\n")
+            f"Video audience: {audience or _general_audience()}; target runtime: {duration_min} minutes.\n")
     if notes:
         user += f"Creator's notes: {notes}\n"
     if previous:
@@ -377,11 +408,14 @@ ATTENTION - written for YouTube, where viewers leave in seconds (follow THE CONT
     know why to stay;
   * the first sentence is at most 12 words. Never start with "पिछले वीडियो में", "पिछले भाग में" or what was covered
     before, even when the creator's outline begins that way; say it later, in one short line, only if it is needed;
-  * scene 1 is short (15-25 seconds) and ends on an open question.
+  * scene 1 is short (15-25 seconds) and ends with something unresolved (an event or a warning, not a question).
 - Follow THE BEAT SHEET when one is given: each marker is a real turn in the story at about that time.
 - Plant open loops early ("लेकिन उस रात जो हुआ, वो किसी ने नहीं सोचा था…") and pay them off later.
-- Every 45-90 seconds a re-hook: a reveal, twist, new question or raised stakes. No scene without a reason to
-  continue to the next one; end scenes on a small cliffhanger or question.
+- Every 45-90 seconds a re-hook: a reveal, a twist or raised stakes. No scene without a reason to continue to the
+  next one; end scenes on a small cliffhanger - something that happens or is said, rarely a question.
+- QUESTIONS ARE RARE: at most 1 spoken line in 8 ends in '?', never two in a row, and no run of question and answer
+  (कौन? कहाँ? क्या? क्यों? कैसे?). Say it as a statement, an order, an accusation or an action instead:
+  not 'अम्मा कहाँ हैं?' but 'अम्मा का बिस्तर ख़ाली है।'
 - Cut filler: no repetition, no recaps, no slow throat-clearing. Vary rhythm: short punchy lines between longer ones.
 - Keep the speed after the cold open: scene 2 carries the story on. No disclaimer in the narration unless the
   creator's notes ask for one (the studio adds its own), and then one short sentence. No block of family history or
@@ -471,7 +505,7 @@ def generate_script(topic: str, duration_min: float, language_style: str, audien
     # A fresh draft asks for the corrected amount when the AI has been writing too long/short (learned, free); a rewrite
     # follows the creator's feedback instead.
     words = target_words if previous else calibration.words_to_ask(target_words, genre)
-    style = LANGUAGE_STYLES.get(language_style, LANGUAGE_STYLES["conversational"])
+    style = style_text(language_style)
     # Fixed text first (the same for every script of this channel and genre), so the AI can reuse it at the cached price;
     # everything that changes with this video (topic, length, notes, research, feedback) comes after it.
     user = (
@@ -491,14 +525,14 @@ def generate_script(topic: str, duration_min: float, language_style: str, audien
     if g["fiction"]:
         user += ("This is an ORIGINAL FICTIONAL story/script for this genre. Invent characters and events freely, "
                  "but don't present fiction as real news or history, and never use real living people.\n")
-    user += (f"Audience: {audience or ('children aged 4-10' if g['id'] == 'kids' else 'general Indian YouTube audience')}\n"
+    user += (f"Audience: {audience or ('children aged 4-10' if g['id'] == 'kids' else _general_audience())}\n"
              f"Language style: {style}\n")
     if channel_brief:
         user += "\n" + channel_brief + "\n"
     user += (
         "\n--- THIS VIDEO ---\n"
         f"Topic / story idea: {topic}\n"
-        f"Target length: {duration_min} minutes → roughly {words} Hindi words of narration in total "
+        f"Target length: {duration_min} minutes → roughly {words} {_spoken_name()} words of narration in total "
         f"(this genre is spoken at about {g['wpm']} words per minute). Plan it as about {max(3, round(words / 55))} scenes of "
         f"about 55 words each (never fewer than 30 or more than 80 words in a scene) - count as you write: the total must "
         f"come to {words} words, not more than {int(words * 1.15)}.\n"
@@ -568,7 +602,7 @@ def revise_scenes(script: dict, ids: List[int], feedback: str, genre: str = "", 
                       "the_scene_just_before_it_ends_with": say(before)[-3:] if before else "(this is the first scene)",
                       "the_scene_just_after_it_begins_with": say(after)[:3] if after else "(this is the last scene)"})
     g = genres.get(genre)
-    user = (f"GENRE: {g['label']}. Language style: {LANGUAGE_STYLES.get(language_style, LANGUAGE_STYLES['conversational'])}\n"
+    user = (f"GENRE: {g['label']}. Language style: {style_text(language_style)}\n"
             f"Visual style (fixed): {script.get('style_bible', '')}\nCharacters (fixed): {json.dumps(chars, ensure_ascii=False)}\n\n"
             f"THE WHOLE STORY SO FAR (read-only context; only the scenes marked [TO REWRITE] may change):\n{story}\n\n"
             f"WHAT TO CHANGE (apply it only to the scenes marked):\n{feedback}\n\n"
@@ -593,7 +627,8 @@ creator's: you must NOT rewrite, summarise, add, drop or reorder any of them.
 You may only:
 - split the text into scenes (one idea / setting each, roughly 30-80 words, never splitting a sentence);
 - give a passage to a CHARACTER when it is clearly that character's spoken words (quoted speech, or a line
-  introduced as what someone says). Words like "उसने कहा" stay with the narrator; remove only the quote marks;
+  introduced as what someone says). Words like "उसने कहा" stay with the narrator; remove only the quote marks. A
+  ⟦ ⟧ note that only names a character means that character speaks the words that follow it;
 - choose a delivery (emotion) where it matters, the scene's acoustic space and the characters visible;
 - add sound-effect beats (sfx) at the moments the text describes (thunder, a door, footsteps, a conch…);
 - write the English visual for each scene (what the viewer sees; never text/letters/logos in images);
@@ -679,7 +714,7 @@ def adapt_script(source: str, language_style: str, genre: str = "", notes: str =
     g = genres.get(genre)
     ctx = ((channel_brief + "\n\n" if channel_brief else "")
            + f"GENRE: {g['label']} - mood and pacing: {g['script']}\nThe style_bible MUST fit: {g['visual']}\n"
-           + f"Language style of the script: {LANGUAGE_STYLES.get(language_style, '')}\n"
+           + f"Language style of the script: {LANGUAGE_STYLES.get(language_style, '') or _own_style(language_style)}\n"
            + (f"Creator's notes: {notes}\n" if notes else "")
            + (f"Creator's feedback for this version (apply it WITHOUT changing their words): {feedback}\n" if feedback else ""))
     if on_progress:
@@ -868,7 +903,8 @@ def plan_shots(script: dict, scene_specs: List[dict], genre: str = "", channel_b
         (channel_brief + "\n" if channel_brief else "")
         + f"Genre: {g['label']} - camera language: {g['camera']} Mood of the images: {g['visual']}\n"
         f"Video: {script.get('title_en')}\n"
-        f"Visual style (added automatically): {script.get('style_bible')}\n"
+        f"Visual style (added automatically; where it differs from the genre's mood, the style wins): "
+        f"{script.get('style_bible')}\n"
         f"Characters:\n{chars or '- none'}\n\n" + (saved + "\n\n" if saved else "") + "Scenes:\n"
         + json.dumps(scene_specs, ensure_ascii=False, indent=1)
     )
@@ -1158,7 +1194,8 @@ REVIEW_SYSTEM = (
         "or far from its time. READ-ALOUD TEST: imagine a narrator speaking every line; flag (category 'language') "
         "lines that sound written, not spoken (formal or bookish Hindi where a person would say it simply), "
         "sentences too long to say in one breath, and the same sentence shape or opening word repeated line after "
-        "line; flag (category 'pacing') any stretch of about 15 seconds with no new fact, turn or question.\n"
+        "line; flag (category 'pacing') any stretch of about 15 seconds with no new fact or turn; flag (category "
+        "'dialogue') more than 1 spoken line in 8 ending in '?', or two questions in a row.\n"
         "ALSO FLAG WHAT LOSES VIEWERS (category 'hook' in scene 1, else 'pacing'; list each in the drop risks too): "
         "a scene 1 that looks back at an earlier part ('पिछले भाग में…') before anything happens; an English short form "
         "spelled letter by letter (आई जी एन सी ए) instead of the full name; book edition, volume or page citations; a "

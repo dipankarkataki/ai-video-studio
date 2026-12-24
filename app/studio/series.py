@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 from typing import List, Optional
 
+from app.core import language
 from app.core import costs
 from app.core.errors import BudgetStop
 from app.studio import cinema
@@ -153,10 +154,11 @@ def _part_notes(s: dict, k: int, prev_tail: str) -> str:
             out.append(f"THIS EPISODE covers: {s['outline'][k - 1]['covers']}")
         out.append("Open inside the most gripping moment or question: no greeting and no introduction." if k == 1 else
                    f"Open inside a gripping moment from where episode {k - 1} ended: «{prev_tail}». Never start with "
-                   "'पिछले भाग में'; after the hook, tell a new viewer what they need in ONE short sentence.")
+                   + language.pick("'पिछले भाग में'", "'Previously' or 'In the last part'")
+                   + "; after the hook, tell a new viewer what they need in ONE short sentence.")
         out.append("End with the series' satisfying conclusion, then a light like/subscribe line." if k == n else
-                   "End on a strong cliffhanger, then one line teasing the next episode ('अगले भाग में…'), then a "
-                   "light like/subscribe line.")
+                   "End on a strong cliffhanger, then one line teasing the next episode ("
+                   + language.pick("'अगले भाग में…'", "'In the next part…'") + "), then a light like/subscribe line.")
         return "\n".join(out)
     out = [f"THIS IS PART {k} OF {n} of ONE continuous video (the parts are joined; viewers watch one film)."]
     if s.get("outline"):
@@ -204,7 +206,7 @@ def start_part(series_slug: str, k: int) -> Optional[str]:
     title = m["topic"]
     slug = storage.unique_slug(f"{series_slug} part {k}")   # named after the main project: grouped with it, readable for any language
     storage.create_project(slug, {
-        "topic": f"{title} - भाग {k}", "stage": "research",
+        "topic": f"{title} - {'Part' if language.of_settings(settings) == language.ENGLISH else 'भाग'} {k}", "stage": "research",
         "settings": {**settings, "notes": notes, "duration_min": round(max(0.5, min(MAX_VIDEO_MIN, minutes)), 1),
                      **({"own_script": True} if own else {})},
         "part_of": {"id": series_slug, "k": k, "n": s["n"]}, "approvals": {}, "job": {"state": "idle"}})
@@ -561,7 +563,7 @@ def build_complete(series_slug: str, replace: bool = False) -> None:
                 shift = t - (gone if gone and a >= at + gone - 0.01 else 0.0)
                 cues.append((a + shift, b + shift, text))
         t += media.duration(v)
-    srt = mdir / "publish" / f"{name}.hi.srt"
+    srt = mdir / "publish" / f"{name}{language.srt_suffix()}"
     keep_previous(list(dict.fromkeys(p for p in (finished_video(m), final, srt) if p)))
     building.replace(final)
     srt.write_text("\n".join(f"{i}\n{_ts(a)} --> {_ts(b)}\n{txt}\n" for i, (a, b, txt) in enumerate(cues, 1)),

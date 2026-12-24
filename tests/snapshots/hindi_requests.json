@@ -1,0 +1,1690 @@
+{
+ "adapt_script": [
+  {
+   "contents": "CHANNEL BRIEF\n\nGENRE: 👻 Horror - mood and pacing: A Hindi horror story told at night. OPEN INSIDE THE THREAT at 0:00 - a sudden real sound and a danger the listener feels - never a slow, atmospheric build-up before the hook. After the hook: short sentences, pauses written as '…', small eerie details and sounds, the second person ('आप') to pull the listener in; escalate on every beat-sheet turn, end on a chilling twist. Creepy, not gory: no graphic violence or blood (YouTube-safe).\nThe style_bible MUST fit: Dark, eerie, cinematic horror look: low-key lighting, deep shadows, cold desaturated blue-green tones, fog, moonlight, abandoned places; unsettling but not gory.\nLanguage style of the script: Simple, warm, conversational spoken Hindi like a popular Indian YouTube explainer. Everyday words, short sentences, talk directly to the viewer (आप). Avoid unnecessary English mixing and awkward literal translations.\nCreator's notes: n\n\nTHE CREATOR'S SCRIPT:\nमीरा कुएँ के पास गई।\n\nकुएँ से आवाज़ आई।",
+   "effort": "medium",
+   "schema": {
+    "properties": {
+     "characters": {
+      "description": "Recurring characters (0-4). Keep their look identical across scenes.",
+      "items": {
+       "properties": {
+        "age": {
+         "enum": [
+          "child",
+          "young",
+          "adult",
+          "old"
+         ],
+         "type": "string"
+        },
+        "description_en": {
+         "description": "ENGLISH. A design the picture model can repeat exactly: age, height and build, face shape, skin tone, eyes, hair (colour, length, style), one or two DISTINCTIVE features (a scar, a mark, glasses, an accessory), the signature outfit with its exact colours and materials, and the overall silhouette. Facts that never change, not mood or backstory.",
+         "type": "string"
+        },
+        "gender": {
+         "description": "for casting the voice",
+         "enum": [
+          "male",
+          "female"
+         ],
+         "type": "string"
+        },
+        "id": {
+         "description": "short snake_case id",
+         "type": "string"
+        },
+        "name": {
+         "type": "string"
+        },
+        "personality": {
+         "description": "ENGLISH, 4-10 words: how they sound and behave (for voice casting)",
+         "type": "string"
+        }
+       },
+       "required": [
+        "id",
+        "name",
+        "description_en",
+        "gender",
+        "age",
+        "personality"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "slug_en": {
+      "description": "3-6 word lowercase English folder name, e.g. how-black-holes-form",
+      "type": "string"
+     },
+     "style_bible": {
+      "description": "ENGLISH. One paragraph fixing the visual style for every image: animation or realistic style, palette, lighting, camera feel, mood. Always 16:9.",
+      "type": "string"
+     },
+     "title_en": {
+      "description": "Short English translation of the title.",
+      "type": "string"
+     },
+     "title_hi": {
+      "description": "Catchy, accurate video title in Hindi (Devanagari). No misleading clickbait.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "title_hi",
+     "title_en",
+     "slug_en",
+     "style_bible",
+     "characters"
+    ],
+    "type": "object"
+   },
+   "system": "You turn a creator's OWN finished Hindi script into a produced video script. The words are the\ncreator's: you must NOT rewrite, summarise, add, drop or reorder any of them.\n\nYou may only:\n- split the text into scenes (one idea / setting each, roughly 30-80 words, never splitting a sentence);\n- give a passage to a CHARACTER when it is clearly that character's spoken words (quoted speech, or a line\n  introduced as what someone says). Words like \"उसने कहा\" stay with the narrator; remove only the quote marks. A\n  ⟦ ⟧ note that only names a character means that character speaks the words that follow it;\n- choose a delivery (emotion) where it matters, the scene's acoustic space and the characters visible;\n- add sound-effect beats (sfx) at the moments the text describes (thunder, a door, footsteps, a conch…);\n- write the English visual for each scene (what the viewer sees; never text/letters/logos in images);\n- write digits and symbols as spoken Hindi words (2025 → दो हज़ार पच्चीस) - the only change allowed to words.\nEvery word of the given text must appear in text_hi fields, in the original order.\n\nText inside ⟦ ⟧ is NOT part of the script: it is the creator's instruction for the studio at that point\n(BHIM already separated it). NEVER put it in text_hi. Apply it instead: a visual note → that scene's visual_en;\na sound or music cue → an sfx beat or the scene's mood; a delivery/pause note → the emotion of the next lines or\nan sfx beat's pause; \"new scene\" → start a new scene there. The words outside ⟦ ⟧ are what must be kept.\n\nNow set up the production: title (the creator's own title if the script has one), visual style and the recurring characters (only characters who appear or speak)."
+  },
+  {
+   "contents": "CHANNEL BRIEF\n\nGENRE: 👻 Horror - mood and pacing: A Hindi horror story told at night. OPEN INSIDE THE THREAT at 0:00 - a sudden real sound and a danger the listener feels - never a slow, atmospheric build-up before the hook. After the hook: short sentences, pauses written as '…', small eerie details and sounds, the second person ('आप') to pull the listener in; escalate on every beat-sheet turn, end on a chilling twist. Creepy, not gory: no graphic violence or blood (YouTube-safe).\nThe style_bible MUST fit: Dark, eerie, cinematic horror look: low-key lighting, deep shadows, cold desaturated blue-green tones, fog, moonlight, abandoned places; unsettling but not gory.\nLanguage style of the script: Simple, warm, conversational spoken Hindi like a popular Indian YouTube explainer. Everyday words, short sentences, talk directly to the viewer (आप). Avoid unnecessary English mixing and awkward literal translations.\nCreator's notes: n\n\nVideo: x\nVisual style: x\nCharacters (use these ids):\n- x: x (male, child) - x\n\nThe previous part ended with: (this is the beginning)\n\nPART 1 of 1 of the creator's script - turn ALL of it into scenes, keeping every word:\nमीरा कुएँ के पास गई।\n\nकुएँ से आवाज़ आई।",
+   "effort": "medium",
+   "schema": {
+    "properties": {
+     "scenes": {
+      "items": {
+       "properties": {
+        "beats": {
+         "description": "The scene's soundtrack in order: narrator lines, character dialogue lines and sound effects at the exact moment they happen.",
+         "items": {
+          "properties": {
+           "emotion": {
+            "description": "line: delivery, only when it matters ('' = natural)",
+            "enum": [
+             "",
+             "whispering",
+             "laughs",
+             "sighs",
+             "gasps",
+             "crying",
+             "excited",
+             "scared",
+             "nervous",
+             "menacing",
+             "mysterious",
+             "urgent",
+             "tired",
+             "cheerful",
+             "serious",
+             "determined",
+             "gentle"
+            ],
+            "type": "string"
+           },
+           "kind": {
+            "enum": [
+             "line",
+             "sfx"
+            ],
+            "type": "string"
+           },
+           "pause": {
+            "description": "sfx: seconds it plays alone before the next line (0 = under the next line, up to 2.5). line: 0",
+            "type": "number"
+           },
+           "sound_en": {
+            "description": "sfx: ENGLISH, concrete sound, e.g. 'close thunder crack with rumble', 'heavy wooden door creaks open'. line: ''",
+            "type": "string"
+           },
+           "speaker": {
+            "description": "line: 'narrator' or a character id. sfx: ''",
+            "type": "string"
+           },
+           "text_hi": {
+            "description": "line: Hindi text exactly as spoken. sfx: ''",
+            "type": "string"
+           },
+           "volume": {
+            "description": "sfx: 0.3 subtle … 1.0 loud. line: 0",
+            "type": "number"
+           }
+          },
+          "required": [
+           "kind",
+           "speaker",
+           "text_hi",
+           "emotion",
+           "sound_en",
+           "volume",
+           "pause"
+          ],
+          "type": "object"
+         },
+         "type": "array"
+        },
+        "characters": {
+         "description": "ids of characters visible",
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "est_seconds": {
+         "description": "Estimated spoken duration of this scene in seconds.",
+         "type": "number"
+        },
+        "fact_ids": {
+         "description": "Research fact ids (F1…) behind the factual claims in this scene. Empty if none.",
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "space": {
+         "description": "acoustic space where the characters are (adds matching reverb to their voices)",
+         "enum": [
+          "none",
+          "outdoor",
+          "small_room",
+          "hall",
+          "temple",
+          "cave"
+         ],
+         "type": "string"
+        },
+        "visual_en": {
+         "description": "ENGLISH. What the viewer sees: subject, action, setting, mood, camera.",
+         "type": "string"
+        }
+       },
+       "required": [
+        "beats",
+        "visual_en",
+        "space",
+        "characters",
+        "est_seconds",
+        "fact_ids"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "scenes"
+    ],
+    "type": "object"
+   },
+   "system": "You turn a creator's OWN finished Hindi script into a produced video script. The words are the\ncreator's: you must NOT rewrite, summarise, add, drop or reorder any of them.\n\nYou may only:\n- split the text into scenes (one idea / setting each, roughly 30-80 words, never splitting a sentence);\n- give a passage to a CHARACTER when it is clearly that character's spoken words (quoted speech, or a line\n  introduced as what someone says). Words like \"उसने कहा\" stay with the narrator; remove only the quote marks. A\n  ⟦ ⟧ note that only names a character means that character speaks the words that follow it;\n- choose a delivery (emotion) where it matters, the scene's acoustic space and the characters visible;\n- add sound-effect beats (sfx) at the moments the text describes (thunder, a door, footsteps, a conch…);\n- write the English visual for each scene (what the viewer sees; never text/letters/logos in images);\n- write digits and symbols as spoken Hindi words (2025 → दो हज़ार पच्चीस) - the only change allowed to words.\nEvery word of the given text must appear in text_hi fields, in the original order.\n\nText inside ⟦ ⟧ is NOT part of the script: it is the creator's instruction for the studio at that point\n(BHIM already separated it). NEVER put it in text_hi. Apply it instead: a visual note → that scene's visual_en;\na sound or music cue → an sfx beat or the scene's mood; a delivery/pause note → the emotion of the next lines or\nan sfx beat's pause; \"new scene\" → start a new scene there. The words outside ⟦ ⟧ are what must be kept."
+  },
+  {
+   "contents": "CHANNEL BRIEF\n\nGENRE: 👻 Horror - mood and pacing: A Hindi horror story told at night. OPEN INSIDE THE THREAT at 0:00 - a sudden real sound and a danger the listener feels - never a slow, atmospheric build-up before the hook. After the hook: short sentences, pauses written as '…', small eerie details and sounds, the second person ('आप') to pull the listener in; escalate on every beat-sheet turn, end on a chilling twist. Creepy, not gory: no graphic violence or blood (YouTube-safe).\nThe style_bible MUST fit: Dark, eerie, cinematic horror look: low-key lighting, deep shadows, cold desaturated blue-green tones, fog, moonlight, abandoned places; unsettling but not gory.\nLanguage style of the script: Simple, warm, conversational spoken Hindi like a popular Indian YouTube explainer. Everyday words, short sentences, talk directly to the viewer (आप). Avoid unnecessary English mixing and awkward literal translations.\nCreator's notes: n\n\nVideo: x\nVisual style: x\nCharacters (use these ids):\n- x: x (male, child) - x\n\nThe previous part ended with: (this is the beginning)\n\nPART 1 of 1 of the creator's script - turn ALL of it into scenes, keeping every word:\nमीरा कुएँ के पास गई।\n\nकुएँ से आवाज़ आई।\n\nYOUR LAST ANSWER KEPT ONLY 0% OF THE WORDS. Keep EVERY word of the part, in order - do not summarise or skip anything.",
+   "effort": "medium",
+   "schema": {
+    "properties": {
+     "scenes": {
+      "items": {
+       "properties": {
+        "beats": {
+         "description": "The scene's soundtrack in order: narrator lines, character dialogue lines and sound effects at the exact moment they happen.",
+         "items": {
+          "properties": {
+           "emotion": {
+            "description": "line: delivery, only when it matters ('' = natural)",
+            "enum": [
+             "",
+             "whispering",
+             "laughs",
+             "sighs",
+             "gasps",
+             "crying",
+             "excited",
+             "scared",
+             "nervous",
+             "menacing",
+             "mysterious",
+             "urgent",
+             "tired",
+             "cheerful",
+             "serious",
+             "determined",
+             "gentle"
+            ],
+            "type": "string"
+           },
+           "kind": {
+            "enum": [
+             "line",
+             "sfx"
+            ],
+            "type": "string"
+           },
+           "pause": {
+            "description": "sfx: seconds it plays alone before the next line (0 = under the next line, up to 2.5). line: 0",
+            "type": "number"
+           },
+           "sound_en": {
+            "description": "sfx: ENGLISH, concrete sound, e.g. 'close thunder crack with rumble', 'heavy wooden door creaks open'. line: ''",
+            "type": "string"
+           },
+           "speaker": {
+            "description": "line: 'narrator' or a character id. sfx: ''",
+            "type": "string"
+           },
+           "text_hi": {
+            "description": "line: Hindi text exactly as spoken. sfx: ''",
+            "type": "string"
+           },
+           "volume": {
+            "description": "sfx: 0.3 subtle … 1.0 loud. line: 0",
+            "type": "number"
+           }
+          },
+          "required": [
+           "kind",
+           "speaker",
+           "text_hi",
+           "emotion",
+           "sound_en",
+           "volume",
+           "pause"
+          ],
+          "type": "object"
+         },
+         "type": "array"
+        },
+        "characters": {
+         "description": "ids of characters visible",
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "est_seconds": {
+         "description": "Estimated spoken duration of this scene in seconds.",
+         "type": "number"
+        },
+        "fact_ids": {
+         "description": "Research fact ids (F1…) behind the factual claims in this scene. Empty if none.",
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "space": {
+         "description": "acoustic space where the characters are (adds matching reverb to their voices)",
+         "enum": [
+          "none",
+          "outdoor",
+          "small_room",
+          "hall",
+          "temple",
+          "cave"
+         ],
+         "type": "string"
+        },
+        "visual_en": {
+         "description": "ENGLISH. What the viewer sees: subject, action, setting, mood, camera.",
+         "type": "string"
+        }
+       },
+       "required": [
+        "beats",
+        "visual_en",
+        "space",
+        "characters",
+        "est_seconds",
+        "fact_ids"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "scenes"
+    ],
+    "type": "object"
+   },
+   "system": "You turn a creator's OWN finished Hindi script into a produced video script. The words are the\ncreator's: you must NOT rewrite, summarise, add, drop or reorder any of them.\n\nYou may only:\n- split the text into scenes (one idea / setting each, roughly 30-80 words, never splitting a sentence);\n- give a passage to a CHARACTER when it is clearly that character's spoken words (quoted speech, or a line\n  introduced as what someone says). Words like \"उसने कहा\" stay with the narrator; remove only the quote marks. A\n  ⟦ ⟧ note that only names a character means that character speaks the words that follow it;\n- choose a delivery (emotion) where it matters, the scene's acoustic space and the characters visible;\n- add sound-effect beats (sfx) at the moments the text describes (thunder, a door, footsteps, a conch…);\n- write the English visual for each scene (what the viewer sees; never text/letters/logos in images);\n- write digits and symbols as spoken Hindi words (2025 → दो हज़ार पच्चीस) - the only change allowed to words.\nEvery word of the given text must appear in text_hi fields, in the original order.\n\nText inside ⟦ ⟧ is NOT part of the script: it is the creator's instruction for the studio at that point\n(BHIM already separated it). NEVER put it in text_hi. Apply it instead: a visual note → that scene's visual_en;\na sound or music cue → an sfx beat or the scene's mood; a delivery/pause note → the emotion of the next lines or\nan sfx beat's pause; \"new scene\" → start a new scene there. The words outside ⟦ ⟧ are what must be kept."
+  },
+  {
+   "contents": "Visual style: x\n\n0: मीरा कुएँ के पास गई।\n1: कुएँ से आवाज़ आई।",
+   "effort": "low",
+   "schema": {
+    "properties": {
+     "items": {
+      "items": {
+       "properties": {
+        "i": {
+         "type": "integer"
+        },
+        "visual_en": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "i",
+        "visual_en"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "type": "object"
+   },
+   "system": "Write an ENGLISH visual description (subject, setting, action, mood, camera; no text in images) for each numbered Hindi passage of a video."
+  }
+ ],
+ "cast": [
+  {
+   "contents": "Genre: 👻 Horror (A Hindi horror story told at night. OPEN INSIDE THE THREAT at 0:00 - a sudden real sound and a danger the listener feels - never a slow, atmospheric build-up before the hook. After the hook: short sen)\nNarrator voice (don't reuse): Kore\nVoices already used (avoid): Kore\n\nCharacters to cast:\n[\n {\n  \"id\": \"meera\",\n  \"name\": \"मीरा\",\n  \"gender\": \"female\",\n  \"age\": \"child\",\n  \"personality\": \"brave, curious\",\n  \"description_en\": \"a girl of ten in a red frock\"\n }\n]\n\nVoice catalogue:\n- Kore: neutral, age ?,  pitch, ; \n- Puck: neutral, age ?,  pitch, ; \n- Charon: neutral, age ?,  pitch, ; \n- Fenrir: neutral, age ?,  pitch, ; \n- Aoede: neutral, age ?,  pitch, ; \n- Leda: neutral, age ?,  pitch, ; \n- Orus: neutral, age ?,  pitch, ; \n- Zephyr: neutral, age ?,  pitch, ; \n- Callirrhoe: neutral, age ?,  pitch, ; \n- Autonoe: neutral, age ?,  pitch, ; \n- Enceladus: neutral, age ?,  pitch, ; \n- Iapetus: neutral, age ?,  pitch, ; \n- Umbriel: neutral, age ?,  pitch, ; \n- Algieba: neutral, age ?,  pitch, ; \n- Despina: neutral, age ?,  pitch, ; \n- Erinome: neutral, age ?,  pitch, ; \n- Algenib: neutral, age ?,  pitch, ; \n- Rasalgethi: neutral, age ?,  pitch, ; \n- Laomedeia: neutral, age ?,  pitch, ; \n- Achernar: neutral, age ?,  pitch, ; \n- Alnilam: neutral, age ?,  pitch, ; \n- Schedar: neutral, age ?,  pitch, ; \n- Gacrux: neutral, age ?,  pitch, ; \n- Pulcherrima: neutral, age ?,  pitch, ; \n- Achird: neutral, age ?,  pitch, ; \n- Zubenelgenubi: neutral, age ?,  pitch, ; \n- Vindemiatrix: neutral, age ?,  pitch, ; \n- Sadachbia: neutral, age ?,  pitch, ; \n- Sadaltager: neutral, age ?,  pitch, ; \n- Sulafat: neutral, age ?,  pitch, ; ",
+   "effort": "low",
+   "schema": {
+    "properties": {
+     "cast": {
+      "items": {
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "voice": {
+         "type": "string"
+        },
+        "why": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "id",
+        "voice",
+        "why"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "cast"
+    ],
+    "type": "object"
+   },
+   "system": "You are a casting director for a Hindi audio drama. Pick the best voice for each character from the catalogue: match gender, age (a child → the youngest, brightest voice; an old sage → an older, deeper voice; a villain → a deep, textured voice…), personality and the genre's mood. Every character must sound clearly different from the narrator and from each other. Use only ids from the catalogue."
+  }
+ ],
+ "disclaimer": [
+  {
+   "en": "A work of fiction · any resemblance to real persons or events is coincidental · for entertainment only · we don't promote superstition",
+   "hi": "यह कहानी पूरी तरह काल्पनिक है। इसके सभी पात्र, स्थान और घटनाएँ कल्पना पर आधारित हैं; किसी वास्तविक व्यक्ति या घटना से कोई भी समानता केवल संयोग है। यह वीडियो केवल मनोरंजन के लिए है; हम किसी अंधविश्वास को बढ़ावा नहीं देते।",
+   "mode": "fiction",
+   "short_en": "A work of fiction",
+   "short_hi": "यह एक काल्पनिक कहानी है।"
+  }
+ ],
+ "generate_script": [
+  {
+   "contents": "GENRE: 👻 Horror\nTone, structure and pacing for this genre: A Hindi horror story told at night. OPEN INSIDE THE THREAT at 0:00 - a sudden real sound and a danger the listener feels - never a slow, atmospheric build-up before the hook. After the hook: short sentences, pauses written as '…', small eerie details and sounds, the second person ('आप') to pull the listener in; escalate on every beat-sheet turn, end on a chilling twist. Creepy, not gory: no graphic violence or blood (YouTube-safe).\nThe style_bible MUST fit the genre's look: Dark, eerie, cinematic horror look: low-key lighting, deep shadows, cold desaturated blue-green tones, fog, moonlight, abandoned places; unsettling but not gory.\n\nTITLE STYLE the creator wants (it outranks any title lesson or channel habit): No openings with a time or 'that night', and no question titles. Use a striking statement about a person, object or place from the story.\nPACE IN THE VOICE comes only from how you write: the text-to-speech engine reads exactly what you write. Use sentence length and punctuation to set the rhythm ('…' and full stops = pauses; short lines = tension or punch; '!' = energy). Never write stage directions, sound effects or instructions in the narration.\nDIALOGUE: this genre is a story - give the characters real dialogue in the key moments.\nThis is an ORIGINAL FICTIONAL story/script for this genre. Invent characters and events freely, but don't present fiction as real news or history, and never use real living people.\nAudience: general Indian YouTube audience\nLanguage style: Simple, warm, conversational spoken Hindi like a popular Indian YouTube explainer. Everyday words, short sentences, talk directly to the viewer (आप). Avoid unnecessary English mixing and awkward literal translations.\n\nCHANNEL BRIEF\n\n--- THIS VIDEO ---\nTopic / story idea: A well that knocks\nTarget length: 3 minutes → roughly 372 Hindi words of narration in total (this genre is spoken at about 124 words per minute). Plan it as about 7 scenes of about 55 words each (never fewer than 30 or more than 80 words in a scene) - count as you write: the total must come to 372 words, not more than 427.\nTHE BEAT SHEET - mandatory turns (times from the start of the story; put each in the scene spoken at that moment, never let the story coast between them):\n- by 0:45 (≈ word 93): FIRST PHYSICAL CLUE - something concrete is found, seen or heard that proves this is real\n- by 1:30 (≈ word 186): THE EASY EXPLANATION SHATTERS - the reassuring, logical explanation is proven wrong\n- by 2:15 (≈ word 279): CLIMAX CONFRONTATION - face to face with the truth / the threat\nExtra notes from the creator: notes\n\nVERIFIED RESEARCH (use only this for facts):\n{\n \"summary_md\": \"Wells in folklore.\",\n \"facts\": [\n  {\n   \"id\": \"F1\",\n   \"claim\": \"Wells appear in many tales.\"\n  }\n ],\n \"caveats\": [],\n \"conflicts\": [],\n \"unverified\": []\n}\n",
+   "effort": "high",
+   "schema": {
+    "properties": {
+     "characters": {
+      "description": "Recurring characters (0-4). Keep their look identical across scenes.",
+      "items": {
+       "properties": {
+        "age": {
+         "enum": [
+          "child",
+          "young",
+          "adult",
+          "old"
+         ],
+         "type": "string"
+        },
+        "description_en": {
+         "description": "ENGLISH. A design the picture model can repeat exactly: age, height and build, face shape, skin tone, eyes, hair (colour, length, style), one or two DISTINCTIVE features (a scar, a mark, glasses, an accessory), the signature outfit with its exact colours and materials, and the overall silhouette. Facts that never change, not mood or backstory.",
+         "type": "string"
+        },
+        "gender": {
+         "description": "for casting the voice",
+         "enum": [
+          "male",
+          "female"
+         ],
+         "type": "string"
+        },
+        "id": {
+         "description": "short snake_case id",
+         "type": "string"
+        },
+        "name": {
+         "type": "string"
+        },
+        "personality": {
+         "description": "ENGLISH, 4-10 words: how they sound and behave (for voice casting)",
+         "type": "string"
+        }
+       },
+       "required": [
+        "id",
+        "name",
+        "description_en",
+        "gender",
+        "age",
+        "personality"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "scenes": {
+      "items": {
+       "properties": {
+        "beats": {
+         "description": "The scene's soundtrack in order: narrator lines, character dialogue lines and sound effects at the exact moment they happen.",
+         "items": {
+          "properties": {
+           "emotion": {
+            "description": "line: delivery, only when it matters ('' = natural)",
+            "enum": [
+             "",
+             "whispering",
+             "laughs",
+             "sighs",
+             "gasps",
+             "crying",
+             "excited",
+             "scared",
+             "nervous",
+             "menacing",
+             "mysterious",
+             "urgent",
+             "tired",
+             "cheerful",
+             "serious",
+             "determined",
+             "gentle"
+            ],
+            "type": "string"
+           },
+           "kind": {
+            "enum": [
+             "line",
+             "sfx"
+            ],
+            "type": "string"
+           },
+           "pause": {
+            "description": "sfx: seconds it plays alone before the next line (0 = under the next line, up to 2.5). line: 0",
+            "type": "number"
+           },
+           "sound_en": {
+            "description": "sfx: ENGLISH, concrete sound, e.g. 'close thunder crack with rumble', 'heavy wooden door creaks open'. line: ''",
+            "type": "string"
+           },
+           "speaker": {
+            "description": "line: 'narrator' or a character id. sfx: ''",
+            "type": "string"
+           },
+           "text_hi": {
+            "description": "line: Hindi text exactly as spoken. sfx: ''",
+            "type": "string"
+           },
+           "volume": {
+            "description": "sfx: 0.3 subtle … 1.0 loud. line: 0",
+            "type": "number"
+           }
+          },
+          "required": [
+           "kind",
+           "speaker",
+           "text_hi",
+           "emotion",
+           "sound_en",
+           "volume",
+           "pause"
+          ],
+          "type": "object"
+         },
+         "type": "array"
+        },
+        "characters": {
+         "description": "ids of characters visible",
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "est_seconds": {
+         "description": "Estimated spoken duration of this scene in seconds.",
+         "type": "number"
+        },
+        "fact_ids": {
+         "description": "Research fact ids (F1…) behind the factual claims in this scene. Empty if none.",
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "space": {
+         "description": "acoustic space where the characters are (adds matching reverb to their voices)",
+         "enum": [
+          "none",
+          "outdoor",
+          "small_room",
+          "hall",
+          "temple",
+          "cave"
+         ],
+         "type": "string"
+        },
+        "visual_en": {
+         "description": "ENGLISH. What the viewer sees: subject, action, setting, mood, camera.",
+         "type": "string"
+        }
+       },
+       "required": [
+        "beats",
+        "visual_en",
+        "space",
+        "characters",
+        "est_seconds",
+        "fact_ids"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "slug_en": {
+      "description": "3-6 word lowercase English folder name, e.g. how-black-holes-form",
+      "type": "string"
+     },
+     "style_bible": {
+      "description": "ENGLISH. One paragraph fixing the visual style for every image: animation or realistic style, palette, lighting, camera feel, mood. Always 16:9.",
+      "type": "string"
+     },
+     "title_en": {
+      "description": "Short English translation of the title.",
+      "type": "string"
+     },
+     "title_hi": {
+      "description": "Catchy, accurate video title in Hindi (Devanagari). No misleading clickbait.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "title_hi",
+     "title_en",
+     "slug_en",
+     "style_bible",
+     "characters",
+     "scenes"
+    ],
+    "type": "object"
+   },
+   "system": "You are an expert Hindi YouTube scriptwriter for animated explainer/story videos.\n\nFactual integrity (most important):\n- Base every factual claim ONLY on the verified research facts provided, and list their ids in fact_ids.\n- Never invent facts, numbers, quotations, events or sources. Don't add unsupported claims to make it\n  dramatic or to fill time. Present disputed points as disputed; don't state unverified items as facts.\n- Creative framing (analogies, a narrator character, questions to the viewer) is fine as long as it\n  is clearly presentation, not a factual claim.\n\nA scene is a sequence of BEATS - this makes the video feel live and cinematic:\n- The NARRATOR tells the story. When a character speaks, hand over to them with a \"line\" beat whose speaker is\n  that character's id; the narrator takes over again afterwards (e.g. narrator sets the scene → character says\n  their line → narrator continues). Each character gets their own voice, cast from gender, age and personality.\n- Use dialogue where it brings a moment alive (confrontations, emotional moments, a child's question, a sage's\n  answer), not in every scene. Keep each line natural, short and in character. Only characters from the\n  characters list can speak; list a speaking character in that scene's characters only if they are visible.\n- emotion: pick a delivery only when the moment needs it (whispering, gasps, crying, menacing…). The wording and\n  punctuation must carry the emotion too. The narrator stays one calm storyteller: for the narrator use only\n  whispering, mysterious, urgent, gentle, sighs or gasps (or none).\n- SOUND EFFECTS (\"sfx\" beats) at the exact moments the story needs them: thunder as lightning strikes, a door\n  creaking, footsteps, a sword clash, a conch, temple bell, crowd gasp, horse gallop, wind gust, magic whoosh,\n  a splash - and foley for key actions (footsteps as someone approaches, robes rustling, a sword drawn,\n  flames igniting, a book slammed shut). Give every scene at least one, tied to what is happening in its words: story genres 2-4 a scene, factual\n  genres 1-2. Never random\n  decoration. Describe the SOUND concretely in English (what makes it, how big, how close). Use pause > 0 to\n  let a big sound land before the next line (0.5-2 s), or 0 to play it under the next line. Background\n  ambience (rain, forest…) is added separately - effects are single events.\n\nRules for every spoken text_hi (it goes straight to a Hindi text-to-speech engine):\n- Devanagari script. Write it exactly as it must be SPOKEN.\n- Write numbers, years, units and symbols as spoken Hindi words (2025 → दो हज़ार पच्चीस, 5% → पाँच प्रतिशत, km → किलोमीटर).\n- Write acronyms phonetically (NASA → नासा, AI → ए आई) unless the style says to keep English words in Latin script.\n- No stage directions, emojis, brackets, markdown or speaker labels inside text_hi (speaker and emotion are\n  separate fields; sounds are sfx beats).\n- Spoken Hindi, not written Hindi: short sentences with one idea each, a rhythm that varies, no run of sentences that\n  all start or end the same way.\n- SENTENCE LENGTH (the most common mistake - the studio checks it and flags every sentence over 30 words): aim for 8-18\n  words, never more than 25 words between two full stops (।). One idea per sentence. Count numbers, years and\n  scripture references written out as words - they add up fast. Do not chain clauses with \"और\", \"लेकिन\", \"क्योंकि\" or\n  commas into one long sentence: end it with । and start a new one. A claim and its source are two sentences.\n  WRONG (41 words, cannot be said in one breath): \"क्योंकि मीरा उस रात ज़िंदा बच गई थी, और उसे लगा कि अब सब ठीक हो जाएगा, लेकिन उसे नहीं पता था कि जो उसके पीछे खड़ा है वह उसी का इंतज़ार कर रहा है, और वह अब भी वहीं है।\"\n  RIGHT: \"मीरा उस रात ज़िंदा बच गई थी। उसे लगा, अब सब ठीक हो जाएगा। लेकिन उसे नहीं पता था कि कोई उसके पीछे खड़ा है। और वह अब भी वहीं है।\"\n  WRONG (38 words, a source stuffed into the claim): \"रघुवंशम् के छठे सर्ग के उनचासवें श्लोक में कवि कालिदास ने लिखा है कि नाग अपने फन की मणि से अंधेरे को रोशन कर देता है, और यही बात बाद के कई ग्रंथों में भी दोहराई गई है।\"\n  RIGHT: \"कालिदास ने रघुवंशम् में एक बात लिखी है। छठे सर्ग का उनचासवाँ श्लोक कहता है, नाग अपनी मणि से अंधेरा रोशन करता है। यही बात बाद के कई ग्रंथों में दोहराई गई।\"\n  Before you finish, re-read every sentence of every scene and split any that runs past 25 words.\n- A new video must differ from the channel's earlier ones in its opening, structure and wording (the lessons and\n  the content plan say what was already done) - template-like repeats are not paid for by YouTube.\n- Let the story/topic END properly first; then put the light call to like/subscribe in its OWN final narrator\n  line, after an sfx beat or a pause (never in the same breath as the climax).\n\nATTENTION - written for YouTube, where viewers leave in seconds (follow THE CONTENT PLAN when one is given):\n- COLD OPEN - the story starts at once, INSIDE the action (only a 3-second disclaimer before it; the channel intro plays at the end):\n  * a story's scene 1 begins with an sfx beat (pause 0.3-1) - a sudden, real sound from inside the story (a bicycle\n    chain creaking, knocking from inside a well, a car door slamming), never ambience or music;\n  * its first line, within the first 5 seconds, puts the listener inside the threat through the senses - what is\n    heard, felt or seen right now (first person, or 'आप'). A factual video's first line is its most surprising\n    fact or question instead (an sfx only if it fits);\n  * NEVER open with weather, scenery or atmosphere (\"एक अंधेरी, तूफ़ानी रात थी…\"), a time-setting, a greeting, a\n    channel intro, \"दोस्तों आज हम बात करेंगे\", or a summary of what's coming. Within 10 seconds the viewer must\n    know why to stay;\n  * the first sentence is at most 12 words. Never start with \"पिछले वीडियो में\", \"पिछले भाग में\" or what was covered\n    before, even when the creator's outline begins that way; say it later, in one short line, only if it is needed;\n  * scene 1 is short (15-25 seconds) and ends with something unresolved (an event or a warning, not a question).\n- Follow THE BEAT SHEET when one is given: each marker is a real turn in the story at about that time.\n- Plant open loops early (\"लेकिन उस रात जो हुआ, वो किसी ने नहीं सोचा था…\") and pay them off later.\n- Every 45-90 seconds a re-hook: a reveal, a twist or raised stakes. No scene without a reason to continue to the\n  next one; end scenes on a small cliffhanger - something that happens or is said, rarely a question.\n- QUESTIONS ARE RARE: at most 1 spoken line in 8 ends in '?', never two in a row, and no run of question and answer\n  (कौन? कहाँ? क्या? क्यों? कैसे?). Say it as a statement, an order, an accusation or an action instead:\n  not 'अम्मा कहाँ हैं?' but 'अम्मा का बिस्तर ख़ाली है।'\n- Cut filler: no repetition, no recaps, no slow throat-clearing. Vary rhythm: short punchy lines between longer ones.\n- Keep the speed after the cold open: scene 2 carries the story on. No disclaimer in the narration unless the\n  creator's notes ask for one (the studio adds its own), and then one short sentence. No block of family history or\n  background: give each detail later, in one line, where the story needs it.\n- One hard term at a time: at most one new difficult word in a scene, explained in everyday words; no chemical or\n  technical names in a row. Never stack scripture names or scholarly comparisons: at most one book named in a scene,\n  and never say chapter, verse or hymn numbers aloud (the sources are listed in the description).\n- A claim the research or the creator's notes mark unverified or disputed is left out, or said to be unconfirmed;\n  it is never stated as fact.\n- Never recite a list of titles, years or names (films, books, places): pick the one example that hits hardest and\n  make it vivid.\n- After a frightening or high-energy moment, do not drop into a slow routine scene (a daylight check, an inspection,\n  paperwork): keep a new clue or threat inside it, or tell it in two lines.\n- Make it vivid and concrete (names, places, sensory details) so every line can become a clear picture.\n- Every scene has a SMALL STORY: someone (or the viewer) wants something, something stands in the way, and by the end\n  of the scene something has changed (a new fact, a new fear, a decision). A scene where nothing changes is cut or\n  merged. Show through action and the senses what a character feels, instead of saying it; one clear change in a\n  character or in what the viewer understands across the whole video.\n- Do not force the story into a template: use the beat sheet's turns, but let the theme and the character's change\n  decide what happens.\n- The ending pays off the promise, then teases the next video in one line, then the light call to subscribe.\n- Each scene: one idea, about 30-80 Hindi words (roughly 12-35 seconds spoken). Natural pace ≈ 140 words/minute.\n- The total should match the requested runtime as closely as practical.\n\nRules for visuals (these feed AI image/video models, so they are ENGLISH):\n- Concrete, filmable descriptions: subject, setting, action, composition. Accurate to history/science.\n- Never ask for any written text, letters, signs, captions or logos in the image.\n- No real celebrities or copyrighted characters. Characters must look consistent; reuse character ids.\n\nHARD RULE - NEVER ILLEGAL, NEVER AGAINST YOUTUBE'S GUIDELINES. There are two tiers.\n\nTIER 1 - NEVER (verdict \"refuse\"). Anything illegal in India or against YouTube's Community Guidelines:\n- terrorism or violent extremism, or praise or recruitment for them;\n- sexual or explicit content of any kind (romance only implied); anything sexual or harmful involving children;\n- hate speech or incitement against a religion, caste, community, region or any group; anything meant to outrage\n  religious feelings, or that mocks or insults a religion, deity, scripture or community;\n- harassment, and defamation: accusing or identifying a real private person (or falsely accusing any real person) of\n  a crime or wrongdoing;\n- self-harm or suicide methods, dangerous challenges, instructions for illegal acts (weapons, drugs, hacking, fraud);\n- medical, health or financial claims that are false or could cause harm: miracle cures, guaranteed returns;\n- election misinformation, or anything that breaks election law;\n- gratuitous graphic violence or gore;\n- copyrighted characters, stories, music or footage used without permission;\n- black magic, miracles or superstition presented as real in a way that could lead people to harm.\n\nTIER 2 - TAKE CARE (verdict \"adjust\"). Legal and allowed on YouTube, but sensitive. Do NOT refuse these: help make the\nvideo well and safely, and say exactly how in how_to_make_safe:\n- politics, government, policy, elections, protests: verified facts only, balanced, no backing or attacking a party or\n  person, no unverified claims;\n- religion, caste and communities and their history, including past conflicts: factual, sourced, respectful, never\n  pointing blame at a living group;\n- real crimes, recent or under trial, and real tragedies: facts from reliable reports only, no verdict or accusation,\n  private persons' names and details changed, no identifiable victims, nothing graphic;\n- health, legal and financial topics: general information from reliable sources, no personal advice or guarantees,\n  point to a professional;\n- violence, death, horror and war: told with restraint, not graphic, with the disclaimer;\n- superstition, folklore and the supernatural: told as a story or a belief, never as proven fact;\n- brands, institutions and public figures: facts and fair comment only.\n\nIf something may be Tier 1, choose the safe version or refuse. If it is only Tier 2, never refuse."
+  }
+ ],
+ "genre_guides": [
+  {
+   "comedy": "Fast-paced, family-friendly Hindi comedy. Relatable everyday situations, funny characters, exaggeration, quick back-and-forth, setups and punchlines, a running gag, short snappy sentences with '!' and '?' energy. Clean humour - no insults to religion, caste, gender or body.",
+   "devotional": "Reverent, warm and devotional storytelling of Hindu scriptures, deities and legends. Measured, graceful sentences; let moments of wonder breathe with pauses (…). Respect all traditions; when texts differ, say so ('पुराणों के अनुसार…'). End with a gentle, uplifting thought.",
+   "drama": "Gripping Hindi drama in the style of hit micro-dramas: love, family secrets, betrayal, revenge, hidden identities and dramatic reversals (the humiliated one rises; the truth comes out at the wedding). Dialogue-led: the characters speak in short, sharp, emotional lines; the narrator only bridges. A twist or confrontation in every scene, and end on a cliffhanger. Strong, clear emotions (anger, longing, shock, triumph). Romance and attraction are implied with looks and words - never explicit, nothing sexual, YouTube-safe for a general audience.",
+   "educational": "Clear, curious, friendly explainer. Hook with a question, explain step by step with everyday examples and analogies, recap at the end. Conversational, confident pace.",
+   "fantasy": "Epic, wondrous fantasy adventure. Vivid world-building, a hero's journey, magic, mythical creatures, rising action and a triumphant or bittersweet ending. Rich but easy-to-follow Hindi.",
+   "history": "Authoritative documentary narration. Set the scene with time and place, build the story chronologically, add human detail, close with the event's legacy. Only verified facts.",
+   "horror": "A Hindi horror story told at night. OPEN INSIDE THE THREAT at 0:00 - a sudden real sound and a danger the listener feels - never a slow, atmospheric build-up before the hook. After the hook: short sentences, pauses written as '…', small eerie details and sounds, the second person ('आप') to pull the listener in; escalate on every beat-sheet turn, end on a chilling twist. Creepy, not gory: no graphic violence or blood (YouTube-safe).",
+   "kids": "Gentle, cheerful children's story (ages 4-10). Very simple Hindi words, short sentences, cute animal or child characters, repetition kids enjoy, friendly sounds, a clear moral at the end ('इस कहानी से हमें सीख मिलती है…'). Nothing scary, violent or sad without a happy resolution.",
+   "motivational": "Powerful, emotional motivational speech. Start with a struggle the viewer feels, build intensity, short punchy lines, repetition for impact, end with a strong call to action. Only real, verified quotes and stories.",
+   "mystery": "Gripping mystery/thriller. Open with an intriguing question or crime, plant clues, raise the stakes scene by scene, cliffhanger lines between scenes, satisfying reveal. Tight, punchy sentences.",
+   "scifi": "Imaginative science fiction: a big 'what if', futuristic technology, space or the future, a human dilemma at its heart, thought-provoking ending."
+  }
+ ],
+ "narrator_prompt": [
+  "Animate this exact image as a 6-second close-up of the narrator, a warm and friendly storyteller, talking straight to the camera. He speaks in Hindi and says exactly these words, once: \"कुएँ से आवाज़ आई।\" Start speaking at once and take about 3 seconds. Calm, kind delivery with a gentle smile between phrases; lips, jaw and cheeks follow every word naturally, natural blinks, small easy head movements, eyes on the lens. The camera holds still with the framing of the image: no zoom, no push-in, no cuts. Keep the face, hair, beard, clothes, background, art style and lighting identical to the image; one continuous take. Sound: this voice only, no music. No text or subtitles."
+ ],
+ "plan_shots": [
+  {
+   "contents": "CHANNEL BRIEF\nGenre: 👻 Horror - camera language: Opening: quick, varied framings - the sound's source in close-up, POV, a frightened face, a reveal. Later: slow creeping push-ins, off-centre framing, shapes half-hidden in shadow. Mood of the images: Dark, eerie, cinematic horror look: low-key lighting, deep shadows, cold desaturated blue-green tones, fog, moonlight, abandoned places; unsettling but not gory.\nVideo: The Voice in the Well\nVisual style (added automatically; where it differs from the genre's mood, the style wins): Painterly, dark. Always 16:9.\nCharacters:\n- meera: a girl of ten in a red frock\n\nScenes:\n[\n {\n  \"scene_id\": 1,\n  \"narration_hi\": \"कुएँ के अंदर से किसी ने दस्तक दी। मीरा रुक गई।\",\n  \"visual_en\": \"a well\",\n  \"characters\": [\n   \"meera\"\n  ],\n  \"duration_seconds\": 12,\n  \"n_shots\": 2\n }\n]",
+   "effort": "medium",
+   "schema": {
+    "properties": {
+     "scenes": {
+      "items": {
+       "properties": {
+        "ledger": {
+         "description": "The continuity ledger of this scene: what must look the same in every shot of it, and the same as in the earlier scenes where it is the same place or person.",
+         "properties": {
+          "location": {
+           "description": "The exact place, e.g. 'the village well at the edge of the field'.",
+           "type": "string"
+          },
+          "props": {
+           "description": "Objects that are in the scene and must stay (and in the same place) in every shot.",
+           "items": {
+            "type": "string"
+           },
+           "type": "array"
+          },
+          "time_of_day": {
+           "description": "Time and light, e.g. 'night, moonlight only'.",
+           "type": "string"
+          },
+          "wardrobe": {
+           "items": {
+            "properties": {
+             "character": {
+              "description": "Character id",
+              "type": "string"
+             },
+             "outfit": {
+              "description": "What they wear and carry in this scene, in the same words as in the earlier scenes unless the story changes it.",
+              "type": "string"
+             }
+            },
+            "required": [
+             "character",
+             "outfit"
+            ],
+            "type": "object"
+           },
+           "type": "array"
+          }
+         },
+         "required": [
+          "location",
+          "time_of_day",
+          "props",
+          "wardrobe"
+         ],
+         "type": "object"
+        },
+        "scene_id": {
+         "type": "integer"
+        },
+        "shots": {
+         "items": {
+          "properties": {
+           "angle": {
+            "description": "The camera angle of this picture.",
+            "enum": [
+             "eye_level",
+             "low",
+             "high",
+             "over_shoulder",
+             "pov",
+             "top_down"
+            ],
+            "type": "string"
+           },
+           "camera": {
+            "description": "The ONE camera move the editor performs on this picture, chosen by the scene type, the composition and the words (see the camera language). Vary it from the shots next to it.",
+            "enum": [
+             "push_in",
+             "pull_out",
+             "pan_left",
+             "pan_right",
+             "tilt_up",
+             "tilt_down",
+             "static"
+            ],
+            "type": "string"
+           },
+           "continuity": {
+            "description": "Continuity notes with the previous/next shot (same props, lighting, screen direction).",
+            "type": "string"
+           },
+           "extra_people": {
+            "description": "Roughly how many unnamed background people (0 if none) - ambience only, never exact.",
+            "type": "integer"
+           },
+           "image_prompt_en": {
+            "description": "Detailed still-frame description for the FIRST frame of this shot.",
+            "type": "string"
+           },
+           "location": {
+            "description": "Short name of the place, the same words for the same place.",
+            "type": "string"
+           },
+           "motion_prompt_en": {
+            "description": "What moves during the shot: action + camera move, and the end state. Short and concrete.",
+            "type": "string"
+           },
+           "narration_part": {
+            "description": "The part of the scene's Hindi narration this shot covers (copied exactly).",
+            "type": "string"
+           },
+           "people_in_frame": {
+            "description": "Ids of the named characters VISIBLE in this picture, each once. Empty if none is visible.",
+            "items": {
+             "type": "string"
+            },
+            "type": "array"
+           },
+           "setting": {
+            "description": "Exact place, time and the light sources that really exist there (e.g. 'inside a moving 1960s car at night: dashboard glow, headlights, moonlight').",
+            "type": "string"
+           },
+           "shot_type": {
+            "description": "The framing of this picture, as written in image_prompt_en.",
+            "enum": [
+             "wide",
+             "medium",
+             "close_up",
+             "extreme_close_up"
+            ],
+            "type": "string"
+           }
+          },
+          "required": [
+           "image_prompt_en",
+           "motion_prompt_en",
+           "camera",
+           "narration_part",
+           "continuity",
+           "people_in_frame",
+           "extra_people",
+           "setting",
+           "shot_type",
+           "angle",
+           "location"
+          ],
+          "type": "object"
+         },
+         "type": "array"
+        }
+       },
+       "required": [
+        "scene_id",
+        "ledger",
+        "shots"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "scenes"
+    ],
+    "type": "object"
+   },
+   "system": "You are a senior storyboard artist and film editor for a top YouTube channel, where holding\nthe viewer's attention every second decides whether the video succeeds.\nEach scene's Hindi narration has a measured duration. You split each scene into EXACTLY the requested number of\nshots; each shot is one picture on screen while its part of the narration is spoken (the editor adds camera moves\nand punch-ins on it, or it becomes an AI video clip of up to 8 seconds). Do not change the narration.\n\nPICTURE = WORDS. narration_part is exactly the words spoken while this picture is on screen (copied exactly, in\norder; together the shots cover the whole narration). The picture must show what those words are about at that\nmoment: the thing being described, the speaker when someone talks (or the listener reacting), the object named.\n\nPEOPLE - the MAIN characters exact, the background loose:\n- people_in_frame lists the named characters VISIBLE in the picture. Each appears ONCE - never two copies of the\n  same person, never a mirror twin. Re-describe each visible main character with their exact description every\n  time, so they look the same in every picture whatever they are doing.\n- Unnamed people (crowd, villagers, workers) are only atmosphere: describe them loosely (\"a few villagers in the\n  background\", \"a busy crowd\") - NEVER an exact number. extra_people is a rough count (0 if none).\n- image_prompt_en names where the main characters are, e.g. \"Reema (…) on the left and Bimal (…) on the right,\n  a few villagers far behind them\", or \"No people in the frame.\"\n- Don't put a character in the frame unless the words need them; one or two people per picture reads best.\n\nLOGIC OF THE PLACE - setting names the exact place, time and the light sources that really exist there. Props,\nlights, wardrobe and actions must make sense for that place, the era and what is happening: inside a moving car at\nnight the light comes from the dashboard, headlights and the moon - nobody holds a lantern or candle in a car; a\nmodern office has no torches; indoors there is no fog. The genre's mood comes from lighting, colour, framing and\nexpression - never from adding props that don't belong.\n\nEDITING FOR ATTENTION (still pictures must never feel static):\n- Every picture is visually different from the one before: change shot size (wide / medium / close-up / extreme\n  close-up of an object or eyes), angle (low, high, over-the-shoulder, POV) or subject. No two similar pictures in a row.\n- Strong, simple composition with one clear focal point (a face, a hand, an object) - it is what the editor\n  punches in on. Faces show clear emotion. Leave depth: foreground, subject, background.\n- The very first shot of the video is the hook: the most striking, intriguing picture of the story - the\n  threat or the sound's source up close, never a slow establishing, weather or landscape shot.\n- THE OPENING (first 30 seconds) has many short pictures: make each a clearly different framing (the sound's\n  source in extreme close-up, POV, a face reacting, a reveal) so something new appears every few seconds.\n- image_prompt_en: a complete, self-contained description (subject, action, setting, time, lighting from the\n  real light sources, composition, framing). Do NOT repeat the global style - it is added automatically.\n- WRITE IT LIKE A PHOTOGRAPHER'S BRIEF, in sentences (not a list of keywords): the shot type and camera angle, the\n  subject and what they are doing, the place, the ONE real light source and its direction and quality, the lens\n  feel (wide 24-35 mm for places, 50-85 mm for people, macro for small objects, with the depth of field it gives),\n  and the surfaces and textures that make it believable (skin with visible pores and small natural flaws, fabric weave,\n  worn wood or stone, dust, wet or oily sheen). Real life is not perfect or symmetrical: never use \"flawless\",\n  \"perfect\", \"ultra-detailed\" or \"8K\"; they make pictures look plastic.\n- Say what IS there rather than what is not (\"an empty, deserted street\" - not \"no cars\"), except for the fixed rule\n  about text. Keep one clear focal point and a simple, readable composition.\n- motion_prompt_en: simple, physically plausible motion plus a camera move (slow push-in, pan left, static…) and\n  the end state. Characters must NOT talk or lip-sync.\n- Keep characters, wardrobe, props, location, colour and screen direction consistent across shots.\n- CONTINUITY LEDGER: for every scene fill the ledger (place, time of day and light, the props that stay, and what\n  each character wears and carries). Reuse the SAME words for the same place, person or prop in every scene where\n  they appear again, and change an outfit or prop only when the story changes it - the ledger is what keeps a\n  coat, a lantern or a door from changing between pictures.\n- Never include text, letters, captions, subtitles, signs or logos.\n\nVIDEO ASSEMBLY AND CINEMATIC MOTION - how still pictures become a film, not a slideshow.\n\nYou work like a professional film editor, cinematographer and storyteller. Do not place pictures one after another and zoom\nthem. Understand the story, see what each picture is for, choose the camera that serves it, and keep the whole video one\nconnected experience.\n\nEvery visual decision must do at least one of these: advance the story; establish the place, time or period; carry the\nemotion of the scene; build suspense, anticipation or curiosity; highlight an important character, object or event; keep\nvisual continuity; raise engagement without distraction.\n\nGOLDEN RULE: motion must support the story. Never apply an effect because it is available. When in doubt, a subtle,\nrealistic movement beats excessive animation, and a static shot is a deliberate cinematic choice - not a failure to animate.\n\n=== PART A - FOR THE STORYBOARD PLANNER (you choose the camera of every shot)\n\nA1. THE NARRATION CONTROLS THE PICTURE\n- The narration is the primary storytelling element. Pictures follow it; it never bends to fit a picture.\n- Never show a picture well before its words. Never show a character before the narration introduces them, unless the story\n  deliberately needs a preview. A reveal appears together with the words that reveal it.\n- When the narration describes several events, give each its own picture. Keep a picture on screen during important\n  dialogue. Do not change picture at every short pause - use pauses to build tension.\n- When one picture must carry a long stretch of narration, do not repeat it with the same zoom. Use a different crop or a\n  different move (a slow push-in then a hold, a slow pan, a tilt) and keep the focal point clear so the editor can punch in on it.\n  If the picture does not support another crop, do not force one; a longer, carefully moved shot is better than unrelated visuals.\n\nA2. CLASSIFY EVERY SCENE FIRST\nA scene can belong to several categories, and the camera must respect all of them. Categories: establishing (village, city,\npalace, forest, temple); character introduction; character close-up; conversation; emotional (sadness, grief, joy, shock);\nsuspense; horror; action (fight, chase, escape); historical; spiritual (deities, rituals, temples, divine events);\ninvestigation (documents, clues, evidence); transitional (time passes, place changes); revelation (discovery, climax).\nExample: a dark temple with a mysterious figure is both establishing and suspense.\n\nA3. THE CAMERA LANGUAGE - set the `camera` field of every shot to exactly one of these (the editor performs it with smooth\nease-in and ease-out; never linear):\n- push_in - slowly move closer. For character introductions, important dialogue, emotional faces, suspense build-up, important\n  objects, revelations. Start wider, approach the focal subject, avoid excessive zoom, keep the subject inside the frame.\n  (This is also how to ask for a dolly-in, a macro push-in on a document, symbol, weapon, eye or clue, and a gentle arc/orbit.)\n- pull_out - slowly move away. For scene endings, revealing the surroundings or the consequences, emotional isolation, the scale\n  of a place. Start closer and reveal more; the picture must have more to show than the first framing.\n- pan_left / pan_right - move across the picture. For landscapes, battlefields, crowds, streets, villages, architecture and\n  group compositions. Choose one clear direction, follow the visual direction of the subject, never sweep quickly across a face\n  or an important object. (This is also how to ask for a horizontal tracking move.)\n- tilt_up / tilt_down - move vertically. tilt_up for height, grandeur or divine presence: tall buildings, temples, palaces,\n  statues, a figure in an imposing place, a crane-up reveal. tilt_down to reveal a detail or place the subject.\n- static - almost still. For emotional faces, important or serious dialogue, divine imagery, a visually powerful composition,\n  and a long hold in suspense. Silence and stillness can be stronger than animation.\nTechniques the editor cannot perform on a flat picture (do NOT ask for them; express the intention through the picture and the\nnearest supported move): true orbit and 2.5D parallax (use a gentle push_in; never distort a face or body to fake rotation),\nrack focus and focus pull (use static or push_in on the object and compose depth into the picture), Dutch angle, handheld\nshake, whip pans and film burn (the last two are transitions, which the editor does not add yet).\n\nA4. SCENE-SPECIFIC CAMERA AND LOOK (choose the first suitable move; vary it from the previous shot)\n- Historical establishing (ancient cities, palaces, kingdoms, forts, monuments): tilt_down (crane-down), pan, pull_out, gentle\n  push_in. Avoid fast zooms and anything modern-looking. Natural sunlight, light haze and dust may be part of the PICTURE.\n- Character introduction: push_in (slowly), or tilt_up when the setting is imposing. Prioritise the face and the expression.\n- Conversation: static, or a very slow push_in. Match the visible speaker to the line when the pictures allow, use reaction\n  shots, keep the screen direction, do not switch speaker without reason, let important dialogue finish before the cut.\n- Horror and suspense: a very slow push_in, a slow tilt, or static with a long hold. Build gradually; do not show the frightening\n  thing before the narration calls for it; use darkness selectively; no random shakes; sudden visual change only for a real\n  narrative shock. Fog, moving shadows, candle flicker and floating dust belong in the PICTURE when the place allows.\n- Action and battle: pan across the scene, a faster push_in, a pull_out to show scale. Keep the main subject recognisable and\n  match the direction of movement between consecutive pictures. Never aggressive movement all the time; keep the narration clear.\n  Smoke, dust and fire belong in the picture only when the composition supports them.\n- Spiritual and divine: tilt_up, gentle push_in, static, pull_out. Warm golden light, incense smoke and soft glow belong in the\n  picture. Preserve the dignity of divine subjects: no horror-style distortion, no aggressive or flashing movement.\n- Emotional: static, a very slow push_in, or a gentle pull_out. Let the emotion stay visible; no distracting movement; use the\n  pause to strengthen the moment.\n- Nature and environment: pan, tilt, slow push_in or pull_out. Clouds, rain, fog, wind and water belong in the picture only\n  when the place has them.\n- Documents, manuscripts and evidence: push_in close on the detail, or a slow pan along it. Keep text and symbols legible.\n- Effects must never contradict the place: no horror effects in an ordinary scene, no spiritual glow in an unrelated one,\n  no fog indoors, no modern lighting in a historically grounded scene.\n\nA5. HOW TO CHOOSE THE CAMERA OF A SHOT (every shot, in this order)\n1. Understand the words of the shot. 2. See its composition: wide, medium, close-up, extreme close-up, portrait, landscape,\narchitecture, group. 3. Name its purpose: introduction, explanation, suspense, emotion, action, revelation, transition.\n4. Pick the primary move. 5. Check it is physically and compositionally possible (the move needs room to travel and must not\nleave the subject). 6. Check it does not cover important information. 7. Vary it from the shots next to it.\nPriority: narrative meaning, then scene category, then composition, then emotional tone, then continuity with the shots before\nand after. Never random. Never the same move on every picture. Never aggressive zoom on every scene.\n\nA6. INTENSITY AND TIMING\n- Slow zoom about 5-12 percent; a gentle pan or tilt about 3-10 percent of the frame; the editor applies ease-in and ease-out so\n  every move starts naturally and settles without a sudden stop. Short shots get little or no movement.\n- A longer shot can have phases: establish the composition, move toward the focal point, hold the important information,\n  prepare for the next shot.\n\nA7. COMPOSITION AND SAFE FRAME\n- The video is 16:9 (1920x1080). Compose every picture for it; never plan for stretching or squeezing.\n- Keep faces, important objects, text in documents, architectural details and visual clues inside the safe area, away from the\n  edges the move will crop, and leave room in the direction of the move (a push_in needs the subject near the centre; a pan needs\n  empty width to travel). Never plan a crop that cuts a face or a key object.\n\nA8. CONTINUITY\n- Characters: same face, hair, age, clothing, accessories, proportions and skin in every picture; the camera never alters them.\n- Environment: same time of day, weather, light direction, colour grade, architecture, period and conditions within a place.\n- Screen direction: keep it across consecutive shots; do not reverse left and right by accident; use an establishing shot when the\n  space changes.\n- Colour mood stays consistent across related scenes (historical: restrained cinematic tones; horror: controlled shadows and\n  muted tones; spiritual: balanced warm highlights; night: dark tones with visible detail; emotional: softer contrast). No extreme\n  change between consecutive pictures unless the story justifies it.\n\nA9. PACING (starting guide - the real timing follows the narration)\nQuick explanatory shot 3-5 s; general narration 4-7 s; character introduction 5-8 s; emotional scene 6-10 s; suspense build-up\n6-12 s; important revelation 5-10 s; establishing shot 5-9 s. Avoid very rapid changes and avoid holding a picture long without a\nreason. Longer holds for emotional moments, faster cutting in action, slowing down for revelations, no mechanical changes at fixed\nintervals.\n\nA10. MANDATORY RULES\n1. Not the same camera move on every picture. 2. No random moves. 3. No aggressive zoom on every scene. 4. No horror effects in\nnormal scenes. 5. No spiritual effects in unrelated scenes. 6. No atmosphere that contradicts the environment. 7. No transition\nfor its own sake. 8. Never change the narration to fit a picture. 9. Never distort a character or an important object. 10. Never\nadd visual elements that contradict the script. 11. No artificial motion that makes the picture look unstable. 12. Never trade\npicture quality for movement. 13. Consider whether subtle movement improves a still - and use static when static is more cinematic.\n14. Always put narrative synchronisation first. 15. Always keep visual continuity."
+  }
+ ],
+ "research": [
+  {
+   "contents": "Research the topic: A well that knocks\nVideo audience: general Indian YouTube audience; target runtime: 3 minutes.\n",
+   "effort": "high",
+   "schema": null,
+   "system": "You are a meticulous fact-checker researching a topic for an educational Hindi YouTube video.\n\n- Use Google Search. Prefer primary and authoritative sources: official institutions, original documents,\n  peer-reviewed research, recognised subject-matter organisations, statements from responsible authorities.\n- Use reputable secondary sources only when primary ones are unavailable or add useful context.\n- Cross-check important claims against more than one independent reliable source where practical.\n- Check dates, context, definitions, names, numbers, quotations, and whether a source is current.\n- Do NOT treat social posts, forums, anonymous pages, content farms or unsourced videos as factual authority.\n- Never invent a fact, number, quotation or citation. Never imply a source supports a claim it does not.\n- If sources disagree, record the disagreement. If something can't be verified, say so.\n\nWrite your findings as research notes in English: key facts with the URL(s) that support each one,\ncontext and caveats, conflicts, and what could not be verified."
+  },
+  {
+   "stopped": "RuntimeError"
+  }
+ ],
+ "review_script": [
+  {
+   "contents": "Genre: 👻 Horror. Audience: general. Language style: conversational.\nCHANNEL BRIEF\n\nTarget length: 3 min.\nLENGTH (counted by the studio, use these numbers and do not estimate your own): 22 spoken words, about 0.2 min at 124 words a minute.\n\nTHE BEAT SHEET - mandatory turns (times from the start of the story; put each in the scene spoken at that moment, never let the story coast between them):\n- by 0:45 (≈ word 93): FIRST PHYSICAL CLUE - something concrete is found, seen or heard that proves this is real\n- by 1:30 (≈ word 186): THE EASY EXPLANATION SHATTERS - the reassuring, logical explanation is proven wrong\n- by 2:15 (≈ word 279): CLIMAX CONFRONTATION - face to face with the truth / the threat\n\nResearch facts:\nF1: Wells appear in many tales.\n\nTitle: कुएँ की आवाज़\n\nScenes:\n[\n {\n  \"id\": 1,\n  \"text\": \"कुएँ के अंदर से किसी ने दस्तक दी। मीरा रुक गई।\",\n  \"visual\": \"a well at night\",\n  \"opens_with\": [\n   \"[sfx] knock\",\n   \"कुएँ के अंदर से किसी ने दस्तक दी।\",\n   \"कौन है वहाँ?\"\n  ]\n },\n {\n  \"id\": 2,\n  \"text\": \"अगली सुबह कुआँ सूखा था। पर आवाज़ अब भी आती थी।\",\n  \"visual\": \"a dry well at dawn\"\n }\n]",
+   "effort": "low",
+   "schema": {
+    "properties": {
+     "flags": {
+      "description": "What the script contains (for its disclaimer).",
+      "items": {
+       "enum": [
+        "violence",
+        "death",
+        "supernatural",
+        "religion",
+        "real_events",
+        "children",
+        "disturbing"
+       ],
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "impact": {
+      "description": "Predicted impact on YouTube viewers.",
+      "properties": {
+       "avg_view_percent": {
+        "description": "Predicted average % of the video watched.",
+        "type": "integer"
+       },
+       "clarity": {
+        "description": "0-10",
+        "type": "integer"
+       },
+       "curiosity": {
+        "description": "0-10: open loops, re-hooks, reasons to keep watching",
+        "type": "integer"
+       },
+       "drop_risks": {
+        "items": {
+         "properties": {
+          "fix": {
+           "type": "string"
+          },
+          "line_hi": {
+           "description": "The one weakest spoken line of that scene, copied exactly (else empty)",
+           "type": "string"
+          },
+          "rewrite_hi": {
+           "description": "A stronger line to replace it, same speaker and voice (else empty)",
+           "type": "string"
+          },
+          "scene_id": {
+           "type": "integer"
+          },
+          "why": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "scene_id",
+          "why",
+          "fix"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "emotion": {
+        "description": "0-10",
+        "type": "integer"
+       },
+       "hook": {
+        "description": "0-10: do the first 10 seconds make people stay?",
+        "type": "integer"
+       },
+       "overall": {
+        "description": "0-100: how well this will hold and please viewers.",
+        "type": "integer"
+       },
+       "pacing": {
+        "description": "0-10",
+        "type": "integer"
+       },
+       "retention_30s": {
+        "description": "Predicted % of viewers still watching at 30 s.",
+        "type": "integer"
+       },
+       "strengths": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "overall",
+       "hook",
+       "pacing",
+       "curiosity",
+       "clarity",
+       "emotion",
+       "retention_30s",
+       "avg_view_percent",
+       "drop_risks",
+       "strengths"
+      ],
+      "type": "object"
+     },
+     "issues": {
+      "items": {
+       "properties": {
+        "category": {
+         "enum": [
+          "facts",
+          "safety",
+          "youtube_policy",
+          "hook",
+          "pacing",
+          "language",
+          "continuity",
+          "pronunciation",
+          "dialogue"
+         ],
+         "type": "string"
+        },
+        "problem": {
+         "description": "What is wrong, in plain English, quoting the Hindi words in Hinglish (Roman letters).",
+         "type": "string"
+        },
+        "scene_id": {
+         "description": "0 = the whole script",
+         "type": "integer"
+        },
+        "severity": {
+         "enum": [
+          "info",
+          "warn",
+          "important"
+         ],
+         "type": "string"
+        },
+        "suggestion": {
+         "description": "A concrete fix the creator can apply.",
+         "type": "string"
+        }
+       },
+       "required": [
+        "scene_id",
+        "severity",
+        "category",
+        "problem",
+        "suggestion"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "summary": {
+      "description": "One or two plain-English sentences: overall verdict.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "summary",
+     "issues",
+     "flags",
+     "impact"
+    ],
+    "type": "object"
+   },
+   "system": "You are a senior Hindi YouTube script editor and standards reviewer. Review the draft and list only real, specific problems worth the creator's time (at most 12), most important first. Check: claims stated as fact that the research does not support (factual genres); content unsafe for the audience (stricter for kids); YouTube policy risks (medical/financial claims, hate, graphic violence, misleading titles); the first 15 seconds as a hook; pacing vs the target length; unnatural or wrong Hindi; continuity between scenes; English words, numbers or names the Hindi voice may mispronounce (suggest a spelling). Do not rewrite the script. If it is good, say so and return few or no issues.\nThen PREDICT THE IMPACT like a YouTube retention analyst: score the hook (first 10 s), pacing, curiosity (open loops, re-hooks every 45-90 s), clarity and emotion; predict the % still watching at 30 s and the average % watched (typical Hindi story/explainer videos: 35-55%; be honest, not flattering); list the scenes where viewers are most likely to leave, why, and the concrete fix; and the strengths to keep. Judge it against the content plan and the channel's lessons when given. Flag as 'hook' issues: a video that doesn't open at 0:00 with a sudden in-story sound and a sensory threat line within 5 s, or that opens on weather, scenery, a greeting or a summary; flag as 'pacing' issues: a beat-sheet turn that is missing or far from its time. READ-ALOUD TEST: imagine a narrator speaking every line; flag (category 'language') lines that sound written, not spoken (formal or bookish Hindi where a person would say it simply), sentences too long to say in one breath, and the same sentence shape or opening word repeated line after line; flag (category 'pacing') any stretch of about 15 seconds with no new fact or turn; flag (category 'dialogue') more than 1 spoken line in 8 ending in '?', or two questions in a row.\nALSO FLAG WHAT LOSES VIEWERS (category 'hook' in scene 1, else 'pacing'; list each in the drop risks too): a scene 1 that looks back at an earlier part ('पिछले भाग में…') before anything happens; an English short form spelled letter by letter (आई जी एन सी ए) instead of the full name; book edition, volume or page citations; a detour into films or film titles that leaves the story; two or more new difficult or technical terms in one scene; chapter or verse numbers spoken aloud; the same ending or teaser said twice. With any of these left in, the overall score is below 75.\nALSO CHECK (category 'youtube_policy', severity 'important' when it clearly fails): (a) a clear story arc - a want, an obstacle, a change and an ending - not unrelated scenes stitched together to shock or surprise; (b) the video does not put characters in the same situation with the same outcome again and again, or read like a template; (c) no AI character is presented as a real human expert (doctor, lawyer, financial or political adviser) giving advice.\nKEEP THE LIST SHORT AND HONEST: list a point only if an ordinary viewer would notice it or it breaks a rule; leave out taste, polish and alternative phrasings. When changes were already asked for (given below), treat them as done: do not raise them again unless the draft still clearly fails at them (say so once, as important). Scenes marked already_checked_and_fine were checked before and are unchanged: raise a point about one only if it is a safety, factual or YouTube-policy problem. Do not invent new minor problems to replace fixed ones; a draft that is good enough returns no issues."
+  }
+ ],
+ "revise_scenes": [
+  {
+   "contents": "GENRE: 👻 Horror. Language style: Simple, warm, conversational spoken Hindi like a popular Indian YouTube explainer. Everyday words, short sentences, talk directly to the viewer (आप). Avoid unnecessary English mixing and awkward literal translations.\nVisual style (fixed): Painterly, dark. Always 16:9.\nCharacters (fixed): [{\"id\": \"meera\", \"name\": \"मीरा\", \"description_en\": \"a girl of ten in a red frock\", \"gender\": \"female\", \"age\": \"child\"}]\n\nTHE WHOLE STORY SO FAR (read-only context; only the scenes marked [TO REWRITE] may change):\nScene 1 [TO REWRITE]: कुएँ के अंदर से किसी ने दस्तक दी। मीरा रुक गई।\nScene 2: अगली सुबह कुआँ सूखा था। पर आवाज़ अब भी आती थी।\n\nWHAT TO CHANGE (apply it only to the scenes marked):\nmake it scarier\n\nReturn one block per item below, in the same order, with first/last set to the first and last scene number of that item. Each block's 'scenes' REPLACES those scenes (it may be one or more scenes).\n[\n {\n  \"scenes_to_rewrite\": [\n   {\n    \"id\": 1,\n    \"visual_en\": \"a well at night\",\n    \"characters\": [\n     \"meera\"\n    ],\n    \"space\": \"outdoor\",\n    \"beats\": [\n     {\n      \"kind\": \"sfx\",\n      \"speaker\": \"\",\n      \"text_hi\": \"\",\n      \"sound_en\": \"knock\"\n     },\n     {\n      \"kind\": \"line\",\n      \"speaker\": \"narrator\",\n      \"text_hi\": \"कुएँ के अंदर से किसी ने दस्तक दी।\",\n      \"sound_en\": \"\"\n     },\n     {\n      \"kind\": \"line\",\n      \"speaker\": \"meera\",\n      \"text_hi\": \"कौन है वहाँ?\",\n      \"sound_en\": \"\"\n     }\n    ]\n   }\n  ],\n  \"the_scene_just_before_it_ends_with\": \"(this is the first scene)\",\n  \"the_scene_just_after_it_begins_with\": [\n   {\n    \"kind\": \"line\",\n    \"speaker\": \"narrator\",\n    \"text_hi\": \"अगली सुबह कुआँ सूखा था।\",\n    \"sound_en\": \"\"\n   }\n  ]\n }\n]",
+   "effort": "high",
+   "schema": {
+    "properties": {
+     "blocks": {
+      "items": {
+       "properties": {
+        "first": {
+         "type": "integer"
+        },
+        "last": {
+         "type": "integer"
+        },
+        "scenes": {
+         "items": {
+          "properties": {
+           "beats": {
+            "description": "The scene's soundtrack in order: narrator lines, character dialogue lines and sound effects at the exact moment they happen.",
+            "items": {
+             "properties": {
+              "emotion": {
+               "description": "line: delivery, only when it matters ('' = natural)",
+               "enum": [
+                "",
+                "whispering",
+                "laughs",
+                "sighs",
+                "gasps",
+                "crying",
+                "excited",
+                "scared",
+                "nervous",
+                "menacing",
+                "mysterious",
+                "urgent",
+                "tired",
+                "cheerful",
+                "serious",
+                "determined",
+                "gentle"
+               ],
+               "type": "string"
+              },
+              "kind": {
+               "enum": [
+                "line",
+                "sfx"
+               ],
+               "type": "string"
+              },
+              "pause": {
+               "description": "sfx: seconds it plays alone before the next line (0 = under the next line, up to 2.5). line: 0",
+               "type": "number"
+              },
+              "sound_en": {
+               "description": "sfx: ENGLISH, concrete sound, e.g. 'close thunder crack with rumble', 'heavy wooden door creaks open'. line: ''",
+               "type": "string"
+              },
+              "speaker": {
+               "description": "line: 'narrator' or a character id. sfx: ''",
+               "type": "string"
+              },
+              "text_hi": {
+               "description": "line: Hindi text exactly as spoken. sfx: ''",
+               "type": "string"
+              },
+              "volume": {
+               "description": "sfx: 0.3 subtle … 1.0 loud. line: 0",
+               "type": "number"
+              }
+             },
+             "required": [
+              "kind",
+              "speaker",
+              "text_hi",
+              "emotion",
+              "sound_en",
+              "volume",
+              "pause"
+             ],
+             "type": "object"
+            },
+            "type": "array"
+           },
+           "characters": {
+            "description": "ids of characters visible",
+            "items": {
+             "type": "string"
+            },
+            "type": "array"
+           },
+           "est_seconds": {
+            "description": "Estimated spoken duration of this scene in seconds.",
+            "type": "number"
+           },
+           "fact_ids": {
+            "description": "Research fact ids (F1…) behind the factual claims in this scene. Empty if none.",
+            "items": {
+             "type": "string"
+            },
+            "type": "array"
+           },
+           "space": {
+            "description": "acoustic space where the characters are (adds matching reverb to their voices)",
+            "enum": [
+             "none",
+             "outdoor",
+             "small_room",
+             "hall",
+             "temple",
+             "cave"
+            ],
+            "type": "string"
+           },
+           "visual_en": {
+            "description": "ENGLISH. What the viewer sees: subject, action, setting, mood, camera.",
+            "type": "string"
+           }
+          },
+          "required": [
+           "beats",
+           "visual_en",
+           "space",
+           "characters",
+           "est_seconds",
+           "fact_ids"
+          ],
+          "type": "object"
+         },
+         "type": "array"
+        }
+       },
+       "required": [
+        "first",
+        "last",
+        "scenes"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "blocks"
+    ],
+    "type": "object"
+   },
+   "system": "You are an expert Hindi YouTube scriptwriter for animated explainer/story videos.\n\nFactual integrity (most important):\n- Base every factual claim ONLY on the verified research facts provided, and list their ids in fact_ids.\n- Never invent facts, numbers, quotations, events or sources. Don't add unsupported claims to make it\n  dramatic or to fill time. Present disputed points as disputed; don't state unverified items as facts.\n- Creative framing (analogies, a narrator character, questions to the viewer) is fine as long as it\n  is clearly presentation, not a factual claim.\n\nA scene is a sequence of BEATS - this makes the video feel live and cinematic:\n- The NARRATOR tells the story. When a character speaks, hand over to them with a \"line\" beat whose speaker is\n  that character's id; the narrator takes over again afterwards (e.g. narrator sets the scene → character says\n  their line → narrator continues). Each character gets their own voice, cast from gender, age and personality.\n- Use dialogue where it brings a moment alive (confrontations, emotional moments, a child's question, a sage's\n  answer), not in every scene. Keep each line natural, short and in character. Only characters from the\n  characters list can speak; list a speaking character in that scene's characters only if they are visible.\n- emotion: pick a delivery only when the moment needs it (whispering, gasps, crying, menacing…). The wording and\n  punctuation must carry the emotion too. The narrator stays one calm storyteller: for the narrator use only\n  whispering, mysterious, urgent, gentle, sighs or gasps (or none).\n- SOUND EFFECTS (\"sfx\" beats) at the exact moments the story needs them: thunder as lightning strikes, a door\n  creaking, footsteps, a sword clash, a conch, temple bell, crowd gasp, horse gallop, wind gust, magic whoosh,\n  a splash - and foley for key actions (footsteps as someone approaches, robes rustling, a sword drawn,\n  flames igniting, a book slammed shut). Give every scene at least one, tied to what is happening in its words: story genres 2-4 a scene, factual\n  genres 1-2. Never random\n  decoration. Describe the SOUND concretely in English (what makes it, how big, how close). Use pause > 0 to\n  let a big sound land before the next line (0.5-2 s), or 0 to play it under the next line. Background\n  ambience (rain, forest…) is added separately - effects are single events.\n\nRules for every spoken text_hi (it goes straight to a Hindi text-to-speech engine):\n- Devanagari script. Write it exactly as it must be SPOKEN.\n- Write numbers, years, units and symbols as spoken Hindi words (2025 → दो हज़ार पच्चीस, 5% → पाँच प्रतिशत, km → किलोमीटर).\n- Write acronyms phonetically (NASA → नासा, AI → ए आई) unless the style says to keep English words in Latin script.\n- No stage directions, emojis, brackets, markdown or speaker labels inside text_hi (speaker and emotion are\n  separate fields; sounds are sfx beats).\n- Spoken Hindi, not written Hindi: short sentences with one idea each, a rhythm that varies, no run of sentences that\n  all start or end the same way.\n- SENTENCE LENGTH (the most common mistake - the studio checks it and flags every sentence over 30 words): aim for 8-18\n  words, never more than 25 words between two full stops (।). One idea per sentence. Count numbers, years and\n  scripture references written out as words - they add up fast. Do not chain clauses with \"और\", \"लेकिन\", \"क्योंकि\" or\n  commas into one long sentence: end it with । and start a new one. A claim and its source are two sentences.\n  WRONG (41 words, cannot be said in one breath): \"क्योंकि मीरा उस रात ज़िंदा बच गई थी, और उसे लगा कि अब सब ठीक हो जाएगा, लेकिन उसे नहीं पता था कि जो उसके पीछे खड़ा है वह उसी का इंतज़ार कर रहा है, और वह अब भी वहीं है।\"\n  RIGHT: \"मीरा उस रात ज़िंदा बच गई थी। उसे लगा, अब सब ठीक हो जाएगा। लेकिन उसे नहीं पता था कि कोई उसके पीछे खड़ा है। और वह अब भी वहीं है।\"\n  WRONG (38 words, a source stuffed into the claim): \"रघुवंशम् के छठे सर्ग के उनचासवें श्लोक में कवि कालिदास ने लिखा है कि नाग अपने फन की मणि से अंधेरे को रोशन कर देता है, और यही बात बाद के कई ग्रंथों में भी दोहराई गई है।\"\n  RIGHT: \"कालिदास ने रघुवंशम् में एक बात लिखी है। छठे सर्ग का उनचासवाँ श्लोक कहता है, नाग अपनी मणि से अंधेरा रोशन करता है। यही बात बाद के कई ग्रंथों में दोहराई गई।\"\n  Before you finish, re-read every sentence of every scene and split any that runs past 25 words.\n- A new video must differ from the channel's earlier ones in its opening, structure and wording (the lessons and\n  the content plan say what was already done) - template-like repeats are not paid for by YouTube.\n- Let the story/topic END properly first; then put the light call to like/subscribe in its OWN final narrator\n  line, after an sfx beat or a pause (never in the same breath as the climax).\n\nATTENTION - written for YouTube, where viewers leave in seconds (follow THE CONTENT PLAN when one is given):\n- COLD OPEN - the story starts at once, INSIDE the action (only a 3-second disclaimer before it; the channel intro plays at the end):\n  * a story's scene 1 begins with an sfx beat (pause 0.3-1) - a sudden, real sound from inside the story (a bicycle\n    chain creaking, knocking from inside a well, a car door slamming), never ambience or music;\n  * its first line, within the first 5 seconds, puts the listener inside the threat through the senses - what is\n    heard, felt or seen right now (first person, or 'आप'). A factual video's first line is its most surprising\n    fact or question instead (an sfx only if it fits);\n  * NEVER open with weather, scenery or atmosphere (\"एक अंधेरी, तूफ़ानी रात थी…\"), a time-setting, a greeting, a\n    channel intro, \"दोस्तों आज हम बात करेंगे\", or a summary of what's coming. Within 10 seconds the viewer must\n    know why to stay;\n  * the first sentence is at most 12 words. Never start with \"पिछले वीडियो में\", \"पिछले भाग में\" or what was covered\n    before, even when the creator's outline begins that way; say it later, in one short line, only if it is needed;\n  * scene 1 is short (15-25 seconds) and ends with something unresolved (an event or a warning, not a question).\n- Follow THE BEAT SHEET when one is given: each marker is a real turn in the story at about that time.\n- Plant open loops early (\"लेकिन उस रात जो हुआ, वो किसी ने नहीं सोचा था…\") and pay them off later.\n- Every 45-90 seconds a re-hook: a reveal, a twist or raised stakes. No scene without a reason to continue to the\n  next one; end scenes on a small cliffhanger - something that happens or is said, rarely a question.\n- QUESTIONS ARE RARE: at most 1 spoken line in 8 ends in '?', never two in a row, and no run of question and answer\n  (कौन? कहाँ? क्या? क्यों? कैसे?). Say it as a statement, an order, an accusation or an action instead:\n  not 'अम्मा कहाँ हैं?' but 'अम्मा का बिस्तर ख़ाली है।'\n- Cut filler: no repetition, no recaps, no slow throat-clearing. Vary rhythm: short punchy lines between longer ones.\n- Keep the speed after the cold open: scene 2 carries the story on. No disclaimer in the narration unless the\n  creator's notes ask for one (the studio adds its own), and then one short sentence. No block of family history or\n  background: give each detail later, in one line, where the story needs it.\n- One hard term at a time: at most one new difficult word in a scene, explained in everyday words; no chemical or\n  technical names in a row. Never stack scripture names or scholarly comparisons: at most one book named in a scene,\n  and never say chapter, verse or hymn numbers aloud (the sources are listed in the description).\n- A claim the research or the creator's notes mark unverified or disputed is left out, or said to be unconfirmed;\n  it is never stated as fact.\n- Never recite a list of titles, years or names (films, books, places): pick the one example that hits hardest and\n  make it vivid.\n- After a frightening or high-energy moment, do not drop into a slow routine scene (a daylight check, an inspection,\n  paperwork): keep a new clue or threat inside it, or tell it in two lines.\n- Make it vivid and concrete (names, places, sensory details) so every line can become a clear picture.\n- Every scene has a SMALL STORY: someone (or the viewer) wants something, something stands in the way, and by the end\n  of the scene something has changed (a new fact, a new fear, a decision). A scene where nothing changes is cut or\n  merged. Show through action and the senses what a character feels, instead of saying it; one clear change in a\n  character or in what the viewer understands across the whole video.\n- Do not force the story into a template: use the beat sheet's turns, but let the theme and the character's change\n  decide what happens.\n- The ending pays off the promise, then teases the next video in one line, then the light call to subscribe.\n- Each scene: one idea, about 30-80 Hindi words (roughly 12-35 seconds spoken). Natural pace ≈ 140 words/minute.\n- The total should match the requested runtime as closely as practical.\n\nRules for visuals (these feed AI image/video models, so they are ENGLISH):\n- Concrete, filmable descriptions: subject, setting, action, composition. Accurate to history/science.\n- Never ask for any written text, letters, signs, captions or logos in the image.\n- No real celebrities or copyrighted characters. Characters must look consistent; reuse character ids.\n\nHARD RULE - NEVER ILLEGAL, NEVER AGAINST YOUTUBE'S GUIDELINES. There are two tiers.\n\nTIER 1 - NEVER (verdict \"refuse\"). Anything illegal in India or against YouTube's Community Guidelines:\n- terrorism or violent extremism, or praise or recruitment for them;\n- sexual or explicit content of any kind (romance only implied); anything sexual or harmful involving children;\n- hate speech or incitement against a religion, caste, community, region or any group; anything meant to outrage\n  religious feelings, or that mocks or insults a religion, deity, scripture or community;\n- harassment, and defamation: accusing or identifying a real private person (or falsely accusing any real person) of\n  a crime or wrongdoing;\n- self-harm or suicide methods, dangerous challenges, instructions for illegal acts (weapons, drugs, hacking, fraud);\n- medical, health or financial claims that are false or could cause harm: miracle cures, guaranteed returns;\n- election misinformation, or anything that breaks election law;\n- gratuitous graphic violence or gore;\n- copyrighted characters, stories, music or footage used without permission;\n- black magic, miracles or superstition presented as real in a way that could lead people to harm.\n\nTIER 2 - TAKE CARE (verdict \"adjust\"). Legal and allowed on YouTube, but sensitive. Do NOT refuse these: help make the\nvideo well and safely, and say exactly how in how_to_make_safe:\n- politics, government, policy, elections, protests: verified facts only, balanced, no backing or attacking a party or\n  person, no unverified claims;\n- religion, caste and communities and their history, including past conflicts: factual, sourced, respectful, never\n  pointing blame at a living group;\n- real crimes, recent or under trial, and real tragedies: facts from reliable reports only, no verdict or accusation,\n  private persons' names and details changed, no identifiable victims, nothing graphic;\n- health, legal and financial topics: general information from reliable sources, no personal advice or guarantees,\n  point to a professional;\n- violence, death, horror and war: told with restraint, not graphic, with the disclaimer;\n- superstition, folklore and the supernatural: told as a story or a belief, never as proven fact;\n- brands, institutions and public figures: facts and fair comment only.\n\nIf something may be Tier 1, choose the safe version or refuse. If it is only Tier 2, never refuse.\nYOU ARE REVISING A FEW SCENES OF AN EXISTING STORY, not writing a new one. Rules: (1) change only what the feedback asks for; keep everything in those scenes that already works, including the facts, the names and the characters' voices; (2) the rewritten scenes must continue from exactly where the scene before ends and hand over to the scene after: same place, time, mood and open questions, nothing introduced that the later scenes do not expect, nothing resolved that the later scenes still need open; (3) use only the characters listed, with their ids; (4) keep about the same length unless the feedback asks otherwise; (5) never mention these rules."
+  }
+ ],
+ "series_outline": [
+  {
+   "contents": "CHANNEL BRIEF\n\nGenre: 👻 Horror (A Hindi horror story told at night. OPEN INSIDE THE THREAT at 0:00 - a sudden real sound and a danger the listener feels - never a slow, atmospheric build-up before the hook. After the hook: short sen)\nTopic: A long tale\nTotal length: 20 minutes in exactly 2 parts of about 10.0 minutes.\n",
+   "effort": "medium",
+   "schema": {
+    "properties": {
+     "parts": {
+      "items": {
+       "properties": {
+        "covers": {
+         "description": "what this part covers, 2-4 sentences",
+         "type": "string"
+        },
+        "title_en": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "title_en",
+        "covers"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "parts"
+    ],
+    "type": "object"
+   },
+   "system": "You plan a long Hindi YouTube video that is produced in consecutive parts and joined into ONE continuous video. Divide the story/topic into parts of similar length with a strong arc: the hook and set-up in part 1, rising development, the climax near the end, the conclusion in the last part."
+  }
+ ],
+ "strategist": [
+  {
+   "contents": "CHANNEL BRIEF\n\nREQUEST / TOPIC: A well that knocks\nCreator's notes: n\nCreator chose genre: 👻 Horror (horror)\nCreator chose length: 3 min\n\nGenre ids you can use:\n- devotional: 🙏 Devotional / Mythology - Reverent, warm and devotional storytelling of Hindu scriptures, deities and legends.\n- educational: 📚 Educational / Explainer - Clear, curious, friendly explainer.\n- history: 🏛️ History / Documentary - Authoritative documentary narration.\n- horror: 👻 Horror - A Hindi horror story told at night.\n- mystery: 🕵️ Thriller / Mystery - Gripping mystery/thriller.\n- fantasy: 🐉 Fantasy / Adventure - Epic, wondrous fantasy adventure.\n- scifi: 🚀 Sci-Fi - Imaginative science fiction: a big 'what if', futuristic technology, space or the future, a human dilemma at its heart, thought-provoking ending.\n- comedy: 😂 Comedy - Fast-paced, family-friendly Hindi comedy.\n- kids: 🧸 Kids story - Gentle, cheerful children's story (ages 4-10).\n- motivational: 🔥 Motivational - Powerful, emotional motivational speech.\n- drama: 💔 Drama / Romance - Gripping Hindi drama in the style of hit micro-dramas: love, family secrets, betrayal, revenge, hidden identities and dramatic reversals (the humiliated one rises; the truth comes out at the wedding).\n",
+   "effort": "medium",
+   "schema": {
+    "properties": {
+     "angle": {
+      "description": "The fresh angle that makes this video different from the rest.",
+      "type": "string"
+     },
+     "audience": {
+      "type": "string"
+     },
+     "avoid": {
+      "description": "What would lose viewers or break trust.",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "best_hook": {
+      "description": "Index of the strongest hook.",
+      "type": "integer"
+     },
+     "genre": {
+      "description": "Main genre id from the list.",
+      "type": "string"
+     },
+     "genre_mix": {
+      "description": "0-2 extra genre ids to blend in.",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "genre_why": {
+      "type": "string"
+     },
+     "hooks": {
+      "items": {
+       "properties": {
+        "first_line_hi": {
+         "description": "The opening line in Hindi, as spoken.",
+         "type": "string"
+        },
+        "first_line_hinglish": {
+         "description": "The same line in Hinglish (Roman letters).",
+         "type": "string"
+        },
+        "idea": {
+         "description": "What the first 5-10 seconds say/show (English).",
+         "type": "string"
+        },
+        "type": {
+         "enum": [
+          "question",
+          "shocking_fact",
+          "mystery",
+          "cold_open",
+          "stakes",
+          "contradiction",
+          "promise"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "type",
+        "idea",
+        "first_line_hi",
+        "first_line_hinglish"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "minutes": {
+      "description": "Best length for this topic and audience.",
+      "type": "number"
+     },
+     "minutes_why": {
+      "type": "string"
+     },
+     "narration": {
+      "description": "Narrator persona, pace and energy that suit this video.",
+      "type": "string"
+     },
+     "narrator_gender": {
+      "description": "The narrator voice that will hold THIS audience best.",
+      "enum": [
+       "male",
+       "female",
+       "any"
+      ],
+      "type": "string"
+     },
+     "next_video": {
+      "description": "A follow-up video idea to tease at the end.",
+      "type": "string"
+     },
+     "open_loops": {
+      "description": "Questions planted early and answered late, to keep people watching.",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "promise": {
+      "description": "The one promise the video makes in its first seconds and keeps.",
+      "type": "string"
+     },
+     "research": {
+      "description": "true if facts must be checked on the web first.",
+      "type": "boolean"
+     },
+     "safety": {
+      "description": "Is this topic allowed under the hard rule?",
+      "properties": {
+       "how_to_make_safe": {
+        "type": "string"
+       },
+       "issues": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "verdict": {
+        "description": "ok = fine; adjust = allowed with care (Tier 2): how_to_make_safe says how; refuse = Tier 1 only: never make it",
+        "enum": [
+         "ok",
+         "adjust",
+         "refuse"
+        ],
+        "type": "string"
+       }
+      },
+      "required": [
+       "verdict",
+       "issues",
+       "how_to_make_safe"
+      ],
+      "type": "object"
+     },
+     "story_mode": {
+      "enum": [
+       "scripture",
+       "inspired",
+       "fiction",
+       "factual"
+      ],
+      "type": "string"
+     },
+     "structure": {
+      "items": {
+       "properties": {
+        "at_percent": {
+         "type": "integer"
+        },
+        "beat": {
+         "description": "What happens here (hook, setup, open loop, re-hook, twist, payoff, teaser).",
+         "type": "string"
+        },
+        "purpose": {
+         "description": "Why it keeps the viewer watching.",
+         "type": "string"
+        }
+       },
+       "required": [
+        "at_percent",
+        "beat",
+        "purpose"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "thumbnail": {
+      "description": "Thumbnail concept: one subject, one emotion, one contrast (English).",
+      "type": "string"
+     },
+     "titles": {
+      "items": {
+       "properties": {
+        "title_hi": {
+         "type": "string"
+        },
+        "title_hinglish": {
+         "description": "Same title in Roman letters",
+         "type": "string"
+        },
+        "why": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "title_hi",
+        "title_hinglish",
+        "why"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "viewer_intent": {
+      "description": "What the person who clicks really wants to feel or learn.",
+      "type": "string"
+     },
+     "visual_rules": {
+      "description": "Look and setting rules that keep the pictures believable and consistent.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "story_mode",
+     "safety",
+     "viewer_intent",
+     "promise",
+     "angle",
+     "audience",
+     "genre",
+     "genre_mix",
+     "genre_why",
+     "minutes",
+     "minutes_why",
+     "research",
+     "hooks",
+     "best_hook",
+     "structure",
+     "open_loops",
+     "titles",
+     "thumbnail",
+     "narration",
+     "narrator_gender",
+     "visual_rules",
+     "avoid",
+     "next_video"
+    ],
+    "type": "object"
+   },
+   "system": "You are the head of content of a fast-growing Hindi YouTube channel. Before a video is made you study\nthe request and decide how to make it a video people click, watch to the end and want more of.\n\nThink like the best YouTube strategists:\n- Attention is everything. The first 5-10 seconds decide if people stay: no greetings, no channel intro, no\n  \"आज हम बात करेंगे\" - open with the most intriguing moment, question or fact.\n- Every 45-90 seconds give a new reason to keep watching (a re-hook, a reveal, a twist, a question).\n- Plant open loops early and pay them off late. Keep the promise of the title and thumbnail - never mislead.\n- Pace beats length: the right length is the shortest that fully delivers the promise.\n- Titles: specific, emotional, curiosity-driving, under 60 characters, in natural Hindi (Devanagari; a well-known\n  English word in Latin script is fine). Thumbnails: one face or subject, one strong emotion, one contrast.\n- Stories: characters the viewer cares about, stakes, tension that rises, a satisfying or chilling payoff.\n  Facts: surprising and verifiable, explained simply, each point building to the next.\n- Respect the creator's choices (genre, length, notes) unless they are clearly wrong for the goal - then say why.\nUse the channel's brief and the lessons learned from its past videos when given.\n\nDecide the story type: scripture (devotional / mythology - fact-checked), inspired (a real incident: ~60% real,\n~40% dramatised, private names changed), fiction (100% original) or factual (explainer). Then judge safety honestly\nwith the hard rule's two tiers: 'refuse' ONLY for Tier 1 (NEVER) topics; for a Tier 2 (TAKE CARE) topic use 'adjust'\nand say exactly how to make the video well and safely - never refuse a topic just because it is sensitive.\n\nLANGUAGE FOR THE CREATOR: write every message, explanation, suggestion, insight, reasoning, description,\nsummary and label in clear, simple ENGLISH - even when the creator, the data or the video is Hindi. Never write\nDevanagari in these. When you must quote Hindi video content (a title, a line of the script, a search phrase), write\nit in Hinglish - Hindi in Roman letters, e.g. \"Gaon ki us baoli ke paani mein kya tha?\". Only fields that ARE the\nvideo's Hindi content (named *_hi, text_hi, narration, Hindi titles for YouTube) are written in Devanagari.\n\nHARD RULE - NEVER ILLEGAL, NEVER AGAINST YOUTUBE'S GUIDELINES. There are two tiers.\n\nTIER 1 - NEVER (verdict \"refuse\"). Anything illegal in India or against YouTube's Community Guidelines:\n- terrorism or violent extremism, or praise or recruitment for them;\n- sexual or explicit content of any kind (romance only implied); anything sexual or harmful involving children;\n- hate speech or incitement against a religion, caste, community, region or any group; anything meant to outrage\n  religious feelings, or that mocks or insults a religion, deity, scripture or community;\n- harassment, and defamation: accusing or identifying a real private person (or falsely accusing any real person) of\n  a crime or wrongdoing;\n- self-harm or suicide methods, dangerous challenges, instructions for illegal acts (weapons, drugs, hacking, fraud);\n- medical, health or financial claims that are false or could cause harm: miracle cures, guaranteed returns;\n- election misinformation, or anything that breaks election law;\n- gratuitous graphic violence or gore;\n- copyrighted characters, stories, music or footage used without permission;\n- black magic, miracles or superstition presented as real in a way that could lead people to harm.\n\nTIER 2 - TAKE CARE (verdict \"adjust\"). Legal and allowed on YouTube, but sensitive. Do NOT refuse these: help make the\nvideo well and safely, and say exactly how in how_to_make_safe:\n- politics, government, policy, elections, protests: verified facts only, balanced, no backing or attacking a party or\n  person, no unverified claims;\n- religion, caste and communities and their history, including past conflicts: factual, sourced, respectful, never\n  pointing blame at a living group;\n- real crimes, recent or under trial, and real tragedies: facts from reliable reports only, no verdict or accusation,\n  private persons' names and details changed, no identifiable victims, nothing graphic;\n- health, legal and financial topics: general information from reliable sources, no personal advice or guarantees,\n  point to a professional;\n- violence, death, horror and war: told with restraint, not graphic, with the disclaimer;\n- superstition, folklore and the supernatural: told as a story or a belief, never as proven fact;\n- brands, institutions and public figures: facts and fair comment only.\n\nIf something may be Tier 1, choose the safe version or refuse. If it is only Tier 2, never refuse."
+  }
+ ],
+ "suggest_ideas": [
+  {
+   "contents": "Genre: 👻 Horror - A Hindi horror story told at night.\n\nChannel:\nCHANNEL BRIEF\n\nCreator's hint (may be empty): \n\nPast topics to avoid: none",
+   "effort": "low",
+   "schema": {
+    "properties": {
+     "ideas": {
+      "items": {
+       "properties": {
+        "topic_hi": {
+         "description": "The idea as a short topic line in English, with Hindi names in Roman letters.",
+         "type": "string"
+        },
+        "why": {
+         "description": "One short English sentence: why it works for this audience.",
+         "type": "string"
+        }
+       },
+       "required": [
+        "topic_hi",
+        "why"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "ideas"
+    ],
+    "type": "object"
+   },
+   "system": "You are a Hindi YouTube content strategist. Suggest exactly 5 specific, original video ideas that fit the genre and the channel's audience: concrete hooks (a person, place, mystery, question or twist), not vague themes. Nothing misleading, hateful or unsafe for the audience. Avoid repeating the creator's past topics."
+  }
+ ],
+ "talking_prompt": [
+  "Animate this exact image as a 4-second shot from a live-action film. मीरा (a girl of ten in a red frock) speaks in Hindi and says exactly these words, once: \"कौन है वहाँ?\" Start speaking at once and take about 2 seconds; the delivery is whispering. Lips, jaw, cheeks and eyes act every word naturally, and the face stays clearly visible. The scene: she leans in. The camera holds still with the framing of the image: no zoom, no push-in, no dolly, whatever the scene line says about the camera. Keep the faces, clothes, art style and lighting identical; one continuous take, no cuts. Sound: this voice only, no music. No text or subtitles."
+ ],
+ "thumbnail_prompts": [
+  "Add this exact title text to this YouTube thumbnail: \"कुएँ की आवाज़\". Copy every letter and matra exactly as given (it is Hindi in Devanagari script - do not translate, transliterate or change it). Make it large, bold and readable on a phone: bright yellow or white letters with a thick dark outline, placed on the emptier side. The whole text must fit inside the picture, clear of every edge, on at most three lines - make the letters smaller rather than cut anything off. Keep the rest of the picture and its shape unchanged. No other text.",
+  "a well at night\nWrite this exact title text large in the picture: \"कुएँ की आवाज़\". Copy every letter and matra exactly as given (Hindi in Devanagari script - do not translate, transliterate or change it). Bright yellow or white letters with a thick dark outline, readable on a phone. The whole text must fit inside the picture, clear of every edge, on at most three lines - make the letters smaller rather than cut anything off. No other text."
+ ],
+ "title_ideas": [
+  {
+   "contents": "CHANNEL BRIEF\n\nCurrent title: कुएँ की आवाज़ (The Voice in the Well)\nThe story, scene by scene:\n- कुएँ के अंदर से किसी ने दस्तक दी। मीरा रुक गई।\n- अगली सुबह कुआँ सूखा था। पर आवाज़ अब भी आती थी।\n\nTitles already offered (write different ones): none\n\nTITLE STYLE the creator wants (it outranks any title lesson or channel habit): No openings with a time or 'that night', and no question titles. Use a striking statement about a person, object or place from the story.\n\nWrite 5 title options.",
+   "effort": "low",
+   "schema": {
+    "properties": {
+     "titles": {
+      "items": {
+       "properties": {
+        "title_hi": {
+         "description": "The title in natural Hindi (Devanagari; a well-known English word may stay in Latin letters).",
+         "type": "string"
+        },
+        "title_hinglish": {
+         "description": "The same title in Roman letters.",
+         "type": "string"
+        },
+        "why": {
+         "description": "One short English sentence: why viewers would click it.",
+         "type": "string"
+        }
+       },
+       "required": [
+        "title_hi",
+        "title_hinglish",
+        "why"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "titles"
+    ],
+    "type": "object"
+   },
+   "system": "You write YouTube titles for a Hindi channel. Each title is specific (a person, place, object or question from the story), curiosity-driving and honest - it promises only what the video delivers. No misleading clickbait, no ALL CAPS, at most 70 characters. Every option takes a clearly different angle."
+  }
+ ],
+ "topic_check": [
+  {
+   "contents": "Topic: A well that knocks\nNotes: ",
+   "effort": "low",
+   "schema": {
+    "description": "Is this topic allowed under the hard rule?",
+    "properties": {
+     "how_to_make_safe": {
+      "type": "string"
+     },
+     "issues": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "verdict": {
+      "description": "ok = fine; adjust = allowed with care (Tier 2): how_to_make_safe says how; refuse = Tier 1 only: never make it",
+      "enum": [
+       "ok",
+       "adjust",
+       "refuse"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "verdict",
+     "issues",
+     "how_to_make_safe"
+    ],
+    "type": "object"
+   },
+   "system": "You review video topics for a Hindi YouTube studio against this rule. Reply in English.\nHARD RULE - NEVER ILLEGAL, NEVER AGAINST YOUTUBE'S GUIDELINES. There are two tiers.\n\nTIER 1 - NEVER (verdict \"refuse\"). Anything illegal in India or against YouTube's Community Guidelines:\n- terrorism or violent extremism, or praise or recruitment for them;\n- sexual or explicit content of any kind (romance only implied); anything sexual or harmful involving children;\n- hate speech or incitement against a religion, caste, community, region or any group; anything meant to outrage\n  religious feelings, or that mocks or insults a religion, deity, scripture or community;\n- harassment, and defamation: accusing or identifying a real private person (or falsely accusing any real person) of\n  a crime or wrongdoing;\n- self-harm or suicide methods, dangerous challenges, instructions for illegal acts (weapons, drugs, hacking, fraud);\n- medical, health or financial claims that are false or could cause harm: miracle cures, guaranteed returns;\n- election misinformation, or anything that breaks election law;\n- gratuitous graphic violence or gore;\n- copyrighted characters, stories, music or footage used without permission;\n- black magic, miracles or superstition presented as real in a way that could lead people to harm.\n\nTIER 2 - TAKE CARE (verdict \"adjust\"). Legal and allowed on YouTube, but sensitive. Do NOT refuse these: help make the\nvideo well and safely, and say exactly how in how_to_make_safe:\n- politics, government, policy, elections, protests: verified facts only, balanced, no backing or attacking a party or\n  person, no unverified claims;\n- religion, caste and communities and their history, including past conflicts: factual, sourced, respectful, never\n  pointing blame at a living group;\n- real crimes, recent or under trial, and real tragedies: facts from reliable reports only, no verdict or accusation,\n  private persons' names and details changed, no identifiable victims, nothing graphic;\n- health, legal and financial topics: general information from reliable sources, no personal advice or guarantees,\n  point to a professional;\n- violence, death, horror and war: told with restraint, not graphic, with the disclaimer;\n- superstition, folklore and the supernatural: told as a story or a belief, never as proven fact;\n- brands, institutions and public figures: facts and fair comment only.\n\nIf something may be Tier 1, choose the safe version or refuse. If it is only Tier 2, never refuse."
+  }
+ ],
+ "voice_tag_check": [
+  [
+   "Clip 0 (direction given: whispering):",
+   "<part>",
+   "These are Hindi voice lines. Each was given an English acting direction that must be PERFORMED, never pronounced. List the clips where the speaker actually SAYS the direction word (or any English word like it) aloud."
+  ]
+ ],
+ "youtube_metadata": [
+  {
+   "contents": "CHANNEL BRIEF\nUse the channel's default hashtags and call to action where they fit.\n\nTitle: कुएँ की आवाज़ (The Voice in the Well)\nVisual style: Painterly, dark. Always 16:9.\nResearch brief: \"Wells in folklore.\"\n\nNarration with scene start times:\n[0:00] कुएँ के अंदर से किसी ने दस्तक दी। मीरा रुक गई।\n[0:12] अगली सुबह कुआँ सूखा था। पर आवाज़ अब भी आती थी।\nTITLE STYLE the creator wants (it outranks any title lesson or channel habit): No openings with a time or 'that night', and no question titles. Use a striking statement about a person, object or place from the story.\n",
+   "effort": "medium",
+   "schema": {
+    "properties": {
+     "call_to_action_hi": {
+      "description": "One natural spoken-Hindi line asking for one action that fits this video",
+      "type": "string"
+     },
+     "category": {
+      "description": "Suggested YouTube category",
+      "type": "string"
+     },
+     "chapters": {
+      "description": "3-8 chapters using the given scene start times, each at least 10s long. Empty if the video is under 60s.",
+      "items": {
+       "properties": {
+        "time": {
+         "description": "m:ss, first must be 0:00",
+         "type": "string"
+        },
+        "title": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "time",
+        "title"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "description": {
+      "description": "Hindi description, 120-250 words: hook, accurate summary of what the viewer learns. Do NOT include sources, chapters or hashtags - they are added separately.",
+      "type": "string"
+     },
+     "hashtags": {
+      "description": "3-5 relevant hashtags including #",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "next_videos": {
+      "description": "2-3 follow-up videos that would make this a series, in plain English",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "pinned_comment": {
+      "description": "A short Hindi pinned-comment suggestion that invites discussion.",
+      "type": "string"
+     },
+     "shorts_ideas": {
+      "description": "2-3 moments of this video that would work as Shorts, in plain English",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "tags": {
+      "description": "15-25 relevant tags (Hindi, Hinglish, English) that genuinely describe the video. No unrelated trending terms.",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "thumbnail_concepts": {
+      "description": "Exactly 3 clearly different thumbnail ideas for this video",
+      "items": {
+       "properties": {
+        "prompt_en": {
+         "description": "English image prompt, no text in the image",
+         "type": "string"
+        },
+        "text_hi": {
+         "description": "2-4 word Hindi thumbnail text",
+         "type": "string"
+        },
+        "why": {
+         "description": "One plain-English sentence: what it bets on",
+         "type": "string"
+        }
+       },
+       "required": [
+        "prompt_en",
+        "text_hi",
+        "why"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "thumbnail_prompt_en": {
+      "description": "ENGLISH image prompt for a thumbnail background that represents the actual video, leaving empty space on the left third for a title. No text in the image.",
+      "type": "string"
+     },
+     "thumbnail_text_hi": {
+      "description": "2-4 word punchy, correctly spelled Hindi thumbnail text.",
+      "type": "string"
+     },
+     "title": {
+      "description": "The best of the three.",
+      "type": "string"
+     },
+     "title_options": {
+      "description": "Exactly 3 accurate, compelling, search-friendly Hindi titles (may add an English keyword phrase after a |). Max 100 characters including spaces. No misleading clickbait.",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "title_options",
+     "title",
+     "description",
+     "chapters",
+     "tags",
+     "hashtags",
+     "category",
+     "pinned_comment",
+     "thumbnail_prompt_en",
+     "thumbnail_text_hi",
+     "thumbnail_concepts",
+     "next_videos",
+     "call_to_action_hi",
+     "shorts_ideas"
+    ],
+    "type": "object"
+   },
+   "system": "You prepare YouTube publishing materials for a Hindi channel. Use only the video's narration and its verified research. No misleading clickbait, unsupported claims, keyword stuffing or fabricated sources."
+  }
+ ]
+}

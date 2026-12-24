@@ -10,7 +10,7 @@ from typing import Optional
 
 from app.studio import genres
 from app.media import ffmpeg as media
-from app.core.config import ROOT
+from app.core.config import ROOT, can_draw_text, text_layout
 from app.media import frame
 
 FONT_DIR = ROOT / "assets" / "fonts" / "genre"
@@ -39,15 +39,16 @@ def style(genre: str) -> dict:
             "outline": outline, "sub": sub, "motion": motion}
 
 
-def available() -> bool:
-    return media.pillow_can_shape_devanagari()
+def available(text: str = "") -> bool:
+    """The title can be lettered here. With no text given: can Hindi be lettered (the question asked before EN)."""
+    return can_draw_text(text) if text else media.pillow_can_shape_devanagari()
 
 
 def _fit(draw, text: str, font_path: Path, max_w: int, start: int):
     from PIL import ImageFont
     size = start
     while size > 40:
-        font = ImageFont.truetype(str(font_path), size, layout_engine=ImageFont.Layout.RAQM)
+        font = ImageFont.truetype(str(font_path), size, layout_engine=text_layout())
         words, lines, cur = text.split(), [], ""
         for w in words:
             trial = (cur + " " + w).strip()
@@ -80,7 +81,7 @@ def render(title_hi: str, title_en: str, genre: str, dst: Path, size=None) -> Pa
     fs = font.size
     step = int(fs * 1.22)
     sub = re.sub(r"\s+", " ", (title_en or "").strip()).upper()[:70]
-    sub_font = ImageFont.truetype(str(font_path), max(22, int(fs * 0.26)), layout_engine=ImageFont.Layout.RAQM)
+    sub_font = ImageFont.truetype(str(font_path), max(22, int(fs * 0.26)), layout_engine=text_layout())
     # the English line is letter-spaced, so it is far wider than it reads: it wraps rather than leaving the picture
     subs, room = [], W * 0.86
     for word in sub.split():
@@ -164,7 +165,7 @@ def overlay(video: Path, png: Path, genre: str, dst: Path, start: float = START,
 
 def apply(video: Path, title_hi: str, title_en: str, genre: str, work: Path, encode_again: bool = False) -> bool:
     """Put the title card on a scene file in place. False if Hindi text can't be drawn on this computer."""
-    if not available() or not title_hi.strip():
+    if not available(title_hi) or not title_hi.strip():
         return False
     png = render(title_hi, title_en, genre, work / "title-card.png")
     out = video.with_name(video.stem + "-titled.mp4")

@@ -163,6 +163,12 @@ function bind() {
   on("#approveFinal", () => confirm("Approve the final video?\n\nThe YouTube kit is written. Every file is kept - you can re-open and edit this video later. Files are deleted only when you delete the project.")
     && act(() => api("POST", `${P}/final/approve`), "Approved! Writing the YouTube kit…"));
 
+  const narBuy = (b, what) => b && (b.onclick = () => confirm(`${what}, about ${money(+b.dataset.usd)}?\n\nEach piece is one paid AI clip made from the channel's narrator face, lip-synced to the studio voice. Clips already made are kept and not bought again.`)
+    && act(() => api("POST", `${P}/narrator/make`, { usd: +b.dataset.usd, which: b.id === "narTest" ? "test" : "all" }), "Making the narrator clips…"));
+  narBuy($("#narTest"), "Make the narrator clips for the first ~20 seconds as a test");
+  narBuy($("#narMake"), `Make ${$("#narMake")?.dataset.n} narrator clips`);
+  on("#narUse", () => act(() => api("POST", `${P}/narrator/use`, { use: $("#narUse").dataset.use === "1" }), "Saved - re-assemble to see it in the video"));
+
   $$(".shot").forEach((el) => {
     const id = el.dataset.shot;
     const prompts = () => ({ image_prompt_en: $(".sh-img", el).value, motion_prompt_en: $(".sh-mot", el).value });

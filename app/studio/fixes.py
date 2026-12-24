@@ -12,6 +12,7 @@ import json
 import re
 from typing import List, Optional, Tuple
 
+from app.core import language
 from app.studio import part_labels
 
 TRIED = "Already asked once and it came back, so another paid rewrite is not offered. Change it by hand if you still want it."
@@ -19,6 +20,7 @@ STALE = "You changed this scene since the check. Check the draft again before ac
 _MARK = re.compile(r"(?:Scene\s+(\d+)|Whole script)\s*:\s*")
 _QUOTED = re.compile(r"(?<![A-Za-z])['‘\"“«](.{6,200}?)['’\"”»](?![A-Za-z])")
 _CLOSING = re.compile(r"आगे की कहानी देखिए भाग \S+ में।")
+_CLOSING_EN = re.compile(r"The story continues in part \S+\.")      # EN: the line part_labels adds to an English part
 _TITLE = re.compile(r"\b(?:re)?titles?\b|शीर्षक", re.I)
 _PROTECTED = ("safety", "youtube_policy", "facts")
 
@@ -90,7 +92,8 @@ def fixed_by_studio(d: dict) -> dict:
     if part_labels.named(d, script.get("title_hi", "")):
         out["title"] = script.get("title_hi", "")
     scenes = script.get("scenes") or []
-    found = _CLOSING.search(scenes[-1].get("narration_hi", "")) if scenes and part_labels.info(d) else None
+    closing = _CLOSING_EN if language.of_settings(d.get("settings")) == language.ENGLISH else _CLOSING
+    found = closing.search(scenes[-1].get("narration_hi", "")) if scenes and part_labels.info(d) else None
     if found:
         out["closing"] = found.group(0)
     return out

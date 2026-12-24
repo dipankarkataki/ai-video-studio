@@ -105,6 +105,13 @@ The browser polls the project and redraws: the step screen and the Advisor.
   - backups run daily.
 - **Fake AI in tests:** add a fake to `tests/conftest.py` for any new AI call. Tests must never need a key.
 - **Errors for people:** messages say what happened and what to do. Tracebacks only go to the log.
+- **Language (milestone EN):** a video is Hindi or English: `app/core/language.py`. Ask `language.current()`, never
+  assume Hindi. It is set around every queued step (`jobs.py`), every request about a project (`BudgetGuard`) and for
+  channel work (`growth.scope`, the browser's channel); a video's language always wins over a channel's. Instructions
+  with an English twin live in `app/ai/prompts_en.py` as catalogue entries `<id>.en`, which `guidelines.get()` picks for
+  English videos; structured calls get English field descriptions from `language.localize()`. The stored fields keep
+  their names (`narration_hi`, `text_hi`, `title_hi`): they hold the spoken text in the project's language. A Hindi
+  video's requests are pinned byte for byte by `tests/test_english_requests.py`.
 - **Lint:** `ruff check app tests` must pass (configured in `pyproject.toml`).
 - **HTML in the page:** new templates use `html\`...\`` (escapes every value) or `esc()`. The number of values
   that are not visibly escaped may only go down (`tests/test_html_escaping.py`).

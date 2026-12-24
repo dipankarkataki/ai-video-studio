@@ -1,5 +1,5 @@
 """Request bodies shared by several routers."""
-from typing import Dict, List, Optional
+from typing import Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -21,6 +21,7 @@ class NewProject(BaseModel):
     duration_min: Optional[float] = Field(None, ge=0.5, le=series.MAX_TOTAL_MIN)  # over 30 min → made in parts   # not needed with script_text (measured from it)
     script_text: Optional[str] = Field(None, max_length=300_000)  # the creator's own finished script
     language_style: str = "conversational"
+    language: Optional[str] = Field(None, pattern="^(hi|en)$")   # EN: None = the channel's, else from the style
     audience: str = ""
     notes: str = ""
     voice: str = config.DEFAULT_VOICE
@@ -45,6 +46,7 @@ class PlanRequest(BaseModel):
     notes: str = Field("", max_length=4000)
     channel_id: Optional[str] = None
     script_text: str = Field("", max_length=300_000)
+    language: Optional[str] = Field(None, pattern="^(hi|en)$")   # EN: None = the channel's language
 
 
 class ScriptEdit(BaseModel):
@@ -65,6 +67,11 @@ class TalkClip(BaseModel):
 
 class TalkUse(BaseModel):
     use: bool
+
+
+class NarratorClips(BaseModel):
+    usd: float = Field(ge=0, description="The price that was shown; the clips are only bought at that price")
+    which: Literal["all", "test"] = Field("all", description="all: every narrator piece not made yet; test: the first ~20 s")
 
 
 class Rejection(BaseModel):

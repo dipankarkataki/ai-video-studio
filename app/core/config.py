@@ -1,4 +1,5 @@
 """All settings come from .env so model names / prices can change without code edits."""
+import re
 import functools
 import json
 import os
@@ -184,6 +185,17 @@ def pillow_can_shape_devanagari() -> bool:
         return bool(features.check("raqm"))
     except Exception:
         return False
+
+
+def can_draw_text(text: str) -> bool:
+    """Pillow can letter this text here: Devanagari needs raqm's shaping; English (Latin) text draws without it (EN)."""
+    return pillow_can_shape_devanagari() or not re.search(r"[\u0900-\u097F]", text or "")
+
+
+def text_layout():
+    """The layout engine to letter with: raqm where it is installed (as before), else Pillow's basic one (Latin only)."""
+    from PIL import ImageFont
+    return ImageFont.Layout.RAQM if pillow_can_shape_devanagari() else ImageFont.Layout.BASIC
 
 
 GEMINI_VOICES = [

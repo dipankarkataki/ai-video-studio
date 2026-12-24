@@ -102,8 +102,11 @@ def yt_for(cid: Optional[str]) -> Optional[str]:
 @contextmanager
 def scope(cid: Optional[str]):
     """Work as channel profile `cid`: its YouTube channel, its videos, its insights and playbook."""
+    from app.core import language
+    from app.studio import channels
     t1 = _profile.set(cid or None)
-    with youtube.use(yt_for(cid)):
+    # EN: the channel's language, unless the work is for one video (which keeps its own)
+    with youtube.use(yt_for(cid)), language.for_channel(language.of_channel(channels.get(cid)) if cid else None):
         try:
             yield
         finally:

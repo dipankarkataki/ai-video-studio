@@ -12,6 +12,8 @@ import json
 from pathlib import Path
 from typing import List, Optional
 
+from app.core import language
+
 SERIOUS = {"duplicate_person", "wrong_people_count", "character_mismatch", "out_of_place", "text_in_image", "anatomy",
            "wrong_subject"}
 # Background people and props only create the mood: if the picture fits the moment, it is kept - a redraw for
@@ -128,12 +130,12 @@ def thumbnail_check(image: Path, titles: List[str], promise: str = "") -> dict:
         resp = gemini._retry(lambda: gemini.client().models.generate_content(
             model=GEMINI_FAST_MODEL,
             contents=["Thumbnail at full size:", big.resize((720, 1280) if tall else (1280, 720)), "Same thumbnail as seen on a phone feed:", small,
-                      "You are a YouTube packaging expert for Hindi channels. Judge the thumbnail like a viewer "
+                      f"You are a YouTube packaging expert for {language.name()} channels. Judge the thumbnail like a viewer "
                       "scrolling on a phone: one clear subject, a strong readable emotion, high contrast, curiosity, "
                       "no clutter, nothing misleading. Then score each title option paired with this thumbnail "
                       "(curiosity, clarity, emotion, under ~60 characters, honest to the video's promise)."
                       f"\nThe video's promise: {promise or 'unknown'}\nTitle options:\n{opts}"],
-            config=types.GenerateContentConfig(response_mime_type="application/json", response_json_schema=THUMB_SCHEMA)))
+            config=types.GenerateContentConfig(response_mime_type="application/json", response_json_schema=language.localize(THUMB_SCHEMA))))
         import json as _json
         r = _json.loads(resp.text)
     except Exception as e:  # noqa: BLE001

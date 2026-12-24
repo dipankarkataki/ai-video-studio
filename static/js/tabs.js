@@ -81,7 +81,7 @@ function renderFinished() {
     <div class="card row"><div class="grow"><b>Releasing this story in episodes?</b>
       <div class="meta">The next episode continues from this one - same characters, voices and look, and the story picks up where this ended.</div></div>
       <a href="#new/next/${data.slug}"><button>▶ Make the next episode</button></a></div>
-    ${reopenCard()}
+    ${narratorCard() + (data.narrator_circle ? `<div class="meta" style="margin:-8px 0 14px">After the narrator clips are made, re-open this video and re-make it to add the circle. The approved copy is kept.</div>` : "") + reopenCard()}
     ${data.cleanup ? `<div class="meta" style="margin-top:10px">Working files were cleaned up after approval: ${esc(data.cleanup.deleted.join(", ") || "nothing")}.</div>` : ""}`;
 }
 
@@ -143,7 +143,7 @@ function pipelineCard() {
 function detailsCard() {
   const d = data, s = d.settings;
   const g = genreInfo(s.genre);
-  const style = { conversational: "Conversational Hindi", hinglish: "Hinglish", shuddh: "Shuddh / formal Hindi" }[s.language_style] || s.language_style || "";
+  const style = ((SYS.language_styles || []).find((x) => x.id === s.language_style) || {}).label || s.language_style || "";
   return `<div class="card"><h3>Details</h3><dl class="kv">
     <dt>Channel${longVideo() ? ` <span class="meta" title="One channel for the whole long video">· all parts</span>` : ""}</dt><dd><select id="detailChannel" class="small" ${busy() || d.stage === "done" ? "disabled" : ""} style="padding:5px 8px">
       <option value="">- none -</option>${channelChoices(s.channel_id).map((c) => `<option value="${esc(c.id)}" ${c.id === s.channel_id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></dd>

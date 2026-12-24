@@ -100,3 +100,14 @@ def test_find_similar_runs_as_one_background_task(studio, monkeypatch):
         assert done["state"] == "done" and "1 still needs" in done["result"]
         assert c.get(f"/api/tasks/{t['id']}").json()["state"] == "done"
         assert c.get("/api/sounds/missing").json()["items"][0]["sound"] == "owl hoot"
+
+
+def test_spoken_word_recordings_are_never_taken_as_sound_effects(monkeypatch):
+    from app.media import sfx
+
+    def page(title):
+        return {"title": "File:" + title, "imageinfo": [{"url": "https://upload.wikimedia.org/x.ogg", "size": 10,
+                "extmetadata": {"LicenseShortName": {"value": "CC0"}, "Artist": {"value": "a"}}}]}
+    names = ["En-us-south-oil.ogg", "LL-Q1860 (eng)-x-lamp.wav", "Lamp pronunciation.ogg", "Door knocker audio.ogg"]
+    monkeypatch.setattr(sfx, "_get", lambda url, **kw: {"query": {"pages": {str(i): page(n) for i, n in enumerate(names)}}})
+    assert [c["title"] for c in sfx._commons("lamp")] == ["Door knocker audio.ogg"]

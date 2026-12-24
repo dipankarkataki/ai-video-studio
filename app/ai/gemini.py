@@ -467,6 +467,9 @@ def _submit(send, *, request_type: str, seconds: int, shot_id: Optional[str], fi
                                      attempt=attempt, shot=shot_id, fingerprint=fingerprint, seconds=seconds)
             if req is None:
                 held = costs.blocking(costs.project.get() or "other", shot_id, fingerprint) or {}
+                if held.get("request_id") in costs._sending:       # still on its way: nothing is wrong or lost
+                    raise RuntimeError("Another clip from this same picture is still being made, so this one was not "
+                                       "sent and nothing was charged for it. Try again when that one finishes.")
                 raise VideoOutcomeUnknown(_warning(held.get("request_id", "?")))
             _wire.sent = False
             try:

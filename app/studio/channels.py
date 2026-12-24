@@ -25,7 +25,8 @@ FIELDS = {  # field: (label, help)
     "about": ("What the channel is about", "mission, topics, what makes it different"),
     "audience": ("Target audience", "age, interests, region, knowledge level"),
     "tone": ("Tone & brand voice", "e.g. warm and respectful, never sensational; uses 'दोस्तों'"),
-    "language_style": ("Language style", "conversational / hinglish / shuddh"),
+    "language": ("Language of the videos", "hi = Hindi, en = English (EN)"),
+    "language_style": ("Language style", "Hindi: conversational / hinglish / shuddh · English: global_english / storyteller_english"),
     "genre": ("Default genre", ""),
     "voice": ("Default narrator voice", ""),
     "orientation": ("Video orientation", "empty = the studio's Settings"),
@@ -35,7 +36,8 @@ FIELDS = {  # field: (label, help)
     "hashtags": ("Default hashtags", "#GyaanYatra #Hindi"),
     "avoid": ("Always avoid", "topics or words the channel never uses"),
 }
-MEDIA = ("intro", "outro", "logo")
+MEDIA = ("intro", "outro", "logo", "narrator")
+IMAGES = ("logo", "narrator")    # the narrator face: the one portrait every narrator clip starts from
 VIDEO_EXT = {".mp4", ".mov", ".m4v", ".webm", ".mkv"}
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp"}
 
@@ -48,7 +50,7 @@ def _dir(cid: str) -> Path:
 
 def media_file(cid: str, kind: str) -> Optional[Path]:
     d = _dir(cid)
-    exts = IMAGE_EXT if kind == "logo" else VIDEO_EXT
+    exts = IMAGE_EXT if kind in IMAGES else VIDEO_EXT
     return next((p for p in sorted(d.glob(f"{kind}.*")) if p.suffix.lower() in exts), None) if d.exists() else None
 
 
@@ -78,6 +80,9 @@ def _clean(data: dict) -> dict:
     out = {k: str(data.get(k, "") or "").strip()[:2000] for k in FIELDS if k != "duration_min"}
     if out["orientation"] not in frame.ORIENTATIONS:
         out["orientation"] = ""          # "" = the studio's setting
+    from app.core import language        # EN: the videos' language; an older profile without it follows its style
+    if not language.valid(out["language"]):
+        out["language"] = language.style_language(out["language_style"]) or language.DEFAULT
     try:
         out["duration_min"] = max(0.5, min(float(MAX_VIDEO_MIN), float(data.get("duration_min") or 3)))
     except (TypeError, ValueError):
@@ -113,6 +118,9 @@ def save(data: dict, cid: Optional[str] = None) -> dict:
         c["created"] = old.get("created", time.time())
         if data.get("orientation") is None:
             c["orientation"] = old.get("orientation", "")    # a caller that doesn't know the field keeps it
+        if data.get("language") is None:
+            from app.core import language
+            c["language"] = language.of_channel(old)        # likewise the language (EN)
         if old.get("youtube_channel_id"):
             c["youtube_channel_id"] = old["youtube_channel_id"]   # set on its own (link to a YouTube channel)
     else:
@@ -133,19 +141,25 @@ def delete(cid: str) -> None:
 def save_media(cid: str, kind: str, stream: BinaryIO, filename: str) -> dict:
     if kind not in MEDIA or not get(cid):
         raise ValueError("Unknown channel or media type")
-    if kind == "logo":
+    if kind in IMAGES:
         ext = Path(filename).suffix.lower()
         if ext not in IMAGE_EXT:
-            raise ValueError("Logo must be PNG, JPG or WebP")
+            raise ValueError(f"{'Logo' if kind == 'logo' else 'The narrator face'} must be PNG, JPG or WebP")
         d = _dir(cid)
         tmp = d / f".upload{ext}"
         tmp.write_bytes(stream.read(20 * 1024 * 1024 + 1)[:20 * 1024 * 1024])
         from PIL import Image
-        Image.open(tmp).verify()  # raises if not an image
+        try:
+            Image.open(tmp).verify()  # raises if not an image
+            if kind == "narrator" and min(Image.open(tmp).size) < 512:
+                raise ValueError("The narrator face should be at least 512 pixels on its short side")
+        except Exception:
+            tmp.unlink(missing_ok=True)
+            raise
         from app.studio import branding
-        for old in list(d.glob("logo.*")):
-            branding.set_aside(old)
-        tmp.replace(d / f"logo{ext}")
+        for old in list(d.glob(f"{kind}.*")):
+            branding.set_aside(old)       # kept aside, never deleted: clips made from it stay explainable
+        tmp.replace(d / f"{kind}{ext}")
     else:
         from app.studio import branding
         branding.save(stream, filename, _dir(cid), kind)  # checks it's a playable video
@@ -163,8 +177,12 @@ def remove_media(cid: str, kind: str) -> dict:
 def brief(c: Optional[dict]) -> str:
     """What every AI step is told about who the video is for."""
     if not c:
-        return ("NO SPECIFIC CHANNEL: write for a broad, general Indian audience interested in this topic - "
-                "accessible to newcomers, no assumptions about prior knowledge or a particular brand voice.")
+        from app.core import language
+        return language.pick(
+            "NO SPECIFIC CHANNEL: write for a broad, general Indian audience interested in this topic - "
+            "accessible to newcomers, no assumptions about prior knowledge or a particular brand voice.",
+            "NO SPECIFIC CHANNEL: write for a broad, general English-speaking audience around the world interested in "
+            "this topic - accessible to newcomers, no assumptions about prior knowledge or a particular brand voice.")
     rows = [("Channel", c.get("name")), ("Handle", c.get("handle")), ("About", c.get("about")),
             ("Target audience", c.get("audience")), ("Tone & brand voice", c.get("tone")),
             ("Visual brand", c.get("visual_style")), ("Ending / call to action", c.get("cta")),
@@ -199,10 +217,12 @@ def draft_with_ai(name: str, handle: str = "", notes: str = "") -> dict:
             found = (r.text or "")[:4000]
         except Exception:  # noqa: BLE001
             found = ""
-    schema = {"type": "object", "properties": {k: {"type": "string"} for k in FIELDS if k not in ("name", "voice", "duration_min", "orientation")},
+    from app.core import language
+    schema = {"type": "object", "properties": {k: {"type": "string"} for k in FIELDS
+                                               if k not in ("name", "voice", "duration_min", "orientation", "language")},
               "required": ["about", "audience", "tone", "language_style", "genre", "visual_style", "cta", "hashtags"]}
     schema["properties"]["genre"] = {"type": "string", "enum": list(genres.GENRES)}
-    schema["properties"]["language_style"] = {"type": "string", "enum": ["conversational", "hinglish", "shuddh"]}
+    schema["properties"]["language_style"] = {"type": "string", "enum": list(language.STYLES[language.current()])}
     out = llm._json(guidelines.get("channel.profile"),
                     f"Channel name: {name}\nHandle/URL: {handle}\nCreator's notes: {notes}\n\nSearch findings:\n{found or 'none'}",
                     schema, effort="low", max_tokens=4000)

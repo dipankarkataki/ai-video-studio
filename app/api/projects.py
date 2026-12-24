@@ -9,7 +9,7 @@ from app.ai import english
 from app.studio import branding
 from app.studio import channels
 from app.media import frame
-from app.core import config, costs
+from app.core import config, costs, language
 from app.studio import genres
 from app import pipeline
 from app.studio import series
@@ -20,7 +20,7 @@ from app.studio import fixes as fix_gate
 from app.studio import readiness
 from app.ai import voices
 from fastapi import APIRouter
-from app.studio import advisor, art_styles, episodes, policy, preflight, prefs, spend_approval, talking, trash
+from app.studio import advisor, art_styles, episodes, narrator, policy, preflight, prefs, spend_approval, talking, trash
 from app.api.deps import _load, _require_idle, _require_stage, _confirm_replace
 from app.api.schemas import ArtStyle, NewProject, PlanRequest, Settings
 
@@ -40,8 +40,9 @@ def plan_video(body: PlanRequest):
     g = genres.normalize(body.genre) if body.genre else ""
     try:
         costs.step.set("content plan")   # per-request context: recorded under "other" on the spend page
-        return strategist.plan(body.topic.strip(), body.duration_min, g or "", body.notes,
-                               channels.brief(ch), body.script_text, auto_genre=not g)
+        with language.using(body.language or (language.of_channel(ch) if ch else None)):     # EN
+            return strategist.plan(body.topic.strip(), body.duration_min, g or "", body.notes,
+                                   channels.brief(ch), body.script_text, auto_genre=not g)
     except Exception as e:  # noqa: BLE001
         raise HTTPException(502, f"BHIM couldn't plan this right now: {str(e)[:200]}")
 
@@ -67,14 +68,28 @@ def create(body: NewProject):
         new = genres.default_voice(body.genre)
         fixes.append((f"Voice '{body.voice}' isn't available → {new}", "The best voice for this genre was used."))
         body.voice = new
+    # EN: the video's language - asked for, else the language of a known style, else the channel's, else Hindi
+    lang = (body.language or language.style_language(body.language_style)
+            or (language.of_channel(ch) if ch else language.DEFAULT))
+    if lang == language.ENGLISH:
+        body.language_style = language.style_for(lang, body.language_style)
+        if any(v["id"] == body.voice and v.get("hindi") for v in voices.data()["voices"]):    # a native Hindi voice
+            with language.using(lang):
+                new = voices.best_for(body.genre) or "Charon"
+            fixes.append((f"Voice '{body.voice}' speaks Hindi → {new}", "An English video needs a voice that speaks English."))
+            body.voice = new
     own = (body.script_text or "").strip()
-    if own and english.is_english_script(own):     # your own words are narrated as written: never English on a Hindi video
+    if own and lang == language.HINDI and english.is_english_script(own):     # your own words are narrated as written
         raise HTTPException(400, "This script is in English, and your own script is spoken word for word - the video "
                                  "would be narrated in English. Paste a Hindi script, or enter a topic and put this "
                                  "text under More options → Extra instructions.")
+    if own and lang == language.ENGLISH and english.has_hindi(own) and not english.is_english_script(own):
+        raise HTTPException(400, "This script is in Hindi, but the video is set to English - your own script is spoken "
+                                 "word for word. Paste an English script, or choose a Hindi language style.")
     if own:  # the length comes from the script itself
         from app.ai import intake   # count only what will be spoken (obvious studio notes aren't)
-        words = intake.understand(own, use_ai=False)["spoken_words"] or len(own.split())
+        with language.using(lang):
+            words = intake.understand(own, use_ai=False)["spoken_words"] or len(own.split())
         est = words / g["wpm"] + len(own.split("\n\n")) * 0.02
         if est > series.MAX_TOTAL_MIN:
             raise HTTPException(400, f"Your script is about {est:.0f} minutes ({words} words at this genre's pace). "
@@ -116,7 +131,7 @@ def create(body: NewProject):
         body.notes = (body.notes.strip() + "\n\n" + characters.brief(cast)).strip()
     if body.duration_min > config.VIDEO_TARGET_MIN:  # over 15 min: made in parts of ≤ 15 min
         base = {"topic": body.topic.strip(), "settings": {
-            "language_style": body.language_style, "audience": body.audience, "notes": body.notes, "voice": body.voice,
+            "language_style": body.language_style, "language": lang, "audience": body.audience, "notes": body.notes, "voice": body.voice,
             "orientation": orientation, **shot, "pronunciations": {}, "burn_subtitles": bool(prefs.value("BURN_SUBTITLES")), "music_volume": 0.18, "title_card": True,
             "studio": prefs.snapshot(), "story_mode": mode, "disclaimer": disclaimer, "autopilot": body.autopilot,
             "intro_mode": _intro_mode(ch),
@@ -130,15 +145,16 @@ def create(body: NewProject):
             if body.approve_usd is None or body.approve_usd < need:
                 raise HTTPException(409, "A long video starts with a paid outline. Set the most this video may spend "
                                          f"(at least ${need:.2f}) before creating it.")
-        main_slug = series.create(base, body.duration_min, own or None, do_research, body.parts_mode,
-                                  approve_usd=body.approve_usd, cast=cast)
+        with language.using(lang):                 # the outline is written now, in the video's language
+            main_slug = series.create(base, body.duration_min, own or None, do_research, body.parts_mode,
+                                      approve_usd=body.approve_usd, cast=cast)
         _record_fixes(main_slug, fixes)
         return {"slug": main_slug, "series": True}
     slug = storage.unique_slug(body.topic)
     storage.create_project(slug, {
         "topic": body.topic.strip(),
         "stage": "research",
-        "settings": {"duration_min": body.duration_min, "language_style": body.language_style,
+        "settings": {"duration_min": body.duration_min, "language_style": body.language_style, "language": lang,
                      "audience": body.audience, "notes": body.notes, "voice": body.voice, "orientation": orientation, **shot,
                      "pronunciations": {}, "burn_subtitles": bool(prefs.value("BURN_SUBTITLES")), "music_volume": 0.18,
                      "studio": prefs.snapshot(), "story_mode": mode, "disclaimer": disclaimer, "autopilot": body.autopilot,
@@ -218,6 +234,9 @@ def get(slug: str):
     shown = talking.brief(slug, d) if d.get("script") else None
     if shown:
         d["talking"] = shown
+    circle = narrator.brief(slug, d)
+    if circle:
+        d["narrator_circle"] = circle
     return d
 
 

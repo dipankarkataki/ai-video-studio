@@ -43,6 +43,17 @@ def test_the_mapping_follows_the_words_not_the_clock():
     assert lipfit.match(ours, theirs, times, (0.0, 2.7)) > lipfit.match(ours, theirs, np.arange(len(times)) * 0.01, (0.0, 2.7))
 
 
+def test_the_mouth_waits_when_our_voice_pauses_and_the_model_did_not():
+    ours = _speech([(300, 0.6)], pause=1.0), _speech([(900, 0.6)], pause=0.2)
+    ours = np.concatenate(ours).astype(np.float32)                 # word, 1 s of silence, word
+    quiet = np.zeros(int(0.5 * lipfit.RATE), np.float32)
+    theirs = np.concatenate([quiet, _speech([(300, 0.6), (900, 0.6)], pause=0.05)])   # late start, straight through
+    times = lipfit.mapping(ours, theirs, (0.0, len(ours) / lipfit.RATE))
+    assert np.ptp(times[75:145]) < 0.01                            # our silence (0.6-1.6 s): the picture holds
+    assert abs(times[5] - 0.55) < 0.15                             # our 1st word → theirs, past its leading silence
+    assert abs(times[175] - 1.25) < 0.2                            # our 2nd word (1.6 s) → their 2nd word (1.15 s)
+
+
 def test_the_fitted_clip_is_exactly_as_long_as_the_voice(tmp_path):
     _wav(tmp_path / "theirs.wav", _speech([(300, 1.0), (900, 1.0)]))
     media.run(["-f", "lavfi", "-i", "testsrc=s=180x320:r=24:d=2.6", "-i", str(tmp_path / "theirs.wav"),

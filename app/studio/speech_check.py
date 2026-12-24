@@ -9,11 +9,15 @@ import shutil
 import time
 import unicodedata
 
+from app.core import language
 from app.media import ffmpeg as media
 from app.media import transcribe
 from app.studio import storage
 
 ALIKE = 0.65        # below this likeness a line is flagged; measured on real Hindi recordings (completion plan, PE5.3)
+# English (milestone EN), measured 24 Dec 2026 on a real English recording (the Third Eye Lore trailer, 9 lines, Gemini
+# voice Charon): every line heard back at likeness 1.00; a line set against another line's audio at most 0.33.
+# The same threshold therefore separates them; a small sample, so a flag still means "listen", never "wrong".
 LONGEST = 15.0      # seconds heard at once: the recogniser skips words in longer audio
 
 
@@ -91,7 +95,7 @@ def run(slug: str, progress=None) -> dict:
     if progress:
         progress(f"Listening to {len(rows)} line(s) on this computer…")
     heard = [""] * len(rows)
-    for n, text in zip(owner, transcribe.transcribe(cuts), strict=True):
+    for n, text in zip(owner, transcribe.transcribe(cuts, language=language.of_settings(d.get("settings"))), strict=True):
         heard[n] = f"{heard[n]} {text}".strip()
     flagged = []
     for r, text in zip(rows, heard, strict=True):

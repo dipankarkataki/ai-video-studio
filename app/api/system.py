@@ -3,6 +3,7 @@ import time
 
 from fastapi import HTTPException
 
+from app.core import language
 from app.core import config
 from app.studio import art_styles, prefs
 from app.studio import dialogue
@@ -42,6 +43,7 @@ def system():
                                               "USE_ATTENTION_MODEL")},
         "still_seconds": config.STILL_SECONDS,
         "genres": genres.public(),
+        "language_styles": language.public_styles(),     # EN: Hindi and English script styles
         "art_styles": art_styles.public(),
         "dialogue": dialogue.public(),
         "max_video_min": config.MAX_VIDEO_MIN, "video_target_min": config.VIDEO_TARGET_MIN, "max_total_min": series.MAX_TOTAL_MIN,

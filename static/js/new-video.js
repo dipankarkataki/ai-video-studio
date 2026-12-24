@@ -54,7 +54,7 @@ function renderNewVideo(tplId, fromSlug) {
         <div id="planBox"></div>
         <div id="ownBox" hidden style="margin-top:12px">
           <div class="row"><b>📝 Your script</b><span class="meta grow" id="nScriptInfo"></span><button class="small ghost" id="nOwnClear">Remove</button></div>
-          <textarea id="nScript" class="hi" rows="9" placeholder="Paste your full Hindi script. Dialogue in quotes (or after 'X ने कहा') goes to that character's voice."></textarea>
+          <textarea id="nScript" class="hi" rows="9" placeholder="Paste your full script, in the video's language (Hindi or English). Dialogue in quotes (or after 'X ने कहा' / 'X said') goes to that character's voice."></textarea>
           <div class="meta">Your words are used as written; the AI adds scenes, character voices, sound effects and visuals.</div></div>
         <div class="row" style="margin-top:14px"><div class="grow"><label>Channel</label><select id="nChannel"></select></div></div>
         <div id="partsMode" class="parts-mode" hidden>
@@ -73,8 +73,7 @@ function renderNewVideo(tplId, fromSlug) {
             <div class="meta" id="mixInfo"></div></div></div>
           ${styles.length ? `<div class="frow top"><label>Picture style</label><div><div class="styles" id="styleCards" role="radiogroup" aria-label="Picture style"></div>
             <div class="meta">Recommendations follow the genre. Auto keeps the genre's own look. A saved library character keeps the look it was drawn in.</div></div></div>` : ""}
-          <div class="frow"><label for="nStyle">Language</label><select id="nStyle">
-            <option value="conversational">Conversational Hindi</option><option value="hinglish">Hinglish</option><option value="shuddh">Shuddh / formal Hindi</option></select></div>
+          <div class="frow"><label for="nStyle">Language</label><select id="nStyle">${raw(html`${styleOptions("conversational")}`)}</select></div>
           <div class="frow"><label for="nVoice">Narrator</label><div class="row" style="flex-wrap:nowrap"><select id="nVoice" class="grow"></select>
             <button class="small" id="previewVoice">▶ Hear</button></div></div>
           <div class="frow"><label for="nVoices">Who tells the story</label><div><select id="nVoices">
@@ -140,7 +139,9 @@ function renderNewVideo(tplId, fromSlug) {
     $("#nGenre").value = ids[0]; st.mix = ids.slice(1); renderMix(); renderStyles(); genreChanged();
     return true;
   };
-  const minutes = () => (st.own ? st.own.split(/\s+/).length / genre().wpm : parseFloat($("#nDur").value) || st.minutes);
+  // whole-line [notes] and [name] tags are never spoken (the studio measures the same way)
+  const spokenWords = (t) => t.replace(/^\s*[\[{<].*[\]}>]\s*$/gm, " ").replace(/\[[^\]\n]*\]/g, " ").split(/\s+/).filter(Boolean).length;
+  const minutes = () => (st.own ? spokenWords(st.own) / genre().wpm : parseFloat($("#nDur").value) || st.minutes);
   const update = () => {
     const g = genre(), m = minutes();
     const cap = SYS.video_target_min || 15;
@@ -155,14 +156,14 @@ function renderNewVideo(tplId, fromSlug) {
   $$("[name=partsMode]").forEach((r) => (r.onchange = update));
   $("#nMode").onchange = () => { st.modeTouched = true; $("#nResearch").checked = ["scripture", "inspired", "factual"].includes($("#nMode").value) && !st.own; update(); };
   $$("#lenChips [data-len]").forEach((b) => b.classList.toggle("on", !st.own && +b.dataset.len === st.minutes && !$("#nDur").value));
-    $("#nWords").textContent = st.own ? `measured from your script: ≈ ${m.toFixed(1)} min` : `≈ ${Math.round(m * g.wpm)} Hindi words`;
+    $("#nWords").textContent = st.own ? `measured from your script: ≈ ${m.toFixed(1)} min` : `≈ ${Math.round(m * g.wpm)} ${curLang() === "en" ? "English" : "Hindi"} words`;
     const per = SYS.stills_mode ? +($("#nStill")?.value || SYS.still_seconds || 14) : 8;
     const shots = Math.ceil((m * 60) / per);
     if ($("#nStillInfo")) $("#nStillInfo").textContent = `≈ ${shots} pictures ≈ ${money(shots * IMAGE_USD)}`;
     $("#nextSteps").innerHTML = [
       st.tpl === "episode" && st.prev ? `Continues episode ${st.prev.next_n - 1}: story so far, characters, voices &amp; look` : null,
       research ? "Research &amp; fact-check → <span class=approve>your approval</span>" : null,
-      `Hindi script → <span class="approve">your approval</span>`,
+      `${esc(curLang() === "en" ? "English" : "Hindi")} script → <span class="approve">your approval</span>`,
       `Narration in ${esc(voiceName($("#nVoice").value))}'s voice → <span class="approve">your approval</span>`,
       `One test image (the look) → <span class="approve">your approval</span>`,
       `~${shots} scene images → <span class="approve">your approval</span>`,
@@ -181,7 +182,7 @@ function renderNewVideo(tplId, fromSlug) {
     st.own = (text || "").trim();
     $("#ownBox").hidden = !st.own && !$("#ownBox").dataset.paste;
     if (text !== undefined && $("#nScript").value !== text) $("#nScript").value = st.own;
-    const w = st.own ? st.own.split(/\s+/).length : 0;
+    const w = st.own ? spokenWords(st.own) : 0;
     $("#nScriptInfo").textContent = w ? `${name ? name + " · " : ""}${w} words · ≈ ${(w / genre().wpm).toFixed(1)} min` : "";
     if (st.own) $("#nResearch").checked = false;
     if (st.own && !$("#nTopic").value.trim()) $("#nTopic").value = st.own.split("\n")[0].slice(0, 80);
@@ -211,8 +212,8 @@ function renderNewVideo(tplId, fromSlug) {
     // the new episode starts with the same settings as the previous one (all still changeable below)
     if (p.genre) setGenre(p.genre);
     if (p.channel_id && CHANNELS.some((c) => c.id === p.channel_id)) chSel.value = p.channel_id;
-    if (p.language_style) $("#nStyle").value = p.language_style;
-    if (p.voice) $("#nVoice").innerHTML = voiceOptions(p.voice, p.genre);
+    if (p.language_style) $("#nStyle").innerHTML = styleOptions(p.language_style, p.language);
+    if (p.voice) $("#nVoice").innerHTML = voiceOptions(p.voice, p.genre, curLang());
     if (p.audience) $("#nAud").value = p.audience;
     if (p.duration_min) { st.minutes = p.duration_min; $("#nDur").value = LENGTHS.includes(p.duration_min) ? "" : p.duration_min; }
     $("#nResearch").checked = false;
@@ -247,7 +248,7 @@ function renderNewVideo(tplId, fromSlug) {
   const genreChanged = () => {
     setTimeout(showAttention, 0);
     const g = genre();
-    $("#nVoice").innerHTML = voiceOptions(g.voice, g.main);
+    $("#nVoice").innerHTML = voiceOptions(g.voice, g.main, curLang());
     $("#nResearch").checked = !g.fiction && !st.own;
     if (!st.modeTouched) { $("#nMode").value = defaultStoryMode(g.id); $("#nResearch").checked = ["scripture", "inspired", "factual"].includes($("#nMode").value) && !st.own; }
     update();
@@ -284,10 +285,10 @@ function renderNewVideo(tplId, fromSlug) {
     $("#fromCh").textContent = c ? `From ${c.name}` : "";
     if (!c) { $("#channelInfo").textContent = "No channel: the script, title and thumbnail are written for anyone interested in the topic."; return update(); }
     if (c.genre) setGenre(c.genre);
-    if (c.language_style) $("#nStyle").value = c.language_style;
+    if (c.language_style || c.language) $("#nStyle").innerHTML = styleOptions(c.language_style, c.language);   // EN
     if (c.duration_min && st.tpl !== "long") { st.minutes = c.duration_min; }
     if (c.audience) $("#nAud").value = c.audience;
-    if (c.voice) $("#nVoice").innerHTML = voiceOptions(c.voice, c.genre);
+    if (c.voice) $("#nVoice").innerHTML = voiceOptions(c.voice, c.genre, curLang());
     $("#channelInfo").innerHTML = `${esc((c.about || "").slice(0, 160))} · intro ${c.intro ? "✓" : "-"} · ending ${c.outro ? "✓" : "-"}`;
     update();
   };
@@ -331,10 +332,10 @@ function renderNewVideo(tplId, fromSlug) {
     b.disabled = true; b.textContent = "🧠 Studying the idea…";
     try {
       const p = await api("POST", "/api/plan", { topic: topic || (st.own || "").slice(0, 200), genre: "", notes: $("#nNotes").value,
-        channel_id: chSel.value || null, duration_min: null, script_text: st.own || "" });
+        channel_id: chSel.value || null, duration_min: null, script_text: st.own || "", language: curLang() });
       st.brief = p;
       setGenre(p.genre_id);
-      if (p.voice) $("#nVoice").innerHTML = voiceOptions(p.voice, genreIds(p.genre_id)[0]);
+      if (p.voice) $("#nVoice").innerHTML = voiceOptions(p.voice, genreIds(p.genre_id)[0], curLang());
       if (!st.own) { st.minutes = p.minutes; $("#nDur").value = LENGTHS.includes(p.minutes) ? "" : p.minutes; }
       $("#nResearch").checked = !!p.research && !st.own;
       if (p.story_mode) { $("#nMode").value = p.story_mode; st.modeTouched = true; }
@@ -367,7 +368,7 @@ function renderNewVideo(tplId, fromSlug) {
     const b = $("#previewVoice");
     b.disabled = true; b.textContent = "…";
     try {
-      const r = await api("POST", "/api/voice-preview", { voice: $("#nVoice").value });
+      const r = await api("POST", "/api/voice-preview", { voice: $("#nVoice").value, ...previewText(curLang()) });
       const a = $("#voiceAudio"); a.src = r.url; a.play();
     } catch (e) { toast("⚠️ " + e.message); }
     b.disabled = false; b.textContent = "▶ Hear";
@@ -386,7 +387,7 @@ function renderNewVideo(tplId, fromSlug) {
     b.disabled = true;
     try {
       const r = await api("POST", "/api/projects", {
-        topic, duration_min: script ? null : dur, script_text: script || null, language_style: $("#nStyle").value,
+        topic, duration_min: script ? null : dur, script_text: script || null, language_style: $("#nStyle").value, language: curLang(),
         genre: genre().id, orientation: $("#nShape").value, voices: $("#nVoices").value, look: $("#nLook").value, art_style: st.art || "", research: $("#nResearch").checked, channel_id: chSel.value || null,
         audience: $("#nAud").value, notes: $("#nNotes").value, voice: $("#nVoice").value,
         continue_from: st.tpl === "episode" && st.prev ? st.prev.slug : null,
@@ -401,6 +402,7 @@ function renderNewVideo(tplId, fromSlug) {
   };
 
   $("#nVoice").innerHTML = voiceOptions(SYS.genres[0].voice, SYS.genres[0].id);
+  $("#nStyle").onchange = () => { $("#nVoice").innerHTML = voiceOptions($("#nVoice").value, genre().main, curLang()); update(); };   // EN
   renderMix();
   renderStyles();
   genreChanged();
@@ -432,11 +434,27 @@ function voiceName(id) {
   return v ? v.label.split("  (")[0] : id;
 }
 
-function voiceOptions(selected, genre) {
+// EN: the script styles of both languages in one dropdown - choosing a style chooses the video's language
+function videoLang(s) { return (s && s.language) || styleLang((s || {}).language_style); }   // a saved video's language
+function curLang() { const s = document.getElementById("nStyle"); return s ? styleLang(s.value) : "hi"; }
+function previewText(lang) {   // the voice sample in the video's language (the server's Hindi sample otherwise)
+  return lang === "en" ? { text: "Close your eyes. Open the third one. Tonight's story begins in a village, long ago." } : {};
+}
+function styleLang(id) { return ((SYS.language_styles || []).find((s) => s.id === id) || {}).language || "hi"; }
+function styleOptions(selected, lang) {   // html`` escapes every value; the result is safe HTML (RawHTML)
+  const all = SYS.language_styles || [];
+  const pick = all.some((s) => s.id === selected) ? selected : ((all.find((s) => s.language === (lang || "hi")) || {}).id || "conversational");
+  const group = (list) => html`<optgroup label="${list[0].language_label}">${list.map((s) =>
+    html`<option value="${s.id}" ${s.id === pick ? raw("selected") : ""}>${s.label}</option>`)}</optgroup>`;
+  return html`${["hi", "en"].map((code) => all.filter((s) => s.language === code)).filter((l) => l.length).map(group)}`;
+}
+
+function voiceOptions(selected, genre, lang = "hi") {
   genre = String(genre || "").split("+")[0];   // mixed genre → its main one
+  const en = lang === "en";                     // EN: an English video is voiced by the voices that speak English
   const all = SYS.voices || [];
   const opt = (v) => `<option value="${esc(v.id)}" ${v.id === selected ? "selected" : ""}>${esc(v.label)}</option>`;
-  const top = (g, gender) => all.filter((v) => v.hindi && v.gender === gender)
+  const top = (g, gender) => all.filter((v) => (en ? !v.hindi : v.hindi) && v.gender === gender)
     .sort((a, b) => (b.fit?.[g] || 0) - (a.fit?.[g] || 0)).slice(0, PER_GROUP);
   const gl = Object.fromEntries(SYS.genres.map((g) => [g.id, g.label]));
   let html = "";
@@ -452,13 +470,13 @@ function voiceOptions(selected, genre) {
     }
     first = false;
   }
-  const hindi = all.filter((v) => v.hindi);
+  const hindi = en ? [] : all.filter((v) => v.hindi);
   for (const [gender, gname] of [...GENDERS, ["neutral", "Neutral ⚪"]]) {
     const list = hindi.filter((v) => v.gender === gender);
     if (list.length) html += `<optgroup label="All Hindi voices · ${gname} (${list.length})">${list.map(opt).join("")}</optgroup>`;
   }
   const classic = all.filter((v) => !v.hindi);
-  if (classic.length) html += `<optgroup label="Classic Gemini voices (multilingual)">${classic.map(opt).join("")}</optgroup>`;
+  if (classic.length) html += `<optgroup label="${esc(en ? "All voices that speak English" : "Classic Gemini voices (multilingual)")}">${classic.map(opt).join("")}</optgroup>`;
   // the selected voice must be marked only once
   return html.replace(/ selected>/g, (m, i, str) => (str.indexOf(" selected>") === i ? m : ">"));
 }

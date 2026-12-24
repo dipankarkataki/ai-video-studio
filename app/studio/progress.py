@@ -5,6 +5,7 @@ never disagree. Free-form events come from data["log"]."""
 import time
 from typing import List
 
+from app.core import language
 from app.media import frame
 from app.core import config
 from app.studio import genres
@@ -51,6 +52,7 @@ def status(d: dict) -> str:
 
 def render(d: dict) -> str:
     s = d.get("settings") or {}
+    lang = language.NAMES[language.of_settings(s)]          # EN: "Hindi" or "English"
     script = d.get("script") or {}
     shots = [sh for sc in script.get("scenes", []) for sh in sc.get("shots", [])]
     j = d.get("job") or {}
@@ -69,8 +71,8 @@ def render(d: dict) -> str:
             + (" (SKIPPED by user - facts not web-verified)" if research.get("skipped") else "")),
         box(bool(script), "Script draft generated"),
         box(_approved(d, "script"), "Script approved by user"),
-        box(voice_done, "Hindi voice-over generated (recorded first: its length sets the clip timing)"),
-        box(_approved(d, "voice"), "Hindi voice-over approved by user"),
+        box(voice_done, f"{lang} voice-over generated (recorded first: its length sets the clip timing)"),
+        box(_approved(d, "voice"), f"{lang} voice-over approved by user"),
         box(bool(shots), "Scene plan completed (production/scene-plan.md)"),
         box(bool((d.get("test") or {}).get("image")) or _approved(d, "test_image"), "Test image generated"),
         box(_approved(d, "test_image"), "Test image approved by user"),
@@ -122,7 +124,7 @@ def render(d: dict) -> str:
     elif j.get("state") == "error":
         current, waiting = f"FAILED during '{j.get('name')}'", "You: retry the step (Resume)."
     else:
-        current, waiting = stage, WAITING_FOR.get(stage, "")
+        current, waiting = stage, WAITING_FOR.get(stage, "").replace("Hindi", lang)
 
     log_lines = [f"- {_ts(e['at'])} - {e['event']}" for e in (d.get("log") or [])[-300:]]
 
@@ -130,13 +132,13 @@ def render(d: dict) -> str:
         "# Production Progress",
         "",
         f"- Topic: {d.get('topic', '')}",
-        f"- Target audience: {s.get('audience') or 'general Indian YouTube audience'}",
+        f"- Target audience: {s.get('audience') or ('general English-speaking YouTube audience' if lang == 'English' else 'general Indian YouTube audience')}",
         f"- Requested final duration: {s.get('duration_min')} min",
         f"- Aspect ratio / resolution: {frame.aspect(d)} / {'x'.join(map(str, frame.size(frame.aspect(d))))} @ {config.FPS}fps "
         f"(Veo clips at {config.VEO_RESOLUTION}, upscaled)",
         f"- Genre: {genres.get(s.get('genre'))['label']}",
         f"- Channel: {_channel_name(s.get('channel_id'))}",
-        f"- Language: Hindi voice-over ({s.get('language_style', 'conversational')} style)",
+        f"- Language: {lang} voice-over ({s.get('language_style', 'conversational')} style)",
         f"- Voice preference: {s.get('voice', '')}",
         f"- Primary providers: research + script + image prompts = Gemini ({config.GEMINI_TEXT_MODEL}, Google Search) [user chose Gemini for all work instead of Claude]; "
         f"images = Gemini ({config.GEMINI_IMAGE_MODEL}); "

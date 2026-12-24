@@ -208,7 +208,7 @@ def _shot_prompt(d: dict, shot: dict, body: str, avoid: str = "") -> str:
     if frame.of(d) == frame.VERTICAL:       # horizontal requests stay word for word as before (picture memory)
         lines.append(frame.PICTURE_NOTE)
     if cinema.cinematic(d):                 # videos made before this choice are asked for exactly as before
-        lines.append(cinema.PICTURE_LINE)
+        lines.append(cinema.picture_line(d))
     led = ledger_line(shot.get("ledger"), {c["id"]: c["name"] for c in people})
     if led:
         lines.append(led)

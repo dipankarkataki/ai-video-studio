@@ -10,6 +10,7 @@ import threading
 import time
 from typing import Dict, List, Optional
 
+from app.core import language
 from app.studio import genres, guidelines
 from app.core.config import GEMINI_VOICES, ROOT
 
@@ -168,8 +169,9 @@ def is_valid(voice: str) -> bool:
 
 def best_for(genre: str, gender: Optional[str] = None, hindi_first: bool = True) -> Optional[str]:
     genre = str(genre or "").split("+")[0]   # a mixed genre → its main genre
-    vs = [v for v in data()["voices"] if not gender or v["gender"] == gender]
-    vs.sort(key=lambda v: (-(v["hindi"] if hindi_first else 0), -int((v.get("fit") or {}).get(genre, 0))))
+    english = language.is_english()          # EN: an English video is never voiced by a native Hindi voice
+    vs = [v for v in data()["voices"] if (not gender or v["gender"] == gender) and not (english and v["hindi"])]
+    vs.sort(key=lambda v: (-(v["hindi"] if hindi_first and not english else 0), -int((v.get("fit") or {}).get(genre, 0))))
     return vs[0]["id"] if vs else None
 
 

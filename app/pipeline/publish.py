@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
+from app.core import language
 from app.media import frame
 from app.intelligence import packaging
 from app.ai import gemini
@@ -64,7 +65,11 @@ def finalize(slug: str) -> None:
     if d["settings"].get("disclaimer"):
         from app.studio import policy
         t = policy.disclaimer(d)
-        note = f"\n\n⚠️ Disclaimer: {t['en']}\n{t['hi']}"
+        if language.of_settings(d.get("settings")) == language.ENGLISH:     # EN: an English video's text is English only
+            t = {k: v for k, v in t.items() if k not in ("hi", "short_hi")}
+            note = f"\n\n⚠️ Disclaimer: {t['en']}"
+        else:
+            note = f"\n\n⚠️ Disclaimer: {t['en']}\n{t['hi']}"
         meta["full_description"] = (meta["full_description"][:5000 - len(note)] + note)
         meta["disclaimer"] = t
     write_youtube_files(slug, meta)
@@ -144,7 +149,7 @@ def fit_youtube(meta: dict) -> dict:
         parts = [desc, chapters]
         if src_lines:
             more = len(sources) - len(src_lines)
-            parts.append("📚 स्रोत / Sources\n" + "\n".join(src_lines)
+            parts.append(language.pick("📚 स्रोत / Sources", "📚 Sources") + "\n" + "\n".join(src_lines)
                          + (f"\n(+{more} more in the video's research notes)" if more else ""))
         parts += [credits, tags_line]  # attribution is required by the licence - never dropped
         return "\n\n".join(p for p in parts if p)
@@ -177,8 +182,17 @@ def write_youtube_files(slug: str, meta: dict) -> None:
         "", f"**Recommended:** {meta['title']}", "", "## Description", "", full_desc, "",
         "## Tags", "", ", ".join(meta["tags"]), "", f"## Category\n\n{meta['category']}", "",
         f"## Pinned comment\n\n{meta['pinned_comment']}", "",
-        "## Notes", "", "- Upload the .hi.srt file as Hindi captions if subtitles are not burned in.",
+        "## Notes", "", f"- Upload the {language.srt_suffix()} file as {language.name()} captions if subtitles are not burned in.",
         "- Set YouTube's \"Altered or synthetic content\" option to Yes.", ""]), encoding="utf-8")
+
+
+# how exactly lettering is copied; the Hindi wordings are the ones used before EN, byte for byte
+COPY_HI_EDIT = ("Copy every letter and matra exactly as given (it is Hindi in Devanagari script - do not translate, "
+                "transliterate or change it).")
+COPY_HI = ("Copy every letter and matra exactly as given (Hindi in Devanagari script - do not translate, transliterate "
+           "or change it).")
+COPY_EN = ("Copy every letter exactly as given, with the same spelling and capitals (English - do not translate or "
+           "change it).")
 
 
 def _norm_text(t: str) -> str:
@@ -232,9 +246,8 @@ def add_title(slug: str, text: str, tries: int = 3, base: Optional[Path] = None,
             with assets.about(purpose=f"title on {where}"):
                 gemini.image(
                 (f"Replace the title text on this {where} with exactly this: \"" if lettered
-                 else f"Add this exact title text to this {where}: \"") + text + "\". Copy every letter and "
-                "matra exactly as given (it is Hindi in Devanagari script - do not translate, transliterate or "
-                "change it). Make it large, bold and readable on a phone: bright yellow or white letters with a "
+                 else f"Add this exact title text to this {where}: \"") + text + "\". "
+                + language.pick(COPY_HI_EDIT, COPY_EN) + " Make it large, bold and readable on a phone: bright yellow or white letters with a "
                 f"thick dark outline, {place}. {FIT}Keep the rest of the picture and its shape unchanged. No other text.",
                 out_png, edit=base, aspect=f"{size[0] // _gcd(*size)}:{size[1] // _gcd(*size)}")
         except Exception as e:  # noqa: BLE001  - fall back to drawing the text locally
@@ -254,7 +267,7 @@ def add_title(slug: str, text: str, tries: int = 3, base: Optional[Path] = None,
         out_png.unlink(missing_ok=True)
         return True
     if not out_png.exists():
-        raise RuntimeError("couldn't draw the title (AI failed and no local Hindi text rendering available)")
+        raise RuntimeError(f"couldn't draw the title (AI failed and no local {language.name()} text rendering available)")
     _fit_jpg(out_png, out, size)
     assets.became(out_png, out)
     out_png.unlink(missing_ok=True)
@@ -279,8 +292,8 @@ def draw_titled(slug: str, prompt: str, title: str, out: Path, label: str = "Thu
     shape = {"aspect": "9:16"} if size[1] > size[0] else {}
     if shape:
         prompt = f"{prompt}\n{frame.PICTURE_NOTE}"
-    ask = (f"{prompt}\nWrite this exact title text large in the picture: \"{title}\". Copy every letter and matra "
-           "exactly as given (Hindi in Devanagari script - do not translate, transliterate or change it). Bright "
+    ask = (f"{prompt}\nWrite this exact title text large in the picture: \"{title}\". "
+           + language.pick(COPY_HI, COPY_EN) + " Bright "
            "yellow or white letters with a thick dark outline, readable on a phone. " + FIT + "No other text.")
     ok = False
     for attempt in range(1, tries + 1):

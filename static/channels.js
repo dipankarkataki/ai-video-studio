@@ -39,10 +39,10 @@ function renderChannelForm(c) {
   const field = ([k, label, kind, ph]) => `<label>${label}</label>` + (kind === "textarea"
     ? `<textarea data-f="${k}" rows="3" placeholder="${esc(ph)}">${esc(c[k] || "")}</textarea>`
     : `<input data-f="${k}" value="${esc(c[k] || "")}" placeholder="${esc(ph)}">`);
-  const media = (k, label, accept) => `<div class="srow" style="padding:12px 16px">
-      ${c[k] ? (k === "logo" ? `<img src="${esc(c[k].url)}" style="width:44px;height:30px;object-fit:cover;border-radius:6px">` : `<span class="fi" style="width:44px;height:30px;border-radius:6px;background:var(--panel2);display:grid;place-items:center">🎞</span>`)
+  const media = (k, label, accept, shape = "width:44px;height:30px;object-fit:cover;border-radius:6px", note = "") => `<div class="srow" style="padding:12px 16px">
+      ${c[k] ? (k === "logo" || k === "narrator" ? `<img src="${esc(c[k].url)}" style="${esc(shape)}">` : `<span class="fi" style="width:44px;height:30px;border-radius:6px;background:var(--panel2);display:grid;place-items:center">🎞</span>`)
         : `<span style="width:44px;height:30px;border-radius:6px;border:1px dashed var(--line)"></span>`}
-      <div class="grow"><b>${label}</b>${c[k]?.seconds ? `<span class="meta">${c[k].seconds}s</span>` : ""}</div>
+      <div class="grow"><b>${label}</b>${c[k]?.seconds ? `<span class="meta">${c[k].seconds}s</span>` : ""}<span class="meta">${esc(note)}</span></div>
       ${c[k] ? `<span style="color:var(--ok)">✓</span><button class="small ghost" data-chrm="${k}" title="Remove">✕</button>` : ""}
       <label class="btnlike" style="margin:0"><span class="tag" style="cursor:pointer;padding:5px 10px">${c[k] ? "Replace" : "Upload"}</span><input type="file" accept="${accept}" hidden data-chmedia="${k}"></label></div>`;
   $("#chForm").innerHTML = `
@@ -66,17 +66,18 @@ function renderChannelForm(c) {
         <button class="primary" id="chSave">${isNew ? "Create channel" : "Save"}</button></div></div>
     <div class="side-col" style="top:calc(var(--top) + 20px)">
       <div class="card flush"><div class="card-head">Brand assets</div>
-        ${isNew ? `<div class="meta" style="padding:14px 16px">Save the channel first, then add its logo, intro and ending.</div>`
-          : media("logo", "Logo", "image/png,image/jpeg,image/webp") + media("intro", "Intro", "video/*") + media("outro", "Ending", "video/*")}</div>
+        ${isNew ? `<div class="meta" style="padding:14px 16px">Save the channel first, then add its logo, intro, ending and narrator face.</div>`
+          : media("logo", "Logo", "image/png,image/jpeg,image/webp") + media("intro", "Intro", "video/*") + media("outro", "Ending", "video/*") + media("narrator", "Narrator face", "image/png,image/jpeg,image/webp", "width:30px;height:30px;object-fit:cover;border-radius:50%",
+              c.narrator ? "Lip-synced in a circle in the corner of every video" : "A face that narrates every video in a corner circle (optional)")}</div>
       ${isNew ? "" : `<div class="card"><h3>YouTube channel</h3><div id="chYt" class="meta">Loading…</div></div>`}
       <div class="card"><h3>Voice</h3><div class="row" style="flex-wrap:nowrap"><select data-f="voice" id="chVoice" class="grow">
-        <option value="">Use the genre's best voice</option>${voiceOptions(c.voice || "", genre)}</select><button class="small" id="chHear">▶</button></div>
+        <option value="">Use the genre's best voice</option>${voiceOptions(c.voice || "", genre, c.language || styleLang(c.language_style))}</select><button class="small" id="chHear">▶</button></div>
         <audio id="chAudio" hidden></audio>
         <div class="meta" style="margin-top:8px">Pronunciation fixes are set per video (Voice &amp; audio tab) and learned by the Video Assistant.</div></div>
       <div class="card"><h3>Defaults</h3>
         <label>Genre</label><select data-f="genre">${SYS.genres.map((g) => `<option value="${g.id}" ${g.id === genre ? "selected" : ""}>${esc(g.label)}</option>`).join("")}</select>
-        <label>Language</label><select data-f="language_style">${[["conversational", "Conversational Hindi"], ["hinglish", "Hinglish"], ["shuddh", "Shuddh / formal Hindi"]]
-          .map(([v, l]) => `<option value="${v}" ${v === (c.language_style || "conversational") ? "selected" : ""}>${l}</option>`).join("")}</select>
+        <label>Language</label><select data-f="language_style" id="chStyle">${styleOptions(c.language_style || "conversational", c.language)}</select>
+        <div class="meta" style="margin:-4px 0 8px">The style sets the videos' language: Hindi or English.</div>
         <label>Video orientation</label><select data-f="orientation">${[["", "As in Settings"], ["vertical", "Vertical 9:16 (Shorts, Reels)"], ["horizontal", "Horizontal 16:9"]]
           .map(([v, l]) => `<option value="${v}" ${v === (c.orientation || "") ? "selected" : ""}>${l}</option>`).join("")}</select>
         <label>Length (min)</label><input data-f="duration_min" type="number" min="0.5" max="30" step="0.5" value="${c.duration_min || 3}"></div>
@@ -96,11 +97,14 @@ function renderChannelForm(c) {
       catch (e) { toast("⚠️ " + e.message); }
     };
   }).catch(() => {});
-  $$("#chForm [data-f=genre]").forEach((s) => (s.onchange = () => { $("#chVoice").innerHTML = `<option value="">Use the genre's best voice</option>` + voiceOptions($("#chVoice").value, s.value); }));
+  const chLang = () => styleLang($("#chStyle").value);
+  $$("#chForm [data-f=genre]").forEach((s) => (s.onchange = () => { $("#chVoice").innerHTML = `<option value="">Use the genre's best voice</option>` + voiceOptions($("#chVoice").value, s.value, chLang()); }));
+  $("#chStyle").onchange = () => { $("#chVoice").innerHTML = `<option value="">Use the genre's best voice</option>` + voiceOptions($("#chVoice").value, $("#chForm [data-f=genre]").value, chLang()); };
   const use = $("#chUse");
   if (use) use.onclick = () => { localStorage.setItem("lastChannel", c.id); location.hash = "#new"; };
   $("#chSave").onclick = async () => {
     const body = collect();
+    body.language = styleLang(body.language_style);     // EN: the style chooses the videos' language
     if (!body.name.trim()) return toast("Give the channel a name");
     try {
       const saved = await api(isNew ? "POST" : "PUT", isNew ? "/api/channels" : `/api/channels/${c.id}`, body);
@@ -113,7 +117,7 @@ function renderChannelForm(c) {
     if (!b.name.trim()) return toast("Type the channel name first");
     const btn = $("#chDraft"); btn.disabled = true; btn.textContent = "✦ Drafting…";
     try {
-      const d = await api("POST", "/api/channels/draft", { name: b.name, handle: b.handle, notes: $("#chNotes").value });
+      const d = await api("POST", "/api/channels/draft", { name: b.name, handle: b.handle, notes: $("#chNotes").value, language: chLang() });
       for (const [k, v] of Object.entries(d)) { const el = $(`#chForm [data-f="${k}"]`); if (el && v && (!el.value.trim() || k === "genre")) el.value = v; }
       toast(d.found_online ? "Drafted using what Google found - check and edit, then Save" : "Drafted from the name and your notes - check and edit, then Save");
     } catch (e) { toast("⚠️ " + e.message); }
@@ -121,7 +125,7 @@ function renderChannelForm(c) {
   };
   $("#chHear").onclick = async () => {
     const v = $("#chVoice").value || (SYS.genres.find((g) => g.id === $("#chForm [data-f=genre]").value) || {}).voice;
-    try { const r = await api("POST", "/api/voice-preview", { voice: v }); const a = $("#chAudio"); a.src = r.url; a.play(); }
+    try { const r = await api("POST", "/api/voice-preview", { voice: v, ...previewText(chLang()) }); const a = $("#chAudio"); a.src = r.url; a.play(); }
     catch (e) { toast("⚠️ " + e.message); }
   };
   const del = $("#chDel");
@@ -161,7 +165,7 @@ async function renderCharacters(channel) {
       <label>Personality (how they sound)</label><input data-c="personality" value="${esc(c.personality || "")}">
       <div class="row"><div class="grow"><label>Gender</label><select data-c="gender">${options(["", "male", "female"], c.gender, "-")}</select></div>
         <div class="grow"><label>Age</label><select data-c="age">${options(["", "child", "young", "adult", "old"], c.age, "-")}</select></div></div>
-      <label>Voice</label><select data-c="voice"><option value="">Cast when recording</option>${voiceOptions(c.voice || "", channel.genre || SYS.genres[0].id)}</select>
+      <label>Voice</label><select data-c="voice"><option value="">Cast when recording</option>${voiceOptions(c.voice || "", channel.genre || SYS.genres[0].id, channel.language || styleLang(channel.language_style))}</select>
       <div class="meta" style="margin-top:6px">Changes apply to new videos only. The sheet is not redrawn.</div>
       <div class="row" style="margin-top:8px"><button class="small primary cc-save">Save character</button><button class="small ghost cc-cancel">Cancel</button></div></div>`;
   const card = (c) => `<div class="cast-card" data-eid="${esc(c.id)}">

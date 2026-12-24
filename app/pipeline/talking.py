@@ -1,6 +1,7 @@
 """Buying one talking clip (only ever on your click), and choosing whether the video uses it."""
 from pathlib import Path
 
+from app.core import language
 from app.ai import gemini
 from app.core import config
 from app.media import ffmpeg as media
@@ -15,12 +16,13 @@ def prompt_for(d: dict, sc: dict, shot: dict, option: dict) -> str:
     feeling = (beats[option["beat"]].get("emotion") or "") if option["beat"] < len(beats) else ""
     others = [c for c in shot.get("people_in_frame") or [] if c != option["speaker"]]
     return (f"Animate this exact image as a {option['seconds']}-second shot from a live-action film. "
-            f"{option['name']} ({who.get('description_en', '')}) speaks in Hindi and says exactly these words, once: "
+            f"{option['name']} ({who.get('description_en', '')}) speaks in {language.name()} and says exactly these words, once: "
             f"\"{option['words']}\" Start speaking at once and take about {option['end'] - option['start']:.0f} seconds"
             + (f"; the delivery is {feeling}" if feeling else "") + ". Lips, jaw, cheeks and eyes act every word "
             "naturally, and the face stays clearly visible. "
             + ("Nobody else's mouth moves. " if others else "")
-            + f"The scene: {shot.get('motion_prompt_en', '')}. Keep the faces, clothes, art style and lighting "
+            + f"The scene: {shot.get('motion_prompt_en', '')}. The camera holds still with the framing of the image: "
+            "no zoom, no push-in, no dolly, whatever the scene line says about the camera. Keep the faces, clothes, art style and lighting "
             "identical; one continuous take, no cuts. Sound: this voice only, no music. No text or subtitles.")
 
 

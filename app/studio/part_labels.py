@@ -12,6 +12,7 @@ Parts that are joined into one video are left alone: viewers watch one film.
 import re
 from typing import List, Optional, Tuple
 
+from app.core import language
 from app.studio import dialogue, storage
 
 TITLE_MAX = 100
@@ -26,6 +27,21 @@ _AFTER = re.compile(_START + _PART + r"\s*[-:#]?\s*([0-9०-९]+|" + "|".join(_
 _BEFORE = re.compile(_START + "(" + "|".join(_ORDINALS) + r")\s+" + _PART + _END)
 _NEXT = re.compile(r"अगले (भाग|एपिसोड|वीडियो)|अगली कड़ी")
 _TEASER = re.compile(r"देखिए|देखें|देखिये|अगले|अगला|इंतज़ार|इंतजार|आएगा|जानने के लिए")
+
+# EN: the same checks for a video told in English ("watch part three", "the second episode", "in the next part")
+_CARD_EN = ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]
+_CARDINALS_EN = {w: i for i, w in enumerate(_CARD_EN) if w}
+_ORDINALS_EN = {w: i for i, w in enumerate(("first", "second", "third", "fourth", "fifth", "sixth", "seventh"), 1)}
+_PART_EN = r"(?:[Pp]art|[Ee]pisode|PART|EPISODE)"
+_AFTER_EN = re.compile(r"(?<![\w])" + _PART_EN + r"\s*[-:#]?\s*([0-9]+|" + "|".join(_CARDINALS_EN) + r")(?![\w])", re.I)
+_BEFORE_EN = re.compile(r"(?<![\w])(" + "|".join(_ORDINALS_EN) + r")\s+" + _PART_EN + r"(?![\w])", re.I)
+_NEXT_EN = re.compile(r"\bnext (part|episode|video)\b|\bto be continued\b", re.I)
+_TEASER_EN = re.compile(r"\b(watch|next|coming|stay tuned|find out|wait|continues)\b", re.I)
+
+
+def _words() -> tuple:
+    """(part, episode) as written on titles in the current video's language."""
+    return ("Part", "Episode") if language.is_english() else ("भाग", "एपिसोड")
 
 
 def info(d: dict) -> Optional[Tuple[int, Optional[int]]]:
@@ -82,8 +98,9 @@ def named(d: dict, text: str = "") -> Optional[str]:
     if not name:
         return None
     part = d.get("part_of") and info(d)
-    tail = f" • भाग {part[0]}" if part else ""
-    return f"{series} | एपिसोड {found.group(1)}: {name}"[:TITLE_MAX - len(tail)].rstrip() + tail
+    part_w, ep_w = _words()
+    tail = f" • {part_w} {part[0]}" if part else ""
+    return f"{series} | {ep_w} {found.group(1)}: {name}"[:TITLE_MAX - len(tail)].rstrip() + tail
 
 
 def title(d: dict, text: str) -> str:
@@ -91,19 +108,24 @@ def title(d: dict, text: str) -> str:
     at, ep = info(d), episode_number(d)
     if not (at or ep) or not (text or "").strip():
         return text
-    if ep and re.search(rf"एपिसोड {ep}:", text):                   # already named like a web series
-        label = f"भाग {at[0]}" if at and d.get("part_of") else ""
+    part_w, ep_w = _words()
+    if ep and re.search(rf"{ep_w} {ep}:", text):                   # already named like a web series
+        label = f"{part_w} {at[0]}" if at and d.get("part_of") else ""
         return text if not label or label in text else f"{text[:TITLE_MAX - len(label) - 3].rstrip()} • {label}"
-    bits = [_BEFORE.sub("", _AFTER.sub("", b)).strip(" -–—:()[]•·") for b in text.split("|")]
+    after, before = (_AFTER_EN, _BEFORE_EN) if language.is_english() else (_AFTER, _BEFORE)
+    bits = [before.sub("", after.sub("", b)).strip(" -–—:()[]•·") for b in text.split("|")]
     base = " | ".join(b for b in bits if b)
-    labels = [f"एपिसोड {ep}"] if ep else []
+    labels = [f"{ep_w} {ep}"] if ep else []
     if at and (d.get("part_of") or at[0] != ep):
-        labels.append(f"भाग {at[0]}")
+        labels.append(f"{part_w} {at[0]}")
     label = " • ".join(labels)
     return f"{base[:TITLE_MAX - len(label) - 3].rstrip()} | {label}" if base else label
 
 
 def _numbers(sentence: str) -> List[int]:
+    if language.is_english():
+        return [int(x) if x.isdigit() else _CARDINALS_EN[x.lower()] for x in _AFTER_EN.findall(sentence)] + \
+            [_ORDINALS_EN[x.lower()] for x in _BEFORE_EN.findall(sentence)]
     return [int(x) if x.isdigit() else _CARDINALS[x] for x in _AFTER.findall(sentence)] + \
         [_ORDINALS[x] for x in _BEFORE.findall(sentence)]
 
@@ -122,7 +144,7 @@ def wrong(d: dict) -> List[Tuple[int, str]]:
     out = []
     for sc in (d.get("script") or {}).get("scenes", []):
         for s in _sentences(sc.get("narration_hi", "")):
-            teaser = bool(_TEASER.search(s))
+            teaser = bool((_TEASER_EN if language.is_english() else _TEASER).search(s))
             said = _EPISODE.sub(lambda m: "" if int(m.group(1)) == ep else m.group(0), s)     # the true episode
             for m in _numbers(said):
                 if (m <= k and not teaser) or (m == k + 1 and (n is None or k < n)):
@@ -152,12 +174,15 @@ def apply(d: dict, script: dict, wpm: float) -> List[str]:
     if not at or not scenes:
         return []
     k, n = at
-    say = lambda i: _CARD[i] if i < len(_CARD) else str(i)  # noqa: E731
+    english = language.is_english()
+    card = _CARD_EN if english else _CARD
+    say = lambda i: card[i] if i < len(card) else str(i)  # noqa: E731
     added = []
 
     ending = scenes[-1].get("narration_hi", "")
-    if n and k < n and not _NEXT.search(ending) and not any(k + 1 in _numbers(s) for s in _sentences(ending)):
-        text = f"आगे की कहानी देखिए भाग {say(k + 1)} में।"
+    if n and k < n and not (_NEXT_EN if english else _NEXT).search(ending) \
+            and not any(k + 1 in _numbers(s) for s in _sentences(ending)):
+        text = f"The story continues in part {say(k + 1)}." if english else f"आगे की कहानी देखिए भाग {say(k + 1)} में।"
         beat = {"kind": "line", "speaker": dialogue.NARRATOR, "text_hi": text, "emotion": ""}
         scenes[-1]["beats"] = [*dialogue.beats_of(scenes[-1]), beat]
         dialogue.sync(scenes[-1], wpm)

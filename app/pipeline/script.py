@@ -2,6 +2,7 @@
 import time
 from typing import Optional
 
+from app.core import language
 from app.media import frame
 from app.intelligence import predictions
 from app.studio import cinema
@@ -86,7 +87,7 @@ def write_script(slug: str, feedback: str = "", scenes: Optional[list] = None) -
             _log(slug, f"Section rewrite not used: {e}. The draft is unchanged - try again or ask for a whole-script rewrite")
             raise RuntimeError(f"The rewrite of those scenes could not be joined safely ({e}). Your draft is unchanged.") from e
     else:
-        _progress(slug, 0, 1, "Gemini is writing the Hindi script…" if not feedback else "Gemini is revising the script…")
+        _progress(slug, 0, 1, f"Gemini is writing the {language.name()} script…" if not feedback else "Gemini is revising the script…")
         research = None if (d.get("research") or {}).get("skipped") else d.get("research")
         from app.studio import calibration
         asked = calibration.words_to_ask(int(s["duration_min"] * genres.get(s.get("genre"))["wpm"]), s.get("genre", ""))
@@ -309,7 +310,7 @@ def script_markdown(script: dict, research: Optional[dict]) -> str:
     t = 0.0
     for sc in script["scenes"]:
         est = sc.get("est_seconds") or 0
-        out += [f"## दृश्य {sc['id']}  ({int(t // 60)}:{int(t % 60):02} · ~{est:.0f}s)", "",
+        out += [f"## {language.pick('दृश्य', 'Scene')} {sc['id']}  ({int(t // 60)}:{int(t % 60):02} · ~{est:.0f}s)", "",
                 dialogue.transcript(sc, names), "",
                 f"> Visual: {sc['visual_en']}", ""]
         if sc.get("fact_ids"):

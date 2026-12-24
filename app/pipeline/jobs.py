@@ -13,7 +13,7 @@ from app.studio import channels
 from app.media import frame
 from app.pipeline import saved
 from app.studio import assets, storage
-from app.core import cancel, costs, logs
+from app.core import cancel, costs, language, logs
 from app.core.errors import BudgetStop, QuotaExhausted, NeedsYou
 
 
@@ -82,6 +82,8 @@ def _after_stop(d: dict, why: str = "Stopped by you") -> None:
         t = s.get("talk") or {}
         if t.get("status") == "running":          # never bought again by itself: what was there before stays
             s["talk"] = t.get("before") or {"status": "failed", "error": why}
+    if (d.get("narrator") or {}).get("running"):     # clips already made stay; the rest wait for your click
+        d["narrator"]["running"] = False
     for t in (d.get("test") or {}).values():
         if isinstance(t, dict) and t.get("status") == "running":
             t["status"] = "failed"
@@ -154,7 +156,8 @@ def submit(slug: str, name: str, fn: Callable[[], None]) -> bool:
     def _step():
         tracking.run(run_id, "running", source="video-step", kind=name, project=slug)
         try:
-            with frame.use(frame.of(storage.load(slug))):
+            d_ = storage.load(slug)
+            with frame.use(frame.of(d_)), language.using(language.of_settings(d_.get("settings"))):   # EN: its language
                 fn()
             cancel.check()        # stopped during the last call: report it as stopped, not finished
             _set_job(slug, state="done", message="Finished")

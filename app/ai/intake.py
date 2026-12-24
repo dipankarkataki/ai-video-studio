@@ -17,6 +17,8 @@ Obvious instructions (bracketed notes, "Visual:", "SFX:", "Note:", "दृश्
 import hashlib
 import json
 import re
+
+from app.core import language
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -39,6 +41,12 @@ _LATIN_PAREN = re.compile(r"\((?=[^()]*\b(?:pause|music|sound|sfx|visual|show|ca
                           r"[^()ऀ-ॿ]{3,300}\)", re.I)
 
 
+# EN: in an English script, a bracket is a note only when it STARTS with a production word: "(pause)", "(music fades)",
+# "(cut to the fort)" - "(a slow death)" stays spoken
+_EN_NOTE_PAREN = re.compile(r"\(\s*(?:pause|music|sound|sfx|visual|show|camera|zoom|cut|fade|scene|shot|whisper|beat|"
+                            r"silence|bgm|ambience|transition|effect)\b[^()]{0,120}\)", re.I)
+
+
 def strip_marks(text: str) -> str:
     return MARK.sub(" ", text or "")
 
@@ -54,7 +62,8 @@ def _rule(line: str) -> Optional[dict]:
     # a whole line in [..] {..} <..> is a note; in (..) only when it isn't Hindi (a Hindi aside may be spoken)
     if w and (s.lstrip()[0] in "[{<" or not re.search(r"[ऀ-ॿ]", w.group(1))):
         return {"kind": "direction", "text": s}
-    cuts = [m.group(0) for m in _INLINE.finditer(s)] + [m.group(0) for m in _LATIN_PAREN.finditer(s)]
+    paren = _EN_NOTE_PAREN if language.is_english() else _LATIN_PAREN
+    cuts = [m.group(0) for m in _INLINE.finditer(s)] + [m.group(0) for m in paren.finditer(s)]
     if cuts:
         return {"kind": "mixed", "cut": cuts}
     return None

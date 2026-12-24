@@ -10,8 +10,10 @@ from typing import Callable, List, Optional
 
 import numpy as np
 
+from app.core import language
 from app.studio import cinema
 from app.studio import audio_check
+from app.media import swell
 from app.studio import music as music_cues
 from app.studio import branding
 from app.studio import genres
@@ -21,6 +23,7 @@ from app.media import frame
 from app.media import lipfit
 from app.media import sounds
 from app.studio import storage
+from app.studio import narrator
 from app.studio import talking
 from app.pipeline import looks
 from app.media import titlecard
@@ -169,6 +172,50 @@ def _talk_parts(talk: dict, image: Path, voice_file: Path, at: float, frames: in
     return parts
 
 
+def _narrator_circle(slug: str, d: dict, joined: Path, work: Path) -> tuple:
+    """The joined story with the narrator circle over it, and what to say about it. Any piece whose clip is missing
+    or can't be fitted leaves the circle hidden there; if the circle can't be drawn at all, the video has none."""
+    from app.media import circle
+    from app.pipeline.narrator import start_image
+    plan = narrator.pieces(slug, d)
+    placed = narrator.usable(slug, d, plan)
+    asked = [p for p in plan if not p["long"]]
+    if not placed:
+        return joined, {"ok": True, "detail": f"no narrator clips bought yet ({len(asked)} pieces, "
+                                              f"~${sum(p['usd'] for p in asked):.2f}) - the video has no circle"}
+    scenes = {sc["id"]: sc for sc in d["script"]["scenes"]}
+
+    def fit(p: dict):
+        voice = lipfit.sound(talking.scene_audio(slug, scenes[p["scene"]]), p["a"], p["b"] - p["a"])
+        voice = np.pad(voice, (0, max(0, round((p["b"] - p["a"]) * lipfit.RATE) - len(voice))))
+        out = work / f"nar_{p['key']}-fit.mp4"
+        try:
+            return {**p, "fitted": out, "score": lipfit.fit(p["file"], voice, out, (p["start"] - p["a"], p["end"] - p["a"]))}
+        except Exception as e:  # noqa: BLE001 - that piece shows no circle; it is said
+            _log(slug, f"Narrator piece {p['key']} could not be fitted ({str(e)[:160]})")
+            return None
+    fitted = [x for x in _in_parallel([functools.partial(fit, p) for p in placed]) if x]
+    stop = narrator.hidden_from(d)
+    shown = []
+    for w in narrator.windows(fitted, narrator.character_times(d), stop):
+        start, end = w[0]["at"] + w[0]["a"], min(stop, w[-1]["at"] + w[-1]["b"])
+        shown.append({"start": start, "end": end, "clips": [(p["fitted"], p["at"] + p["a"] - start) for p in w]})
+    out = work / "joined_narrator.mp4"
+    try:
+        circle.apply(joined, shown, start_image(slug, narrator.portrait(d)), out, work,
+                     narrator.SIZE[frame.of(d)], narrator.MARGIN, frame.vertical(), narrator.FADE, narrator.CROSS)
+    except Exception as e:  # noqa: BLE001 - the video is still made, without the circle
+        _log(slug, f"The narrator circle could not be drawn ({str(e)[:200]}) - the video has no circle")
+        return joined, {"ok": False, "detail": f"could not be drawn: {str(e)[:150]}"}
+    scores = [p["score"] for p in fitted]
+    missing = len(asked) - len(fitted)
+    return out, {"ok": not missing, "pieces": len(asked), "lip_synced": len(fitted), "appearances": len(shown),
+                 "score": round(sum(scores) / len(scores), 2),
+                 "detail": f"{len(fitted)} of {len(asked)} narrator pieces lip-synced in {len(shown)} appearances, "
+                           f"average lip match {sum(scores) / len(scores):.2f}"
+                           + (f"; {missing} without a clip (circle hidden there)" if missing else "")}
+
+
 def _in_parallel(jobs: List[Callable[[], object]], done: Optional[Callable[[int], None]] = None) -> list:
     """Run jobs side by side (RENDER_WORKERS at a time); their results in the jobs' order. Each runs in a copy of
     this job's context, so it knows its project, the video's shape and whether Stop was pressed. The first failure
@@ -213,6 +260,7 @@ def _assemble(slug: str, preview: bool, replace: bool) -> None:
     work.mkdir(exist_ok=True)
     scenes = d["script"]["scenes"]
     srt_scenes, t = [], 0.0
+    scene_spans = []                          # (start, end, intense) of every scene, in story time (music swells)
     total = len(scenes)
     fallbacks, reused = [], []
     order = {x["id"]: k for k, x in enumerate(storage.all_shots(d))}
@@ -232,7 +280,7 @@ def _assemble(slug: str, preview: bool, replace: bool) -> None:
     joins = looks.transitions(scenes) if _look_prefs.for_video(d, "TRANSITIONS") else ["black"] * max(0, total - 1)
     genre_id = d["settings"].get("genre", "")
     layers = [looks.atmosphere(sc, genre_id) if _look_prefs.for_video(d, "ATMOSPHERE") else [] for sc in scenes]
-    if cinema.cinematic(d):                   # one grade over every shot, so pictures and clips look like one film
+    if cinema.graded(d):                      # one grade over every shot, so pictures and clips look like one film
         layers = [["film", *x, *([] if "grain" in x else ["grain"])] for x in layers]
     melt = min(1.0, max(0.5, g["fade"] * 1.5))
     # burned subtitles encode the whole picture once more: until then the faster work encoding loses nothing
@@ -286,6 +334,7 @@ def _assemble(slug: str, preview: bool, replace: bool) -> None:
                            for e in sc["timeline"] if e["kind"] == "line"]
         else:
             srt_scenes.append({"narration_hi": sc["narration_hi"], "start": t, "speech": sc["audio_duration"]})
+        scene_spans.append((t, t + sc["scene_duration"], swell.intense(sc)))
         t += sc["scene_duration"]
 
     # 2. Render every shot's clip, several at once (each is one FFmpeg process; most of its time is one CPU core)
@@ -326,9 +375,10 @@ def _assemble(slug: str, preview: bool, replace: bool) -> None:
                           encode_again=encode_again)
         if i == 0 and d["settings"].get("title_card", True):  # cinematic title over the opening, then it fades
             sc_ = d["script"]
-            if not titlecard.apply(scene_out, d["settings"].get("title_card_text") or sc_["title_hi"],
-                                   sc_.get("title_en", ""), d["settings"].get("genre", ""), work,
-                                   encode_again=encode_again):
+            title = d["settings"].get("title_card_text") or sc_["title_hi"]
+            # an English title needs no English line under it (EN); a Hindi one keeps its English subtitle
+            if not titlecard.apply(scene_out, title, "" if language.is_english() else sc_.get("title_en", ""),
+                                   d["settings"].get("genre", ""), work, encode_again=encode_again):
                 _log(slug, "Title card skipped: Hindi text can't be drawn on this computer (brew install fribidi)")
         built.append(i)
         _progress(slug, len(built), total, f"Assembled scene {len(built)}/{total}")
@@ -340,6 +390,10 @@ def _assemble(slug: str, preview: bool, replace: bool) -> None:
     suffix = "_preview" if preview else ""
     joined = work / f"joined{suffix}.mp4"
     media.concat_scenes(scene_files, joined)
+    circle_note = None
+    if not preview and narrator.wanted(d):
+        _progress(slug, total, total, "Adding the narrator circle…")
+        joined, circle_note = _narrator_circle(slug, d, joined, work)
 
     usual = _pick_music(pdir, d["settings"].get("genre", ""))
     cues = music_cues.plan(d, usual)          # scenes with their own music; None = one track for the whole video
@@ -348,7 +402,11 @@ def _assemble(slug: str, preview: bool, replace: bool) -> None:
     mastered = work / f"mastered{suffix}.mp4"     # the whole mix levelled to YouTube's loudness
     if music:                                      # music and levelling in one pass: one sound encode less
         _progress(slug, total, total, "Mixing background music…")
-        media.mix_music(joined, music, mastered, d["settings"].get("music_volume", 0.18), mastered=True)
+        rise = swell.gain_expr(swell.windows([(x["start"], x["start"] + x["speech"]) for x in srt_scenes], scene_spans, t),
+                               swell.setting(d))
+        if rise:
+            _log(slug, f"Music rises in {rise.count('clip((t-')} pause(s) of intense scenes (+{swell.setting(d):g} dB)")
+        media.mix_music(joined, music, mastered, d["settings"].get("music_volume", 0.18), mastered=True, swell=rise)
     else:
         media.master(joined, mastered)
     current = mastered
@@ -375,17 +433,18 @@ def _assemble(slug: str, preview: bool, replace: bool) -> None:
     outro_s = round(sum(media.duration(p) for p in back if p), 3)      # seconds after it ends
     cold = 0.0
 
-    main_srt = work / f"main{suffix}.hi.srt"  # timed for the generated part (burned into it)
+    cc = language.srt_suffix()               # ".hi.srt" / ".en.srt": the captions' language, as YouTube reads it
+    main_srt = work / f"main{suffix}{cc}"  # timed for the generated part (burned into it)
     media.make_srt(srt_scenes, main_srt)
-    srt = out_dir / f"{name}.hi.srt"           # timed for the full video (for YouTube captions)
+    srt = out_dir / f"{name}{cc}"           # timed for the full video (for YouTube captions)
     final = out_dir / f"{name}{suffix}.mp4"
     # built beside the existing files and swapped in at the end, so an interruption never damages a finished video
-    building, building_srt = work / f"new{suffix}.mp4", work / f"new{suffix}.hi.srt"
+    building, building_srt = work / f"new{suffix}.mp4", work / f"new{suffix}{cc}"
     media.make_srt(srt_scenes, building_srt, offset=intro_s, offset_from=cold)
     main_out = work / f"main{suffix}.mp4" if (intro or outro or disc) else building
     burned = False
     if d["settings"].get("burn_subtitles", True):
-        _progress(slug, total, total, "Burning Hindi subtitles…")
+        _progress(slug, total, total, f"Burning {language.name()} subtitles…")
         burned = media.burn_subtitles(current, main_srt, main_out)
     if not burned:
         shutil.copyfile(current, main_out)
@@ -430,6 +489,9 @@ def _assemble(slug: str, preview: bool, replace: bool) -> None:
         used = [f"{joins.count(k)} {n}" for k, n in looks.NAMES.items() if k in joins]
         used += [f"{looks.LAYERS[k]} on {n} scene(s)" for k in looks.LAYERS if (n := sum(k in x for x in layers))]
         checks.append({"name": "Transitions and atmosphere", "ok": True, "detail": " · ".join(used) or "one scene, no layers"})
+        if circle_note:
+            checks.append({"name": "Narrator circle", "ok": circle_note["ok"], "detail": circle_note["detail"]})
+            result["narrator_circle"] = circle_note
         result["checks"] = checks
         _write_quality_report(slug, checks, result)
 

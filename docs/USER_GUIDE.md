@@ -35,9 +35,10 @@ The app opens on the **BHIM dashboard**. **BHIM**, the Studio Manager, is the si
 
 ---
 
-# Video Studio (Hindi videos)
+# Video Studio (Hindi and English videos)
 
-A personal web app that turns a topic into a finished **Hindi-narrated animated YouTube video**.
+A personal web app that turns a topic into a finished **narrated animated YouTube video, in Hindi or in English**
+(see [Videos in English](#videos-in-english)). The steps below are the same in both languages.
 
 ```
 Topic + length → Gemini researches the web (Google Search) (sources saved)          ──► YOU APPROVE
@@ -172,6 +173,17 @@ On **New video**:
 4. Watch the preview under the shot. **Show the picture instead** sets the clip aside; **Make again** buys a new one (the earlier file is kept in `video/talk`). Then **Re-assemble**.
 
 **Limits:** one speaker per shot; a sentence longer than 8 seconds can't be a talking shot; if the script line or the picture changes, the old clip is no longer used and the card says so. The lip match warning is a rough guide: always watch the preview.
+
+## 🧘 Narrator circle: your narrator, lip-synced, in the corner
+A channel can have its own narrator face. The narrator then says every narrator line in a circle at the bottom right of the video, lip-synced to the studio voice, like a presenter in a tutorial video.
+1. **Channels → your channel → Brand assets → Narrator face**: upload one portrait (PNG, JPG or WebP, at least 512 px on its short side; head and shoulders, facing the camera, mouth closed, plain background). Replacing it keeps the old one in the channel's `previous/` folder.
+2. Keep **Settings → Video defaults → Talking shots** on: narrator clips are talking clips, so they are paid the same way ($0.07 a second) and only on your click.
+3. Once the voice is recorded, the project page shows the **Narrator circle** card: how many narrator pieces the video has, and the price of all of them. **🧪 Test the first ~20 s** buys only the first few pieces, so you can judge the lips cheaply; **🗣 Make all narrator clips** buys the rest. Clips already made are never bought again.
+4. **Re-assemble** (for an approved video: Re-open, then re-make). The circle shows only while the narrator speaks: it hides while a story character speaks, for the last 9 seconds (YouTube's end screen) and wherever a clip is missing. The quality checks say how many pieces were lip-synced and their average lip match.
+5. **Turn the circle off** makes the video without it; the clips are kept.
+
+**How it works:** each narrator line is cut at its sentences (a sentence longer than about 8 seconds at a pause) into pieces one clip can say. Every clip starts from the same portrait, so the face stays the same; its sound is thrown away and the picture is retimed to the studio voice. One clip melts into the next.
+**Limits:** a new narrator face, or a re-written or re-recorded narrator line, retires the clips made before (they are kept, not used, and the card says how many). The lip match is a rough guide: watch the video. A video set to characters only has no narrator, so no circle. For a ~6 minute video expect about 60 pieces and about $25-27.
 
 ## 🎞 Video Studio: what is being made
 **Video Studio** (sidebar, or the button at the top of **New video**) lists every video that is being made, waiting for you, queued or stopped. Each row shows its step, a progress bar and the latest message; **Open** goes to the video, **Stop** stops it (nothing more is spent), and a stopped or failed video has its **Resume** button here. A video that BHIM started from a chat says which chat, with a link back, and a box at the top lists chats where BHIM is still working before it has started a video. The sidebar number is how many videos are being made right now. Finished videos are on **Projects**.
@@ -327,7 +339,7 @@ Each video has a **story type** (New video → Story type; the Details card):
   people changed; nobody real accused; respectful.
 - **Fiction**: 100% original.  **Factual**: researched explainers.
 A **disclaimer clip** follows the intro (Hindi on screen + an English line, read by the narrator; the voice is made
-once per wording and reused): the story type's disclaimer, plus "for entertainment, we don't promote superstition"
+once per wording and reused; an English video shows one English line and never reads it aloud): the story type's disclaimer, plus "for entertainment, we don't promote superstition"
 for horror/fantasy and a viewer warning when the script contains violence or death (flags come with the script
 review). The same disclaimer is added to the YouTube description. Defaults on Settings → Video defaults.
 
@@ -385,9 +397,35 @@ fact) and how confident the studio is. Numbers are never invented; with little d
 **Fix next** is an accordion with a counter of unfixed items; open an item for its steps, expected impact and how
 to verify it, then **Mark as fixed** (or Dismiss) - it disappears and doesn't come back unless new evidence appears.
 
+## Videos in English
+
+A channel and a video are either **Hindi** or **English**. You choose with the **Language** dropdown, on the channel's
+page and on the New video page. Its styles are grouped by language: Conversational Hindi, Hinglish and Shuddh / formal
+Hindi, or Clear global English and Storyteller English. Choosing a style chooses the language. A video made for a
+channel starts with the channel's language, and keeps it: it can't be changed after the video is created.
+
+In an English video everything is English:
+- **Words:** research, script (spoken English, numbers as words, foreign names in plain Roman letters with a word of
+  explanation), the review, titles, description, tags, thumbnail text, Shorts titles and the Video Assistant.
+- **Voice:** voices that speak English (the classic Gemini voices, e.g. Charon). A native Hindi voice chosen by
+  mistake is replaced, and the Advisor says so.
+- **Screen:** English subtitles (`<video>.en.srt`), an English title card without a second line, and the disclaimer as
+  one English line on screen, not spoken.
+- **Upload:** YouTube is told the video and its audio are English.
+- **Checks:** the free script check reads English (numbers as words, no Devanagari); the speech check listens in
+  English. Learned script rules and the length correction are kept apart per language, so a Hindi habit never
+  reaches an English script.
+
+Your own script must be in the video's language: an English script on a Hindi video, or a Hindi script on an English
+one, is refused before anything is made. Every instruction the AI gets has an English version on the
+**Guidelines** page (the entries marked "(English)"); amending one changes only English videos.
+
+Videos made before English arrived, and every Hindi video, are made exactly as before.
+
 ### 📊 What India watches (demand map)
 
-Weekly (or **Refresh**), the studio reads YouTube India in Hindi for every genre and emerging formats (AI dramas,
+Weekly (or **Refresh**), the studio reads YouTube India in Hindi (for an English channel: YouTube US in English, a
+separate map) for every genre and emerging formats (AI dramas,
 micro-dramas, dubbed dramas, AI-animated stories): the top videos of the last 30 days vs the month before, how many
 videos were published (supply), demand (median views/day), momentum, winner-takes-all share and Shorts share, plus
 India's most-popular chart. A market analyst explains each genre (rising / steady / saturated / declining / open),
@@ -441,7 +479,7 @@ profile. Link each profile to its YouTube channel on the Channels page.
 
 Publish tab → **📤 YouTube**: choose Private, Unlisted, Public or **Schedule** (a date and time; it goes public then),
 and Made for kids (pre-ticked for the Kids genre). One click (with a confirmation) uploads the final video with its
-title, description and chapters, tags, category, Hindi language and the thumbnail; "altered or synthetic content"
+title, description and chapters, tags, category, the video's language (Hindi or English) and the thumbnail; "altered or synthetic content"
 is declared automatically. Each Short has its own 📤 Upload (as private). The upload is resumable: if the connection
 drops, click again and it continues where it stopped; ■ Stop works between chunks. Afterwards the video is linked to
 its project, so the Grow analytics map its retention back to the scenes.
@@ -710,6 +748,13 @@ projects/how-owls-hunt-at-night/
 
 ## Background music
 Put an `.mp3` in `assets/music/` to use it for every video, or in a project's folder for that video only. It loops, ducks under the narration and fades out at the end. Use royalty-free music, such as tracks from the YouTube Audio Library.
+
+**Music rises in intense pauses.** In a tense, frightening or climactic scene, the music rises in every pause of at
+least 0.8 seconds between lines (6 dB by default), and is back under the voice before the next word. A scene counts as
+intense from its mood on **Voice & audio** (dread, terror, suspense, a reveal, a battle…), from lines said urgently, in
+fear or with menace, and from a loud sound effect given its own pause. Calm scenes are mixed as before. Change the
+amount, or set 0 to switch it off, in **Settings → Video defaults → Music rises in the pauses of intense scenes**. Each
+video keeps the value it was created with; videos made before this setting keep their old mix. Free (no AI call).
 
 ## Optional upgrades
 - **Free vs paid video:** `VIDEO_MODE=stills` (default) costs nothing. After you approve the images, each one gets a smooth zoom or pan synced to the narration, and the test-video and clip steps are skipped. Set `VIDEO_MODE=ai` to animate every image with `VEO_MODEL` instead; this is paid and needs billing on your Google AI Studio project.

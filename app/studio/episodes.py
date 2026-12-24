@@ -13,6 +13,7 @@ import re
 from pathlib import Path
 from typing import Optional
 
+from app.core import language
 from app.studio import assets, storage
 
 STORY_MAX = 6000     # characters of "story so far" passed on (the most recent episodes win)
@@ -77,6 +78,7 @@ def info(prev: dict) -> dict:
         "next_n": n, "stage": prev.get("stage"),
         "characters": [{"id": c["id"], "name": c["name"], "voice": c.get("voice")} for c in sc.get("characters", [])],
         "voice": s.get("voice"), "genre": s.get("genre"), "language_style": s.get("language_style"),
+        "language": language.of_settings(s),                                  # EN: the next episode keeps it
         "channel_id": s.get("channel_id"), "audience": s.get("audience", ""), "duration_min": s.get("duration_min"),
         "has_look": has_look, "story": story_so_far(prev), "ending": ending(prev),
         "thumb": f"/files/{prev['slug']}/{(prev.get('final') or {}).get('thumbnail', '').split('?')[0]}"
@@ -99,7 +101,8 @@ def start(prev: dict) -> dict:
              "Open with a short recap hook (1-2 sentences), then continue the story from there. Keep the same tone, "
              "world and narration style. Reuse these exact character ids, names and descriptions when they appear: "
              f"{chars or '(none)'}.\nVisual style (use exactly): {sc.get('style_bible', '')}\n"
-             f"Title: the series name and 'भाग {n}' (e.g. «{title} - भाग {n}»).")
+             + (f"Title: the series name and 'Part {n}' (e.g. «{title} - Part {n}»)." if language.of_settings(prev.get("settings")) == language.ENGLISH
+                else f"Title: the series name and 'भाग {n}' (e.g. «{title} - भाग {n}»)."))
     return {"record": record, "notes": notes}
 
 

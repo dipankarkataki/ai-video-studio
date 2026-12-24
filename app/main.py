@@ -5,6 +5,7 @@ research → script → voice → test image → all images → test video → a
 
 The HTTP routes live in app/api/ (one router per area); the work runs in app/pipeline/.
 """
+import contextlib
 import re
 import time
 from contextlib import asynccontextmanager
@@ -26,7 +27,7 @@ from app.bhim import store as bstore
 from app.core import config, instance, logs, metrics, ui_bundle
 from app.core.asgi import watch_start
 from app.core import remote
-from app.core import costs
+from app.core import costs, language
 from app.core.errors import BudgetStop
 from app.core.security import LocalOnly
 from app.studio import assets, branding, channels, growth, storage, takes
@@ -150,8 +151,10 @@ class BudgetGuard:
         # work a request does for a video is that video's spending, whichever route does it
         video = re.match(r"^/api/projects/([^/]+)/", scope.get("path", ""))
         billed = costs.project.set(video.group(1)) if video else None
+        # EN: a request about a video works in that video's language (Hindi when the project can't be read)
+        spoken = language.using(language.of_project(video.group(1))) if video else contextlib.nullcontext()
         try:
-            with costs.job("request"):
+            with costs.job("request"), spoken:
                 await self.app(scope, receive, send)
         except BudgetStop as e:        # raised before any answer was started
             await JSONResponse({"detail": str(e)}, status_code=409)(scope, receive, send)
@@ -182,7 +185,10 @@ class BrowserChannel:
             return await self.app(scope, receive, send)
         tok = growth._browser.set(growth.browser_choice(Request(scope).cookies.get(growth.COOKIE)))
         try:
-            await self.app(scope, receive, send)
+            # EN: pages that are not about one video (ideas, plans, the Grow page) work in this channel's language;
+            # a request about a video sets that video's own language further in (BudgetGuard)
+            with language.for_channel(language.of_channel(channels.get(growth.active()))):
+                await self.app(scope, receive, send)
         finally:
             growth._browser.reset(tok)
 

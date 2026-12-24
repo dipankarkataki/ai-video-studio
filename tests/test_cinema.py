@@ -6,7 +6,7 @@ from app.api.schemas import NewProject
 from app.media import ffmpeg as media
 from app.media import titlecard
 from app.pipeline import images, jobs
-from app.studio import cinema, storage
+from app.studio import cinema, prefs, storage
 
 
 def make(studio, **kw):
@@ -22,6 +22,20 @@ def test_a_new_video_is_shot_like_a_film_and_can_have_no_narrator(studio):
     assert "NO NARRATOR" in brief and "Nobody looks into the lens" in brief and "recorded separately" in brief
     plain = make(studio, look="classic")
     assert plain["settings"]["voices"] == "narrator" and cinema.notes(plain) == ""
+
+
+def test_talking_shots_put_the_speaker_on_screen(studio):
+    d = make(studio, voices="characters")
+    assert cinema.NO_LIP_SYNC_NOTE in cinema.notes(d) and cinema.TALKING_NOTE not in cinema.notes(d)
+    prefs.save({"TALKING_SHOTS": True})
+    assert cinema.TALKING_NOTE in cinema.notes(d) and cinema.NO_LIP_SYNC_NOTE not in cinema.notes(d)
+
+
+def test_a_cartoon_style_keeps_its_colours(studio):
+    d = make(studio, art_style="animated_3d")
+    assert not cinema.graded(d) and "muted" not in cinema.picture_line(d) and "muted" not in cinema.notes(d)
+    photo = make(studio, art_style="realistic")
+    assert cinema.graded(photo) and cinema.picture_line(photo) == cinema.PICTURE_LINE
 
 
 def test_only_films_get_the_film_picture_line(studio):

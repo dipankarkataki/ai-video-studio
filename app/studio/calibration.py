@@ -39,7 +39,10 @@ def record_length(genre: str, target_words: int, got_words: int) -> None:
     with _lock:
         data = _read()
         rows = data.get("length", [])
-        rows.append({"genre": genre or "", "target": int(target_words), "got": int(got_words), "at": round(time.time())})
+        row = {"genre": genre or "", "target": int(target_words), "got": int(got_words), "at": round(time.time())}
+        if _lang() != "hi":
+            row["lang"] = _lang()            # EN: English drafts are measured on their own (a Hindi row has no "lang")
+        rows.append(row)
         data["length"] = rows[-KEEP:]
         FILE.parent.mkdir(parents=True, exist_ok=True)
         tmp = FILE.with_suffix(".tmp")
@@ -47,8 +50,13 @@ def record_length(genre: str, target_words: int, got_words: int) -> None:
         tmp.replace(FILE)
 
 
+def _lang() -> str:
+    from app.core import language
+    return language.current()
+
+
 def _ratios(genre: str) -> List[float]:
-    rows = _read().get("length", [])
+    rows = [r for r in _read().get("length", []) if r.get("lang", "hi") == _lang()]     # this language's drafts only
     same = [r for r in rows if r["genre"] == (genre or "")][-RECENT:]
     use = same if len(same) >= MIN_SAMPLES else rows[-RECENT:]        # this genre's own history first, else the studio's
     return [r["got"] / r["target"] for r in use if r["target"] > 0]

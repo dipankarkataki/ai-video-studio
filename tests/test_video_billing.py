@@ -94,6 +94,19 @@ def test_success_records_one_request(net, picture, tmp_path):
     assert r["request_id"] and r["at"] and costs.summary(project_slug="p1")["calls"] == 1
 
 
+def test_a_second_clip_of_a_picture_still_being_made_is_not_sent_and_says_so(net, picture, tmp_path):
+    token = costs.project.set("p1")
+    try:
+        first = costs.open_request("gemini-omni-test", PRICE, request_type="video.interaction", attempt=1,
+                                   shot="1a", fingerprint="x", seconds=4)
+    finally:
+        costs.project.reset(token)
+    with pytest.raises(RuntimeError, match="nothing was charged for it"):
+        ask(picture, tmp_path)
+    assert not net.sent and total() == PRICE              # only the one in flight is counted
+    costs.settle(first, "success", True)
+
+
 @pytest.mark.parametrize("answer", [httpx.ReadError, httpx.RemoteProtocolError, httpx.ReadTimeout, httpx.WriteError,
                                     503, 500, 502, 504, 408, 409])
 def test_unknown_outcome_is_sent_once_and_stays_counted(net, picture, tmp_path, answer):

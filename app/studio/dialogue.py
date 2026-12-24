@@ -9,6 +9,7 @@ beat = {"kind": "line", "speaker": "narrator" | <character id>, "text_hi": "..."
 import json
 import re
 from typing import Dict, List
+from app.core import language
 from app.studio import guidelines
 
 NARRATOR = "narrator"
@@ -135,7 +136,8 @@ def cast(script: dict, genre: str, narrator_voice: str, only_missing: bool = Tru
     if not chars:
         return {}
     g = genres.get(genre)
-    vs = [v for v in voices.data()["voices"] if v.get("hindi")] or voices.data()["voices"]
+    # a Hindi video casts native Hindi voices; an English one (EN) the voices that speak English
+    vs = [v for v in voices.data()["voices"] if bool(v.get("hindi")) != language.is_english()] or voices.data()["voices"]
     catalogue = "\n".join(f"- {v['id']}: {v['gender']}, age {v.get('age') or '?'}, {v.get('pitch') or ''} pitch, "
                           f"{v.get('trait') or ''}; {(v.get('description') or '')[:110]}" for v in vs)
     taken = [narrator_voice] + [c["voice"] for c in script.get("characters", []) if c.get("voice")]

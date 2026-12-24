@@ -18,6 +18,7 @@ from typing import Dict, List, Optional
 from google.genai import types
 from PIL import Image
 
+from app.core import language
 from app.media import frame
 from app.core import config
 from app.studio import dialogue, guidelines
@@ -236,7 +237,8 @@ def _voice_catalogue(genre: str) -> List[str]:
     for g in [genre] + [x for x in genres.GENRES if x != genre]:
         n = 6 if g == genre else 2
         for gender in ("female", "male"):
-            for v in sorted([v for v in vs if v["gender"] == gender and v["hindi"]], key=lambda v: -int(v["fit"].get(g, 0)))[:n]:
+            for v in sorted([v for v in vs if v["gender"] == gender and bool(v["hindi"]) != language.is_english()],
+                            key=lambda v: -int(v["fit"].get(g, 0)))[:n]:
                 out.append(f"{v['id']}: {voices.label(v)} [best for {g}]")
     return list(dict.fromkeys(out))
 
@@ -508,7 +510,7 @@ def t_use_upload(slug: str, a: dict) -> str:
         resp = _retry(lambda: client().models.generate_content(
             model=config.GEMINI_TEXT_MODEL,
             contents=[types.Part.from_bytes(data=data, mime_type=u["mime"]),
-                      "Extract the key points from this file that a Hindi YouTube video script about "
+                      f"Extract the key points from this file that a {language.name()} YouTube video script about "
                       f"'{d.get('topic')}' should follow (facts, requirements, tone). Max 8 short bullet points, English."]))
         points = (resp.text or "").strip()
         if not points:
@@ -595,7 +597,7 @@ def chat(slug: str, message: str, upload_ids: List[str], from_bhim: bool = False
     applied, proposals = [], []
     cfg = types.GenerateContentConfig(
         system_instruction=guidelines.get("studio.assistant") + "\n\nCURRENT PROJECT STATE (JSON):\n" + json.dumps(_state(d), ensure_ascii=False),
-        tools=TOOLS_FROM_BHIM if from_bhim else TOOLS, automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True))
+        tools=_for_language(TOOLS_FROM_BHIM if from_bhim else TOOLS), automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True))
     reply, stopped = "", None
     try:
         for _ in range(MAX_TOOL_ROUNDS):
@@ -672,6 +674,22 @@ def find_proposal(d: dict, pid: str) -> Optional[dict]:
 def _channel_info(d: dict) -> str:
     from app.studio import channels
     return channels.brief(channels.get((d.get("settings") or {}).get("channel_id")))
+
+
+def _for_language(tools: list) -> list:
+    """The tools as an English video's assistant sees them (EN): fields described in English and the English script
+    styles offered. A Hindi video gets the very same objects as before."""
+    if not language.is_english():
+        return tools
+    out = []
+    for f in (f for tl in tools for f in tl.function_declarations):
+        schema = language.localize(f.parameters_json_schema)
+        style = ((schema or {}).get("properties") or {}).get("language_style")
+        if style and "enum" in style:
+            style["enum"] = list(language.STYLES[language.ENGLISH])
+        out.append(types.FunctionDeclaration(name=f.name, description=language.localize_description("", f.description or ""),
+                                             parameters_json_schema=schema))
+    return [types.Tool(function_declarations=out)]
 
 
 # BHIM itself talks to the assistant through apply_to_video_project - it must not hand work back to BHIM

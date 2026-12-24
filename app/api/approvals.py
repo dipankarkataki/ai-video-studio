@@ -17,10 +17,11 @@ from app import pipeline
 from app.pipeline import jobs
 from app.studio import series
 from app.studio import storage
+from app.studio import narrator
 from app.studio import talking
 from fastapi import APIRouter
 from app.api.deps import _busy, _load, _require_idle, _require_stage, _shot, _confirm_replace
-from app.api.schemas import Feedback, Rejection, ScriptEdit, ShotEdit, TalkClip, TalkUse
+from app.api.schemas import Feedback, NarratorClips, Rejection, ScriptEdit, ShotEdit, TalkClip, TalkUse
 
 router = APIRouter()
 
@@ -485,6 +486,42 @@ def use_talking_clip(slug: str, shot_id: str, body: TalkUse):
     if (_shot(d, shot_id).get("talk") or {}).get("status") != "done":
         raise HTTPException(409, "This shot has no talking clip")
     pipeline.use_talking_clip(slug, shot_id, body.use)
+    return {"ok": True}
+
+
+@router.post("/api/projects/{slug}/narrator/make")
+def make_narrator_clips(slug: str, body: NarratorClips):
+    """Buy the narrator's lip-synced clips (all not made yet, or the first ~20 seconds as a test), at the price shown."""
+    d = _load(slug)
+    if not talking.enabled():
+        raise HTTPException(409, "Talking shots are off - switch them on in Settings → Video defaults")
+    _require_stage(d, "images", "clips", "review", "done")
+    shown = narrator.brief(slug, d)
+    if not shown:
+        raise HTTPException(409, "This video's channel has no narrator face - add one in Channels → Brand assets")
+    if shown.get("error"):
+        raise HTTPException(409, f"The narration can't be read: {shown['error']}")
+    if shown["running"]:
+        raise HTTPException(409, "The narrator clips are being made right now")
+    if shown["no_narrator"]:
+        raise HTTPException(409, "This video has no narrator (characters only)")
+    if not config.VEO_MODEL.startswith("gemini-omni"):
+        raise HTTPException(409, f"Narrator clips need a Gemini Omni video model (Settings → Models); it is {config.VEO_MODEL}")
+    keys, usd = (shown["test"], shown["test_usd"]) if body.which == "test" else (shown["missing"], shown["missing_usd"])
+    if not keys:
+        raise HTTPException(409, "The test pieces already have their clips - make the rest" if body.which == "test"
+                            else "Every narrator piece already has its clip")
+    if abs(usd - body.usd) > 0.005:
+        raise HTTPException(409, f"The price is now ${usd:.2f} - reload the page and confirm again")
+    costs.require_room(usd)
+    storage.update(slug, lambda x: x.setdefault("narrator", {}).__setitem__("running", True))
+    pipeline.submit(slug, f"narrator clips ({len(keys)})", pipeline.Call("make_narrator_clips", slug, keys))
+    return {"ok": True, "usd": usd, "pieces": len(keys)}
+
+
+@router.post("/api/projects/{slug}/narrator/use")
+def use_narrator_circle(slug: str, body: TalkUse):
+    pipeline.use_narrator_circle(_load(slug)["slug"], body.use)
     return {"ok": True}
 
 

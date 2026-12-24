@@ -86,7 +86,7 @@ function renderScript() {
       <button id="reviseBtn" style="margin-top:8px" ${busy() ? "disabled" : ""}>${data.settings.own_script ? "🔁 Re-adapt (your words stay the same)" : "🔁 Revise script (this draft is set aside)"}</button></div>
     ${footer(`<button id="saveScript">💾 Save edits</button>
       <button data-readscript>📖 Read full script</button>
-      <span class="grow meta">Approving records the Hindi voice-over only (cheap). Nothing else is generated until you approve the voice.</span>
+      <span class="grow meta">Approving records the ${esc(videoLang(data.settings) === "en" ? "English" : "Hindi")} voice-over only (cheap). Nothing else is generated until you approve the voice.</span>
       <button class="primary" id="approveScript" ${busy() ? "disabled" : ""}>✅ Approve script</button>`)}`;
 }
 
@@ -152,7 +152,7 @@ async function saveScript(silent) {
 
 function voiceSettings(open) {
   const d = data;
-  const voices = voiceOptions(d.settings.voice, d.settings.genre);
+  const voices = voiceOptions(d.settings.voice, d.settings.genre, videoLang(d.settings));
   const pron = Object.entries(d.settings.pronunciations || {});
   const recVoices = [...new Set((d.script?.scenes || []).filter((x) => x.audio).map((x) => voiceName(x.voice || d.settings.voice)))];
   const recordedWith = recVoices.join(", ");
@@ -260,6 +260,33 @@ function renderTestImage() {
       <button class="${SYS.prefs?.IMAGE_MODE_DEFAULT === "now" || !SYS.economy_batches ? "primary" : ""}" id="approveTestImage" ${!t.file || busy() ? "disabled" : ""}>✅ Approve → draw now</button>`)}`;
 }
 
+// ---------------- the narrator circle: the channel's narrator face, lip-synced to every narrator line
+
+function narratorCard() {
+  // what the narrator circle needs from you; html`` escapes every value
+  const n = data.narrator_circle;
+  if (!n) return "";
+  const face = n.portrait ? html`<img src="${safeUrl(n.portrait)}" alt="" style="width:64px;height:64px;border-radius:50%;object-fit:cover;flex:none">` : "";
+  if (n.no_narrator) return String(html`<div class="card"><div class="row">${face}<div class="grow"><h3 style="margin:0">Narrator circle</h3>
+    <div class="meta">This video has no narrator (characters only), so there is no circle.</div></div></div></div>`);
+  if (n.error) return String(html`<div class="card"><h3 style="margin-top:0">Narrator circle</h3><div class="err">${n.error}</div></div>`);
+  const all = n.made >= n.pieces - n.too_long;
+  const buttons = n.running ? html`<div class="meta">⏳ Making the narrator clips… each takes a few minutes.</div>` : html`<div class="row" style="margin-top:8px">
+      ${!all && n.test.length && n.test.length < n.missing.length ? html`<button class="small" id="narTest" data-usd="${n.test_usd}">🧪 Test the first ~20 s (~${money(n.test_usd)})</button>` : ""}
+      ${!all ? html`<button class="small primary" id="narMake" data-usd="${n.missing_usd}" data-n="${n.missing.length}">🗣 Make ${n.made ? "the remaining " : "all "}${n.missing.length} narrator clips (~${money(n.missing_usd)})</button>` : ""}
+      <button class="small ghost" id="narUse" data-use="${n.on ? 0 : 1}">${n.on ? "Turn the circle off" : "Turn the circle on"}</button></div>`;
+  return String(html`<div class="card" id="narratorCard"><div class="row" style="align-items:flex-start">${face}<div class="grow">
+      <h3 style="margin:0">Narrator circle <span class="meta">${n.on ? "on" : "off"}</span></h3>
+      <div class="meta">The channel's narrator says every narrator line, lip-synced, in a circle at the bottom right. It hides while a character speaks and for the end screen.</div>
+      <div style="margin-top:6px"><b>${n.made}</b> of <b>${n.pieces}</b> narrator pieces made · ${n.seconds}s of narration · all of them ≈ <b>${money(n.total_usd)}</b>${n.score != null ? ` · average lip match ${n.score}` : ""}</div>
+      ${n.score != null && n.score < 0.7 ? html`<div class="err">Some lips may not match well - watch the video before approving.</div>` : ""}
+      ${n.failed ? html`<div class="err">${n.failed} piece(s) failed - the circle hides there. Make them again below.</div>` : ""}
+      ${n.stale ? html`<div class="meta">${n.stale} earlier clip(s) are not used: their line or the narrator face changed. They are kept.</div>` : ""}
+      ${n.too_long ? html`<div class="meta">${n.too_long} piece(s) are too long for one clip; the circle hides there.</div>` : ""}
+      ${buttons}
+    </div></div></div>`);
+}
+
 // ---------------- 5/7/8. shot grid
 
 function talkBlock(sh) {
@@ -338,7 +365,7 @@ function renderImages() {
     <div class="meta">${data.preview.duration}s · no Veo cost</div></div>` : "";
   return `
     ${voiceSettings(false)}
-    ${charCards()}
+    ${charCards() + narratorCard()}
     ${prev}
     <h2>All images</h2>
     ${shotGrid("images")}
@@ -363,7 +390,7 @@ function remake(path, label, before) {      // `before` saves what is on screen 
 function stillsSwitch() {
   return `<div class="card"><h3 style="margin-top:0">🆓 Free stills mode is on</h3>
     <div>AI video is switched off, so no more clips will be paid for. Your ${data.script.scenes.flatMap((s) => s.shots || []).length} approved images
-      will each get a smooth zoom or pan, synced to the Hindi voice-over, and the video is assembled for review.</div>
+      will each get a smooth zoom or pan, synced to the ${esc(videoLang(data.settings) === "en" ? "English" : "Hindi")} voice-over, and the video is assembled for review.</div>
     ${data.test?.video?.file ? `<div class="meta" style="margin-top:6px">The unused test video is kept, out of use.</div>` : ""}
     <button class="primary" id="useStills" style="margin-top:10px" ${busy() ? "disabled" : ""}>🎞️ Build video free from the images</button></div>`;
 }
@@ -420,7 +447,7 @@ function renderReview() {
       <div class="meta" style="margin-top:6px">${f.duration}s · subtitles ${f.subtitles_burned ? "burned in" : "as .srt"} · music: ${esc(f.music || "none")}</div>
       ${f.fallback_shots?.length ? `<div class="err">These shots used a still image because their clip was missing: ${esc(f.fallback_shots.join(", "))}</div>` : ""}
     </div>
-    ${readinessCard()}
+    ${readinessCard() + narratorCard()}
     <div class="card"><h3 style="margin-top:0">Quality checks</h3><table class="checks">${checks}</table>
       <div class="meta">Saved to production/quality-checks.md</div></div>
     <details class="card" ${f.stale ? "open" : ""}><summary><b>✏️ Edit scenes / fix something</b> <span class="meta">- edit, add or remove a scene, re-record a voice or redraw ${SYS.stills_mode ? "an image" : "an image or clip"}, then re-assemble</span></summary>

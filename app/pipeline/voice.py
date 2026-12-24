@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 from typing import List, Optional
 
+from app.core import language
 from app.core.errors import GenerationBlocked
 from app.studio import assets, takes
 from app.studio import dialogue
@@ -235,9 +236,13 @@ def _spoken_tags(slug: str, items: List[tuple]) -> List[int]:
     try:
         r = gemini._retry(lambda: gemini.client().models.generate_content(
             model=GEMINI_FAST_MODEL,   # a yes/no listening check: the fast model is plenty
-            contents=[*parts, "These are Hindi voice lines. Each was given an English acting direction that must be "
-                              "PERFORMED, never pronounced. List the clips where the speaker actually SAYS the direction "
-                              "word (or any English word like it) aloud."],
+            contents=[*parts, language.pick(
+                "These are Hindi voice lines. Each was given an English acting direction that must be "
+                "PERFORMED, never pronounced. List the clips where the speaker actually SAYS the direction "
+                "word (or any English word like it) aloud.",
+                "These are English voice lines. Each was given an acting direction (in brackets) that must be "
+                "PERFORMED, never pronounced. List the clips where the speaker actually SAYS the direction word "
+                "aloud as part of the line.")],
             config=types.GenerateContentConfig(response_mime_type="application/json", response_json_schema=schema)))
         bad = [k for k in json.loads(r.text).get("spoken_direction_clips", []) if 0 <= k < len(items)]
     except Exception:  # noqa: BLE001 - can't check → keep the take
@@ -314,7 +319,7 @@ def record_voice(slug: str, scene_ids: Optional[List[int]] = None, fresh: bool =
         d = storage.load(slug)
     scenes = [sc for sc in d["script"]["scenes"] if sc["id"] in ids]
     for i, sc in enumerate(scenes):
-        _progress(slug, i, len(scenes), f"Recording Hindi voice-over: scene {sc['id']} ({i + 1}/{len(scenes)})")
+        _progress(slug, i, len(scenes), f"Recording {language.name()} voice-over: scene {sc['id']} ({i + 1}/{len(scenes)})")
         with assets.writing(slug, [takes.scene_voice(sc["id"])]):       # one recording of a scene at a time
             _record_scene(slug, d, sc, voice, g, fixes, fresh, again)
     if scene_ids is not None:

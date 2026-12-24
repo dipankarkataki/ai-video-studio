@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from app.core.config import FFMPEG, ROOT
+import hashlib
 import subprocess
 
 LIB_DIR = ROOT / "assets" / "sounds"
@@ -22,10 +23,12 @@ PI2 = "2*PI"
 # id → (description/tags for the AI, ffmpeg -filter_complex graph producing [out], 30 s)
 BUILTIN: Dict[str, Tuple[str, str]] = {
     "wind": ("wind, gusts, outdoors, lonely, night, mountain, storm",
-             f"anoisesrc=color=brown:amplitude=0.8:d={LOOP_SECONDS},lowpass=f=700,"
-             f"volume='0.35+0.65*pow(0.5+0.5*sin({PI2}*0.07*t)*sin({PI2}*0.023*t+1),2)':eval=frame[out]"),
+             f"anoisesrc=color=brown:amplitude=0.8:d={LOOP_SECONDS},bandpass=f=420:width_type=q:w=1.4,"
+             f"tremolo=f=0.6:d=0.35,volume='0.04+0.96*pow(max(0\\,sin({PI2}*0.11*t)*0.7+sin({PI2}*0.047*t+1)*0.3),2)'"
+             f":eval=frame[out]"),
     "rain": ("rain, rainy night, monsoon, calm or gloomy",
-             f"anoisesrc=color=pink:amplitude=0.45:d={LOOP_SECONDS},highpass=f=350,lowpass=f=7000[out]"),
+             f"aevalsrc='1.4*gt(random(0)\\,0.9975)*(random(1)-0.5)+0.5*gt(random(2)\\,0.9996)*sin({PI2}*900*t)"
+             f"+0.012*(random(3)-0.5)':d={LOOP_SECONDS},highpass=f=900,lowpass=f=6500[out]"),
     "ocean_waves": ("ocean waves, sea shore, journey by sea, calm",
                     f"anoisesrc=color=brown:amplitude=0.8:d={LOOP_SECONDS},lowpass=f=1000,"
                     f"volume='0.15+0.85*pow(0.5+0.5*sin({PI2}*0.09*t),3)':eval=frame[out]"),
@@ -96,7 +99,8 @@ def catalog() -> List[dict]:
 
 
 def _render_builtin(name: str) -> Path:
-    out = BUILTIN_DIR / f"{name}.wav"
+    recipe = hashlib.sha1(BUILTIN[name][1].encode(), usedforsecurity=False).hexdigest()[:8]
+    out = BUILTIN_DIR / f"{name}-{recipe}.wav"
     if out.exists():
         return out
     BUILTIN_DIR.mkdir(parents=True, exist_ok=True)

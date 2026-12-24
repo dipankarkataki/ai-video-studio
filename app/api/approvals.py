@@ -474,6 +474,9 @@ def make_talking_clip(slug: str, shot_id: str, body: TalkClip):
     if not talking.enabled():
         raise HTTPException(409, "Talking shots are off - switch them on in Settings → Video defaults")
     _require_stage(d, "images", "clips", "review")
+    from app.studio import microdrama
+    if why := microdrama.video_block(slug, d):
+        raise HTTPException(409, why)
     sh = _shot(d, shot_id)
     if (sh.get("talk") or {}).get("status") == "running":
         raise HTTPException(409, "This talking clip is being made right now")

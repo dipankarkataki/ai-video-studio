@@ -6,11 +6,13 @@ from app.ai import gemini
 from app.core import config
 from app.media import ffmpeg as media
 from app.media import frame, lipfit
-from app.studio import storage, talking
+from app.studio import microdrama, storage, talking
 from app.pipeline.jobs import _log, _p, _progress, _update_shot
 
 
 def prompt_for(d: dict, sc: dict, shot: dict, option: dict) -> str:
+    if microdrama.is_on(d):
+        return microdrama.shot_prompt(d, sc, shot, option)
     who = next((c for c in d["script"].get("characters", []) if c["id"] == option["speaker"]), {})
     beats = sc.get("beats") or []
     feeling = (beats[option["beat"]].get("emotion") or "") if option["beat"] < len(beats) else ""
@@ -53,6 +55,8 @@ def make_talking_clip(slug: str, shot_id: str) -> None:
     shot = storage.find_shot(d, shot_id)
     before = shot.get("talk") if (shot.get("talk") or {}).get("status") != "running" else shot["talk"].get("before")
     try:
+        if why := microdrama.video_block(slug, d):
+            raise RuntimeError(why)
         option = talking.options(slug, d).get(shot_id) or {}
         if "words" not in option:
             raise RuntimeError("This shot can't be a talking shot: " + option.get("why", "no character speaks in it"))

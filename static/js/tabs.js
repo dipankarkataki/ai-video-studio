@@ -18,6 +18,7 @@ function bindTab() {
   bindAdvisor();
   bindImpact();
   loadStructure();
+  loadMicro();
   bindLines();
   loadSpeech();
   loadMusic();

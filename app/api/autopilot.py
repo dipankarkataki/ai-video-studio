@@ -38,7 +38,8 @@ def _script_gate(d: dict) -> Optional[str]:
     issues = review.get("release_issues", review.get("issues"))
     if issues is None or any(i.get("category") in SERIOUS and i.get("severity") in ("important", "required") for i in issues):
         return "The script check has unresolved safety, fact or YouTube-rule problems."
-    return None
+    from app.studio import microdrama
+    return microdrama.gate(d)
 
 
 def _picture_gate(shots: list) -> Optional[str]:

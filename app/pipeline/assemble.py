@@ -11,7 +11,8 @@ from typing import Callable, List, Optional
 import numpy as np
 
 from app.core import language
-from app.studio import cinema
+from app.studio import cinema, microdrama
+from app.media import dramacards
 from app.studio import audio_check
 from app.media import swell
 from app.studio import music as music_cues
@@ -410,6 +411,19 @@ def _assemble(slug: str, preview: bool, replace: bool) -> None:
     else:
         media.master(joined, mastered)
     current = mastered
+    end_card = None
+    if microdrama.is_on(d):                        # names on first appearance, and the black-and-white freeze
+        try:
+            cards = microdrama.name_cards(d, [shot_spans(sc) for sc in scenes])
+            if cards:
+                named = work / f"named{suffix}.mp4"
+                dramacards.add_names(current, cards, work, named)
+                current = named
+            ec = microdrama.end_card(d)
+            end_card = dramacards.end_clip(current, ec["title"], ec["episode"], ec["seconds"], work,
+                                           work / f"end-card{suffix}.mp4")
+        except Exception as e:  # noqa: BLE001 - a card never costs the creator the video
+            _log(slug, f"Micro-drama cards skipped: {str(e)[:150]}")
 
     out_dir = work if preview else pdir / "publish"
     intro, outro, left_out = (None, None, "") if preview else bumpers(d)
@@ -428,7 +442,7 @@ def _assemble(slug: str, preview: bool, replace: bool) -> None:
     if at_end and branding.same_clip(intro, outro):     # intro and ending are one clip: once is enough
         outro = None
     front = [disc, None if at_end else intro]
-    back = [intro if at_end else None, outro]
+    back = [end_card, intro if at_end else None, outro]
     intro_s = round(sum(media.duration(p) for p in front if p), 3)     # seconds before the story starts
     outro_s = round(sum(media.duration(p) for p in back if p), 3)      # seconds after it ends
     cold = 0.0
@@ -441,14 +455,14 @@ def _assemble(slug: str, preview: bool, replace: bool) -> None:
     # built beside the existing files and swapped in at the end, so an interruption never damages a finished video
     building, building_srt = work / f"new{suffix}.mp4", work / f"new{suffix}{cc}"
     media.make_srt(srt_scenes, building_srt, offset=intro_s, offset_from=cold)
-    main_out = work / f"main{suffix}.mp4" if (intro or outro or disc) else building
+    main_out = work / f"main{suffix}.mp4" if (intro or outro or disc or end_card) else building
     burned = False
     if d["settings"].get("burn_subtitles", True):
         _progress(slug, total, total, f"Burning {language.name()} subtitles…")
         burned = media.burn_subtitles(current, main_srt, main_out)
     if not burned:
         shutil.copyfile(current, main_out)
-    if intro or outro or disc:
+    if intro or outro or disc or end_card:
         _progress(slug, total, total, "Adding intro, disclaimer and ending…")
         media.join_with_bumpers(front, main_out, back, building)
     if not preview:

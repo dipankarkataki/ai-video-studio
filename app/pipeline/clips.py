@@ -90,7 +90,11 @@ def _animate(slug: str, shot_id: str, out: Path) -> None:
 
 
 def _render_clip(slug: str, shot_id: str) -> None:
-    shot = storage.find_shot(storage.load(slug), shot_id)
+    from app.studio import microdrama
+    d = storage.load(slug)
+    if why := microdrama.video_block(slug, d):      # a micro-drama buys no video before its storyboard is approved
+        raise RuntimeError(why)
+    shot = storage.find_shot(d, shot_id)
     out = storage.clip_file(slug, shot)
     with assets.writing(slug, takes.shot_slots(shot)[1:]):
         keep_clip(slug, out)

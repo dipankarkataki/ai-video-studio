@@ -319,10 +319,10 @@ def stop(slug: str) -> dict:
 def _channel_brief(d: dict, purpose: str = "") -> str:
     """Everything an AI step should know about who this video is for (app/intelligence/context.py)."""
     from app.intelligence import context
-    from app.studio import cinema
+    from app.studio import cinema, microdrama
     brief = context.for_step(d, purpose)
     brief = brief + "\n\n" + frame.SCRIPT_NOTE if frame.of(d) == frame.VERTICAL else brief
-    return "\n\n".join(x for x in (brief, cinema.notes(d)) if x)
+    return "\n\n".join(x for x in (brief, cinema.notes(d), microdrama.writer_note(d)) if x)
 
 
 def _attention_line(d: dict) -> str:

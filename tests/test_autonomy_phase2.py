@@ -154,6 +154,28 @@ def test_horizons_capture_once_only_in_window_and_run_guarded_review(studio, tmp
     assert checked == [168]
 
 
+@pytest.mark.parametrize("reserved", [False, True])
+def test_blocked_horizon_review_is_only_retried_without_a_reservation(studio, tmp_path, monkeypatch, reserved):
+    from app.core.errors import BudgetStop
+
+    store = AutonomyStore(tmp_path / "reviews.db")
+    tracker = horizons.HorizonTracker(store)
+    storage.create_project("linked", {"topic": "Owls", "settings": {}})
+    store.create("horizon_snapshots", record_id="due", channel_id="c", video_id="v", project_slug="linked",
+                 horizon_hours=168, metrics_json={"avg_pct": 20, "retention": [1]}, captured_at=100)
+    autonomy.set_autonomy_enabled(True)
+
+    def review(*args):
+        if reserved:
+            costs.reserve("text", 0.01)
+        raise BudgetStop("autonomy", "Paused")
+
+    monkeypatch.setattr(growth, "postmortem", review)
+    assert tracker.postmortems("c") == 0
+    job = store.get("autonomy_jobs", "due")
+    assert (job and job["status"]) == ("failed" if reserved else None)
+
+
 @pytest.mark.parametrize(("at", "hint", "cause"), [
     (0.02, {}, "hook_mismatch"), (0.22, {}, "pacing_lull"),
     (0.22, {"visual_repetition": True}, "visual_repetition"),

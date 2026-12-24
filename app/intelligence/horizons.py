@@ -152,11 +152,13 @@ class HorizonTracker:
             step = costs.step.set("horizon post-mortem")
             unattended = costs.autonomy_spend.set(True)
             try:
-                with costs.job("horizon post-mortem"):
+                with costs.job("horizon post-mortem") as spend:
                     growth.postmortem(slug, metrics)
             except (BudgetStop, NeedsYou) as e:
-                # Metering stopped before any provider request, so the next tick may try again.
-                self.store.delete("autonomy_jobs", job["id"])
+                if spend.calls:
+                    self.store.finish(job, error=type(e).__name__)
+                else:
+                    self.store.delete("autonomy_jobs", job["id"])
                 log.info("Horizon review blocked: %s", type(e).__name__)
                 break
             except Exception as e:  # noqa: BLE001 - never automatically reissue an uncertain paid review

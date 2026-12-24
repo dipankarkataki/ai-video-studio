@@ -305,16 +305,21 @@ function renderNewVideo(tplId, fromSlug) {
   $("#nLook").value = SYS.prefs?.VIDEO_LOOK || "cinematic";
   let before = null;                            // the creator's own choices, put back when they leave micro-drama
   $("#nFormat").onchange = () => {              // a micro-drama: one minute, vertical, characters only, shot like a film
+    const was = $("#nShape").value;
     if ($("#nFormat").value === "micro_drama") {
       before = { voices: $("#nVoices").value, look: $("#nLook").value, shape: $("#nShape").value, minutes: st.minutes, dur: $("#nDur").value };
       $("#nVoices").value = "characters"; $("#nLook").value = "cinematic"; $("#nShape").value = "vertical";
       st.minutes = 1; $("#nDur").value = 1;
-    } else if (before) {
-      $("#nVoices").value = before.voices; $("#nLook").value = before.look; $("#nShape").value = before.shape;
-      st.minutes = before.minutes; $("#nDur").value = before.dur;
+    } else if (before) {                        // only what the creator left as micro-drama set it goes back
+      if ($("#nVoices").value === "characters") $("#nVoices").value = before.voices;
+      if ($("#nLook").value === "cinematic") $("#nLook").value = before.look;
+      if ($("#nShape").value === "vertical") $("#nShape").value = before.shape;
+      if (st.minutes === 1) { st.minutes = before.minutes; $("#nDur").value = before.dur; }
       before = null;
     }
-    update(); showAttention();
+    const shape = $("#nShape").value;
+    update();
+    if (shape !== was) showAttention();         // the picture spacing is re-suggested only when the shape changed
   };
   $("#nResearch").onchange = update;
   chSel.onchange = applyChannel;

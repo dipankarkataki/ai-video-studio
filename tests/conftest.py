@@ -39,6 +39,7 @@ def _never_the_real_workspace() -> None:
     root = Path(tempfile.mkdtemp(prefix="studio-test-workspace-"))
     for name, attr, leaf in (
             ("app.core.costs", "DIR", "costs"), ("app.core.metrics", "FILE", "metrics.json"),
+            ("app.core.provider_health", "FILE", "provider-health.json"),
             ("app.core.tasks", "FILE", "agent-tasks.json"), ("app.core.remote", "DIR", "remote"),
             ("app.bhim.store", "SESSIONS", "bhim-sessions"), ("app.bhim.skillbook", "FILE", "skillbook.json"),
             ("app.ai.picture_memory", "DIR", "picture-memory"), ("app.pipeline.voice", "SHARED_LINES", "voice-memory"),

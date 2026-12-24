@@ -125,6 +125,36 @@ def add(cid: Optional[str], area: str, lesson: str, evidence: str = "", confiden
     return item
 
 
+def promote_trial(cid: str, lid: str, area: str, lesson: str, evidence: str, *, shape: str) -> Optional[dict]:
+    with _lock:
+        data = load(cid)
+        if any(x["id"] == lid or (_live(x) and overlap(x["lesson"], lesson) >= SAME) for x in data["lessons"]):
+            return None
+        item = {"id": lid, "area": area, "lesson": lesson, "evidence": evidence, "confidence": 0.65,
+                "source": "autonomy_trial", "active": True, "at": time.time(), "shape": shape}
+        data["lessons"] = _keep([*data["lessons"], item])
+        if item not in data["lessons"]:
+            return None
+        _save(cid, data)
+        return item
+
+
+def rollback_trial(cid: str, before: dict) -> bool:
+    with _lock:
+        data = load(cid)
+        item = next((x for x in data["lessons"] if x["id"] == before["id"]), None)
+        if item != before:
+            return False
+        item["active"] = False
+        _save(cid, data)
+        return True
+
+
+def trial_exposures(cid: Optional[str], prompt: str) -> list:
+    return [x["id"] for x in load(cid)["lessons"] if x.get("source") == "autonomy_trial" and _live(x)
+            and f"- [{x['area']}] {x['lesson']}" in prompt.splitlines()]
+
+
 def consolidate(cid: Optional[str], groups: Iterable[dict]) -> int:
     """Retire lessons that repeat another existing lesson: groups = [{"keep": id, "retire": [ids]}] (named by the
     growth analysis, in the call it already makes). Only live lessons of the same playbook, never a pinned rule;

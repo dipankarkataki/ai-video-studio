@@ -13,7 +13,7 @@ from app.studio import art_styles, genres
 from app.ai import llm
 from app.studio import characters, series
 from app.studio import lessons
-from app.studio import storage, structure
+from app.studio import playbook, storage, structure
 from app.core.errors import QuotaExhausted
 from app.pipeline.jobs import _channel_brief, _log, _p, _progress, _set_job, delete_rejected, ensure_brief
 
@@ -57,6 +57,7 @@ def write_script(slug: str, feedback: str = "", scenes: Optional[list] = None) -
     ensure_brief(slug)
     d = storage.load(slug)
     s = d["settings"]
+    script_trials = (d.get("learning_exposure") or {}).get("script_lessons") or []
     source = _p(slug) / "script" / "source-script.md"
     art = art_styles.instruction(s.get("art_style", ""))
     scoped = bool(feedback and scenes and d.get("script")
@@ -91,11 +92,13 @@ def write_script(slug: str, feedback: str = "", scenes: Optional[list] = None) -
         research = None if (d.get("research") or {}).get("skipped") else d.get("research")
         from app.studio import calibration
         asked = calibration.words_to_ask(int(s["duration_min"] * genres.get(s.get("genre"))["wpm"]), s.get("genre", ""))
+        channel_brief = _channel_brief(d, "script")
+        script_trials = playbook.trial_exposures(s.get("channel_id"), channel_brief)
         script = llm.generate_script(
             topic=d["topic"], duration_min=s["duration_min"], language_style=s["language_style"],
             audience=s.get("audience", ""), research_brief=research, notes=f'{s.get("notes", "")}\n\n{art}'.strip(),
             previous=_script_for_llm(d.get("script")) if feedback else None, feedback=feedback,
-            genre=s.get("genre", ""), channel_brief=_channel_brief(d, "script"),
+            genre=s.get("genre", ""), channel_brief=channel_brief,
             **_structure(d),
         )
         if not feedback:        # a fresh first draft: how many words came back for the words ASKED (the AI's own habit, so the
@@ -134,6 +137,8 @@ def write_script(slug: str, feedback: str = "", scenes: Optional[list] = None) -
 
     def fn(data):
         data["script"] = script
+        if script_trials or data.get("learning_exposure"):
+            data.setdefault("learning_exposure", {})["script_lessons"] = script_trials
         if source.exists():     # which scenes no longer carry your own words (a re-adapt starts from your script again)
             data["words_changed"] = sorted({*data.get("words_changed", []), *scenes}) if scoped else []
         data["script_version"] = version
@@ -220,6 +225,9 @@ def review_script(slug: str) -> None:
     storage.update(slug, lambda x: x.__setitem__("review", {"version": d.get("script_version"), "at": time.time(),
                                                            "summary": r.get("summary", ""), "round": rounds,
                                                            "issues": issues,
+                                                           **({"release_issues": [i for i in r["issues"] if i.get("category")
+                                                               in ("safety", "facts", "youtube_policy")]}
+                                                              if d.get("autonomy_job") and "issues" in r else {}),
                                                            "impact": impact,
                                                            "flags": r.get("flags") or [],
                                                            **({"structure": r["structure"]} if r.get("structure") else {})}))

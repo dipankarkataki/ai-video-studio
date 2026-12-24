@@ -24,7 +24,8 @@ import uuid
 from collections import Counter, defaultdict
 from typing import Dict, List, Optional
 
-from app.core import config, costs, logs
+from app.core import config, costs, logs, provider_health
+from app.db.autonomy import AutonomyStore
 
 FILE = config.ROOT / "workspace" / "doctor.json"
 EVERY_MINUTES = 20
@@ -37,6 +38,17 @@ log = logs.get("doctor")
 RULE = ("Project rule: always save resources - no new or extra paid AI calls; fold anything new into calls that "
         "already happen, or use plain code. Keep the creator-facing text in simple English. Add or update tests in "
         "tests/ and run them.")
+
+
+def emit_upgrade_proposal(category: str, title: str, description: str, *, evidence=None, store=None) -> dict:
+    category, title = " ".join(category.split())[:80], " ".join(title.split())[:200]
+    if not category or not title or not description.strip():
+        raise ValueError("A proposal needs a category, title and description")
+    store = store or AutonomyStore()
+    key = uuid.uuid5(uuid.NAMESPACE_URL, f"doctor:{category.casefold()}:{title.casefold()}").hex
+    return (store.create("upgrade_proposals", record_id=key, source="doctor", category=category, title=title,
+                         description=description[:2000], status="pending", eval_json={"evidence": evidence or []})
+            or store.get("upgrade_proposals", key))
 
 
 def _code(task: str, evidence: List[str], files: List[str]) -> dict:
@@ -841,6 +853,14 @@ def audit() -> dict:
             log.warning("check %s failed: %s", chk.__name__, str(e)[:200])
             coverage.append({"check": chk.__name__.replace("check_", ""), "ok": False, "error": str(e)[:200]})
     found.sort(key=lambda f: (ORDER.get(f["severity"], 9), -(f.get("saving_usd_month") or 0)))
+    for f in found:
+        if f["severity"] == "high" and (f.get("fix") or {}).get("kind") == "code":
+            try:
+                emit_upgrade_proposal(f["area"], f"Review Doctor finding {f['id']}",
+                                      "A high-severity finding requires code review; inspect the local Doctor report.",
+                                      evidence=[{"finding": f["id"], "severity": f["severity"]}])
+            except Exception as e:  # noqa: BLE001 - proposal storage must not break an audit
+                log.warning("Upgrade proposal not recorded: %s", type(e).__name__)
     with _lock:
         old = _read()
         snoozed = {k: v for k, v in (old.get("snoozed") or {}).items() if v > time.time()}
@@ -883,6 +903,7 @@ def report(max_age_h: float = EVERY_HOURS * 3) -> dict:
     snoozed = r.get("snoozed") or {}
     active = [f for f in r["findings"] if snoozed.get(f["id"], 0) <= time.time()]
     return {"at": r["at"], "findings": active, "snoozed": [f for f in r["findings"] if snoozed.get(f["id"], 0) > time.time()],
+            "providers": provider_health.status(),
             "applied": r.get("applied", [])[-12:], "every_minutes": EVERY_MINUTES, "coverage": r.get("coverage", []),
             "summary": {k: sum(1 for f in active if f["severity"] == k) for k in ORDER},
             "saving_usd_month": round(sum(f.get("saving_usd_month") or 0 for f in active if f["severity"] != "good"), 2)}

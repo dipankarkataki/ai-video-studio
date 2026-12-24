@@ -224,6 +224,18 @@ def demand() -> dict:
     return growth._read(_file(), {}) or {}
 
 
+def niche_sample(genre: str) -> dict:
+    """An API-only demand sample for one niche; no model calls or demand-map overwrite."""
+    queries = QUERIES_EN if language.is_english() else QUERIES
+    q = (queries.get(genres.main(genre)) or next(iter(queries.values())))[0]
+    now = datetime.now(timezone.utc)
+    m30, m60 = now - timedelta(days=30), now - timedelta(days=60)
+    supply: dict = {}
+    current = _window(q, m30, now, n=15, supply=supply)
+    previous = _window(q, m60, m30, n=15)
+    return {"query": q, **_stats(current, previous, supply.get("total", 0))}
+
+
 def for_prompt() -> str:
     """The demand map in short, for the analyst and the story scout."""
     d = demand()

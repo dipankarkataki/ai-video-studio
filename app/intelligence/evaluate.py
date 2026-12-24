@@ -29,7 +29,11 @@ EXERCISES = {"research.fact_checker": "research", "script.reviewer": "review", "
 
 
 def case_of(kind: str) -> dict:
-    return json.loads((DIR / f"{kind}.json").read_text(encoding="utf-8"))["case"]
+    return fixture(kind)["case"]
+
+
+def fixture(kind: str) -> dict:
+    return json.loads((DIR / f"{kind}.json").read_text(encoding="utf-8"))
 
 
 def schema_of(kind: str) -> dict:
@@ -100,3 +104,13 @@ def problems(kind: str, answer: dict, case: dict) -> List[str]:
     except shape.WrongShape as e:
         return [str(e)]
     return CHECKS[kind](answer, case)
+
+
+def learning_rule_problems(area: str, rule: str, approved: set) -> List[str]:
+    schema = {"type": "object", "properties": {"area": {"type": "string"}, "rule": {"type": "string"}},
+              "required": ["area", "rule"]}
+    try:
+        shape.check({"area": area, "rule": rule}, schema)
+    except shape.WrongShape as e:
+        return [str(e)]
+    return [] if (area, rule) in approved and 20 <= len(rule) <= 400 else ["Not an approved learning rule"]

@@ -359,6 +359,10 @@ def inspect_and_fix(slug: str, shot_id: str, out: Path) -> dict:
         qa["auto_fixed"] = first
     if dup_fix:
         qa["auto_fixed"] = "; ".join(x for x in (dup_fix, qa.get("auto_fixed")) if x)
+        if d.get("autonomy_job") and (remaining := _same_as_other_shots(slug, d, shot_id, out)):
+            qa["ok"] = False
+            qa["problems"] = [{"kind": "duplicate", "detail": f"Too similar to shot {remaining[0]}"},
+                              *(qa.get("problems") or [])]
     return qa
 
 

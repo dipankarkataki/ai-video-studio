@@ -11,12 +11,55 @@ from app.studio import genres
 from app.media import frame
 from app.intelligence import advisor, autopsy, calibration, evidence, knowledge, models, planner, retrieval, topics
 from app.core import logs, tasks
+from app.db.autonomy import AutonomyStore
 from app.studio import channels, growth, playbook, storage, youtube
 from app.studio import ideas as story_ideas
 
 router = APIRouter()
 log = logs.get("grow")
 GROW_AGENTS = ("sync", "analyze", "stories", "demand", "selfcheck", "attention", "autopilot", "story")
+
+
+@router.get("/api/grow/upgrades")
+def upgrade_proposals():
+    from app.core import provider_health
+
+    rows = [r for r in AutonomyStore().list("upgrade_proposals") if r["source"] in ("doctor", "operator")]
+    return {"providers": provider_health.status(), "proposals": [
+        {**{k: row[k] for k in ("id", "source", "category", "title", "status", "branch_name", "updated_at")},
+         "gates": [{k: gate[k] for k in ("gate", "ok", "exit_code")}
+                   for gate in (row["eval_json"] or {}).get("gates", [])]}
+        for row in rows]}
+
+
+@router.get("/api/grow/forecast")
+def impact_forecast(title: str = "", short: bool = False):
+    from app.intelligence.predictor import ImpactPredictor
+
+    cid = growth.studio_channel()
+    channel = growth.yt_for(cid)
+    return ImpactPredictor().predict(channel or cid or "", {"title": title[:100], "format": "short" if short else "long"})
+
+
+@router.get("/api/grow/experiments")
+def growth_experiments():
+    channel = growth.yt_for(growth.studio_channel())
+    rows = AutonomyStore().list("experiments", channel_id=channel) if channel else []
+    return [{"id": r["id"], "name": r["name"], "treatment_type": r["treatment_type"], "status": r["status"],
+             "evaluation": (r["result_json"] or {}).get("evaluation"),
+             "exposures": [{k: x[k] for k in ("at", "status")} for x in (r["result_json"] or {}).get("exposures", [])]}
+            for r in rows]
+
+
+@router.get("/api/grow/learning")
+def learning_status():
+    from app.intelligence.self_learn import SelfLearningController
+
+    channel = growth.yt_for(growth.studio_channel())
+    learner = SelfLearningController()
+    rows = learner.status(channel) if channel else []
+    return {"enabled": learner.enabled(), "trials": [{k: row[k] for k in ("id", "title", "category", "status", "updated_at")}
+                                                      for row in rows]}
 
 
 def _run(kind: str) -> dict:
@@ -232,6 +275,7 @@ class UploadBody(BaseModel):
     publish_at: Optional[str] = None             # ISO date-time → scheduled (uploaded private, goes public then)
     made_for_kids: Optional[bool] = None
     short: Optional[int] = None                  # upload Short number N instead of the video
+    resume: bool = False
 
 
 @router.get("/api/projects/{slug}/upload")
@@ -249,7 +293,6 @@ def upload(slug: str, body: UploadBody):
     """Upload to the project's YouTube channel. Only ever on the creator's click (never by an agent)."""
     from app import pipeline
     from app.api.deps import _load, _require_idle
-    from app.pipeline.jobs import _progress
     from app.studio import uploader
     d = _load(slug)
     _require_idle(d)
@@ -259,15 +302,29 @@ def upload(slug: str, body: UploadBody):
         raise HTTPException(400, "Privacy must be private, unlisted or public")
     if body.short and not 0 < body.short <= len((d.get("final") or {}).get("shorts") or []):
         raise HTTPException(400, "No such Short")
+    privacy, publish_at, kids = body.privacy, body.publish_at, body.made_for_kids
+    if body.resume:
+        key = f"short-{body.short}" if body.short else "video"
+        record = (d.get("uploads") or {}).get(key) or {}
+        if not record.get("session"):
+            raise HTTPException(409, "There is no interrupted upload to continue")
+        status = record.get("status") or {}
+        privacy = status.get("privacyStatus", "private")
+        publish_at = status.get("publishAt")
+        kids = status.get("selfDeclaredMadeForKids")
     dest = uploader.destination(d)
     if not dest:
         raise HTTPException(409, "Choose which YouTube channel this video goes to (Channels page → YouTube channel), "
                                  "or connect exactly one channel on the Grow page")
     if not dest["can_upload"]:
         raise HTTPException(409, f"Reconnect '{dest['title']}' on the Grow page to allow uploading")
-    pipeline.submit(slug, "upload", lambda: uploader.upload(
-        slug, body.privacy, body.publish_at, body.made_for_kids, body.short,
-        progress=lambda done, total, msg: _progress(slug, done, max(1, total), msg)))
+    final = d.get("final") or {}
+    video = final["shorts"][body.short - 1].get("file") if body.short else final.get("video")
+    if not video:
+        raise HTTPException(409, "The approved video is no longer ready to upload")
+    pipeline.submit(slug, "upload", pipeline.Call("app.studio.uploader:run_upload",
+                    slug, privacy, publish_at, kids, body.short,
+                    expected_channel=dest["id"], expected_video=video))
     return {"ok": True, "destination": dest["title"]}
 
 
@@ -647,4 +704,3 @@ def video_autopsy(video_id: str):
 def youtube_guidance():
     """The official YouTube points the studio relies on, with their pages and the day they were read."""
     return {"items": knowledge.guidance(), "review_days": knowledge.REVIEW_DAYS}
-

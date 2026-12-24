@@ -17,6 +17,7 @@ def checks() -> list:
     free_gb = shutil.disk_usage(config.PROJECTS_DIR).free / 1e9
     env = config.ROOT / ".env"
     env_private = env.exists() and (env.stat().st_mode & 0o077) == 0
+    backend = sandbox.sandbox_backend()
     return [
         {"name": "Gemini API key", "ok": bool(config.GEMINI_API_KEY),
          "fix": "Put GEMINI_API_KEY in .env (see .env.example) and restart."},
@@ -28,7 +29,8 @@ def checks() -> list:
          "fix": "brew install fribidi harfbuzz, then reinstall Pillow."},
         {"name": f"Free disk space ≥ {MIN_FREE_GB} GB", "ok": free_gb >= MIN_FREE_GB, "value": f"{free_gb:.0f} GB free",
          "fix": "Empty the trash or delete old videos."},
-        {"name": "BHIM code sandbox", "ok": sandbox.available(), "optional": True,
+        {"name": "BHIM code sandbox", "ok": backend != "unavailable", "optional": True,
+         "value": backend,
          "fix": "BHIM can't run code on this system (no OS sandbox). Everything else works."},
         {"name": "Python 3.10+", "ok": sys.version_info >= (3, 10), "value": sys.version.split()[0]},
     ]

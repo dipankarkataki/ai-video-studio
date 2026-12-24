@@ -1,4 +1,5 @@
 """The approval steps: research → script → voice → test image → images → test video → clips → final."""
+import json
 import time
 from typing import Optional
 
@@ -80,6 +81,13 @@ def approve_research(slug: str):
     return {"ok": True}
 
 
+def _reviewed_text(sc: dict) -> str:
+    """What the script check read: saving a script with none of this changed keeps its review."""
+    keys = ("id", "narration_hi", "visual_en", "characters", "fact_ids", "space", "beats")
+    return json.dumps([sc.get("title_hi"), sc.get("style_bible"), sc.get("characters"),
+                       [[s.get(k) for k in keys] for s in sc.get("scenes", [])]], sort_keys=True, default=str)
+
+
 @router.put("/api/projects/{slug}/script")
 def edit_script(slug: str, body: ScriptEdit):
     d = _load(slug)
@@ -88,6 +96,7 @@ def edit_script(slug: str, body: ScriptEdit):
 
     def fn(data):
         sc = data["script"]
+        before = _reviewed_text(sc)
         if body.title_hi is not None:
             sc["title_hi"] = body.title_hi
         if body.style_bible is not None:
@@ -109,6 +118,8 @@ def edit_script(slug: str, body: ScriptEdit):
             if item["narration_hi"]:
                 scenes.append(item)
         sc["scenes"] = [{"id": i, **s} for i, s in enumerate(scenes, 1)]
+        if _reviewed_text(sc) != before:
+            data.pop("review", None)
     return storage.update(slug, fn)
 
 
@@ -583,7 +594,8 @@ def use_rewrite(slug: str, body: Rewrite):
             raise HTTPException(409, "The suggested line is empty")
         sc["beats"][hits[0]]["text_hi"] = words[0]["text_hi"]
         dialogue.sync(sc, genres.get(x["settings"].get("genre"))["wpm"])
+        # The other suggestions stay usable, but the new words were never checked for release.
+        x["review"]["release_issues"] = None
     storage.update(slug, fn)
     storage.log(slug, f"Scene {scene['id']}: a suggested line was used (your click)")
     return {"ok": True}
-

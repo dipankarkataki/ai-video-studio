@@ -136,11 +136,12 @@ def _project_titles(d: dict) -> List[str]:
                         d.get("topic")] if t]
 
 
-def _owned() -> List[dict]:
+def _owned(profiles=None) -> List[dict]:
     """The full records of this profile's videos (all videos when no profile is in scope)."""
     out = []
     for p in storage.list_projects():
-        if _mine(p) and p.get("kind") != "series":
+        mine = _mine(p) if profiles is None else p.get("channel_id") in profiles
+        if mine and p.get("kind") != "series":
             try:
                 out.append(storage.load(p["slug"]))
             except FileNotFoundError:
@@ -159,13 +160,13 @@ def _joined_part(d: dict) -> bool:
         return True
 
 
-def link_projects() -> Dict[str, str]:
+def link_projects(profiles=None) -> Dict[str, str]:
     """{youtube video id: project slug}, only links that are CERTAIN: saved by the studio's own upload or chosen by the
     creator, for a video of this profile that is on this profile's channel. Reads only - nothing is guessed or written.
     Two projects claiming the same video link neither."""
     vids = {v["id"] for v in youtube.data().get("videos", [])}
     claims: Dict[str, List[str]] = {}
-    for d in _owned():
+    for d in _owned(profiles):
         if d.get("youtube_id") in vids:
             claims.setdefault(d["youtube_id"], []).append(d["slug"])
     return {vid: slugs[0] for vid, slugs in claims.items() if len(slugs) == 1}
@@ -668,6 +669,38 @@ POSTMORTEM_SYSTEM = (
 
 
 
+COMMENT_RULES = {
+    "topic_request": r"\b(?:please (?:cover|make|do)|(?:video|episode) (?:on|about)|next episode)\b|अगला वीडियो|वीडियो बना",
+    "pacing": r"\b(?:too slow|too fast|boring|long intro|stopped watching|skipped|pacing)\b|बहुत धीम|बहुत लंब|बोरिंग",
+    "question": r"[?？]|^(?:why|how|what|when|where|who)\b|क्यों|कैसे",
+}
+
+
+def extract_comment_signals(videos: List[dict]) -> List[dict]:
+    """Classify distinct comments, not authors or inferred audience demographics."""
+    signals, seen = [], set()
+    for video in videos:
+        for comment in video.get("comment_sample") or []:
+            text = " ".join((comment.get("text") or "").split())[:300]
+            key = (video["id"], text.casefold())
+            if not text or key in seen:
+                continue
+            seen.add(key)
+            kinds = [kind for kind, pattern in COMMENT_RULES.items() if re.search(pattern, text, re.IGNORECASE)]
+            if kinds:
+                signals.append({**comment, "text": text, "video_id": video["id"], "kinds": kinds})
+    return sorted(signals, key=lambda item: -item.get("likes", 0))
+
+
+def learn_comment_signals(cid: Optional[str], signals: List[dict]) -> None:
+    distinct = {s["text"].casefold() for s in signals if "pacing" in s["kinds"]}
+    lesson = "In the next draft, test a shorter introduction and an earlier payoff; check scene retention to see whether pacing improves."
+    if len(distinct) >= 3 and not any(x.get("lesson") == lesson for x in playbook.load(cid)["lessons"]):
+        playbook.add(cid, "hook", lesson,
+                     "At least three distinct comments mentioned pacing; a directional signal, not measured lift.",
+                     0.4, source="youtube")
+
+
 def postmortem(slug: str, row: dict) -> dict:
     """What happened to one published video vs what was predicted, and why (fast model)."""
     from app.ai import llm
@@ -680,16 +713,18 @@ def postmortem(slug: str, row: dict) -> dict:
         json.dumps({"title": row["title"], "predicted": imp or None, "real": {
             "avg_pct_watched": row.get("avg_pct"), "views": row.get("views"), "ctr": row.get("ctr"),
             "at_30s": ret.get("at_30s"), "at_half": ret.get("at_half"), "at_end": ret.get("at_end"),
-            "vs_similar_videos": ret.get("vs_similar"), "worst_scenes": ret.get("worst_scenes")},
+            "vs_similar_videos": ret.get("vs_similar"), "worst_scenes": ret.get("worst_scenes"),
+            "scene_diagnostics": ret.get("scene_diagnostics"), "horizon_hours": row.get("horizon_hours")},
             "plan": {k: (d.get("brief") or {}).get(k) for k in ("promise", "hooks", "best_hook", "structure")}},
             ensure_ascii=False), PM_SCHEMA, effort="low", max_tokens=6000)
     cid = (d.get("settings") or {}).get("channel_id") or studio_channel()
-    for les in res.get("lessons", [])[:3]:
-        try:
-            playbook.add(cid, les["area"], les["lesson"], f"post-mortem: {row['title'][:80]}",
-                         float(les.get("confidence") or 0.5), source="youtube", shape=frame.of(d))
-        except ValueError:
-            pass
+    if not row.get("horizon_hours"):
+        for les in res.get("lessons", [])[:3]:
+            try:
+                playbook.add(cid, les["area"], les["lesson"], f"post-mortem: {row['title'][:80]}",
+                             float(les.get("confidence") or 0.5), source="youtube", shape=frame.of(d))
+            except ValueError:
+                pass
     pm = {**res, "at": time.time(), "predicted_avg_pct": imp.get("avg_view_percent"), "real_avg_pct": row.get("avg_pct"),
           "predicted_30s": imp.get("retention_30s"), "real_30s": ret.get("at_30s")}
     storage.update(slug, lambda x: x.__setitem__("postmortem", pm))
@@ -997,3 +1032,59 @@ def _tick_one() -> Optional[str]:
         analyze()
         did.append("analyzed")
     return ", ".join(did) or None
+
+
+def measurement_tick() -> None:
+    """Collect due observations independently of paid growth analysis."""
+    from app.core.errors import BudgetStop, NeedsYou
+    from app.core import provider_health
+    from app.intelligence.experiments import record_horizons, rotate_enrolled
+    from app.intelligence.horizons import HorizonTracker
+    from app.intelligence.ingestion import IngestionService
+    from app.studio import autonomy, channels, prefs
+
+    if not autonomy.is_autonomy_enabled():
+        return
+    ingest, tracker = IngestionService.configured(), HorizonTracker()
+    profiles = [p["id"] for p in channels.list_all() if yt_for(p["id"])] or [None]
+    linked_profiles = {}
+    for cid in profiles:
+        if cid is not None:
+            linked_profiles.setdefault(yt_for(cid), set()).add(cid)
+    measured = set()
+    for cid in profiles:
+        if not autonomy.is_autonomy_enabled():
+            break
+        with scope(cid), tasks.hold(f"yt:{cid or 'all'}"):
+            if not youtube.connected() or provider_health.blocked("YouTube"):
+                continue
+            data = youtube.data()
+            channel = (data.get("channel") or {}).get("id")
+            if channel in measured:
+                continue
+            if (time.time() - (data.get("synced_at") or 0) > min(6, float(prefs.value("SYNC_EVERY_HOURS"))) * 3600
+                    or tracker.needs_sync(data)):
+                try:
+                    data = youtube.sync()
+                except (OSError, RuntimeError) as e:
+                    log.info("Horizon sync skipped: %s", type(e).__name__)
+                    continue
+                channel = (data.get("channel") or {}).get("id")
+            if not channel:
+                continue
+            measured.add(channel)
+            tracker.capture(data, link_projects(linked_profiles.get(channel)))
+            record_horizons(channel, store=tracker.store)
+            try:
+                if not provider_health.blocked("Gemini"):
+                    tracker.postmortems(channel)
+            except (BudgetStop, NeedsYou) as e:
+                log.info("Horizon reviews deferred: %s", type(e).__name__)
+            autonomy.learn_from_measurement(cid, channel, tracker.store)
+            rotate_enrolled(channel, store=tracker.store)
+            try:
+                ingest.channel()
+            except (RuntimeError, OSError) as e:
+                log.info("Competitor ingestion skipped: %s", type(e).__name__)
+    if autonomy.is_autonomy_enabled():
+        ingest.public_sources()

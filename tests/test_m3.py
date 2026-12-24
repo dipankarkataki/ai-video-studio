@@ -103,6 +103,8 @@ def test_a_suggested_line_is_used_only_on_your_click(studio, monkeypatch, web):
     assert r.status_code == 200, r.text
     scene = storage.load(slug)["script"]["scenes"][0]
     assert "कुएँ से चीख आई।" in scene["narration_hi"] and len(scene["beats"]) == len(before["beats"] or [1])
+    from app.api import autopilot
+    assert autopilot._script_gate(storage.load(slug)) is not None             # the new words were never checked
     assert use(web, slug).status_code == 409                                  # that line is gone now
     assert use(web, slug, 5).status_code == 409
 

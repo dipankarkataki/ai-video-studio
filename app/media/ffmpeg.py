@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
+from app.core import provider_health
 from app.core.config import (BURN_SUBTITLES, FFMPEG, FFPROBE, FONTS_DIR, FPS, SUBTITLE_FONT_NAME,
                      TITLE_FONT_FILE, pillow_can_shape_devanagari, can_draw_text, text_layout)  # noqa: F401 (re-exported)
 from app.media import frame
@@ -39,8 +40,12 @@ def run(cmd: List[str], cwd: Optional[Path] = None, timeout: float = RUN_TIMEOUT
     after `timeout`. A job already stopped before the step began still runs it (clean-up after a stop keeps working)."""
     from app.core import cancel
     stopped_before = cancel.stale()
-    p = subprocess.Popen([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", *cmd], stdin=subprocess.DEVNULL,
-                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=cwd)
+    try:
+        p = subprocess.Popen([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", *cmd], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=cwd)
+    except OSError:
+        provider_health.failure("FFmpeg")
+        raise
     end = time.monotonic() + timeout
     try:
         while True:
@@ -51,6 +56,7 @@ def run(cmd: List[str], cwd: Optional[Path] = None, timeout: float = RUN_TIMEOUT
                 if not stopped_before:
                     cancel.check()
                 if time.monotonic() > end:
+                    provider_health.failure("FFmpeg")
                     raise RuntimeError(f"ffmpeg did not finish in {timeout / 60:.0f} minutes and was stopped "
                                        f"(command: {' '.join(str(c) for c in cmd)[:600]})")
     except BaseException:
@@ -58,6 +64,8 @@ def run(cmd: List[str], cwd: Optional[Path] = None, timeout: float = RUN_TIMEOUT
         p.communicate()
         raise
     if p.returncode != 0:
+        if p.returncode < 0 or any(s in err.lower() for s in ("no space left", "cannot allocate memory", "resource temporarily unavailable")):
+            provider_health.failure("FFmpeg")
         used = " ".join(str(c) for c in cmd)
         raise RuntimeError(f"ffmpeg failed: {err.strip()[-1500:]}\n(command: {used[:600]})")
 

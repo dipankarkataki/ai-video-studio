@@ -375,6 +375,21 @@ def set_text(gid: str, text: str, by: str = "you", reason: str = "", evidence: s
     return _append(gid, t, by, reason or "edited", evidence, expected)
 
 
+def apply_trial(gid: str, text: str, base_version: int, base_text: str, evidence: str) -> Optional[dict]:
+    with _lock:
+        if CATALOG[gid].locked or version(gid) != base_version or get(gid) != base_text:
+            return None
+        return set_text(gid, text, by="autonomy", reason="Offline-checked learning trial", evidence=evidence)
+
+
+def rollback_trial(gid: str, applied_version: int, previous: Optional[str], reason: str) -> bool:
+    with _lock:
+        if CATALOG[gid].locked or version(gid) != applied_version:
+            return False
+        _append(gid, previous, "autonomy", reason)
+        return True
+
+
 def undo(gid: str, confirm: bool = False) -> dict:
     """Go back to the version before the current one (as a new version, so the history stays complete)."""
     e = CATALOG[gid]

@@ -33,8 +33,9 @@ from urllib.parse import urlencode
 
 import requests
 
-from app.core import logs
+from app.core import logs, provider_health
 from app.core.config import ROOT
+from app.studio import prefs
 
 DIR = ROOT / "workspace" / "youtube"
 SCOPES = ["https://www.googleapis.com/auth/youtube.readonly",
@@ -43,6 +44,7 @@ SCOPES = ["https://www.googleapis.com/auth/youtube.readonly",
           "https://www.googleapis.com/auth/yt-analytics-monetary.readonly"]   # read the revenue reports (Earnings page)
 UPLOAD_SCOPE = SCOPES[2]
 MONEY_SCOPE = SCOPES[3]
+CAPTIONS_SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl"
 AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"  # noqa: S105 - a public endpoint, not a secret
 REVOKE = "https://oauth2.googleapis.com/revoke"
@@ -171,7 +173,9 @@ def auth_url(redirect_uri: str, channel_id: Optional[str] = None) -> str:
     _pending[state] = {"verifier": verifier, "redirect": redirect_uri, "client": c, "at": now}
     return AUTH + "?" + urlencode({
         "client_id": c["client_id"], "redirect_uri": redirect_uri, "response_type": "code",
-        "scope": " ".join(SCOPES), "access_type": "offline", "prompt": "consent select_account",
+        "scope": " ".join([*SCOPES, CAPTIONS_SCOPE] if any(prefs.value(k) for k in
+                          ("YOUTUBE_CAPTIONS", "YOUTUBE_COMMENT_MINING", "YOUTUBE_PACKAGING_EDITS")) else SCOPES),
+        "access_type": "offline", "prompt": "consent select_account",
         "include_granted_scopes": "true",
         "state": state, "code_challenge": challenge, "code_challenge_method": "S256"})
 
@@ -221,6 +225,7 @@ def accounts() -> List[dict]:
         if t.get("refresh_token"):
             out.append({"id": t.get("channel_id"), "title": t.get("title"), "thumb": t.get("thumb"),
                         "can_upload": UPLOAD_SCOPE in (t.get("scope") or ""), "primary": t.get("channel_id") == primary,
+                        "can_caption": CAPTIONS_SCOPE in (t.get("scope") or "").split(),
                         "needs_reconnect": bool(t.get("needs_reconnect"))})
     return out
 
@@ -307,6 +312,8 @@ def _get(url: str, **params) -> dict:
             msg = r.json().get("error", {}).get("message", "")
         except ValueError:
             msg = r.text[:200]
+        if r.status_code in RETRY_ON or (r.status_code == 403 and any(k in msg.lower() for k in ("quota", "rate limit"))):
+            provider_health.failure("YouTube")
         raise RuntimeError(f"YouTube API {r.status_code}: {msg[:300]}")
     return r.json()
 
@@ -369,6 +376,7 @@ def _videos(uploads: str, limit: int = 200, own: bool = False) -> List[dict]:
             st, sn = v.get("statistics", {}), v["snippet"]
             secs = _iso_seconds(v["contentDetails"].get("duration", ""))
             out.append({"id": v["id"], "title": sn["title"], "published": sn["publishedAt"][:10],
+                        "published_at": sn["publishedAt"],
                         "thumb": (sn.get("thumbnails", {}).get("medium") or {}).get("url", ""),
                         "tags": sn.get("tags", [])[:20], "duration": secs, "shape": _shape(v),
                         # a Short is a tall or square video of up to 3 minutes; unknown shape: the old 60 s rule
@@ -438,16 +446,24 @@ def _reach(old: dict) -> Dict[str, dict]:
     return agg or old
 
 
-def _comments(vids: List[dict], n_videos: int = 8, per_video: int = 20) -> List[dict]:
-    """The most relevant recent comments on the newest videos: what viewers ask for, love and complain about."""
-    out = []
-    for v in [x for x in vids if not x.get("short")][:n_videos]:
-        r = _get(f"{DATA_API}/commentThreads", part="snippet", videoId=v["id"], maxResults=per_video,
-                 order="relevance", textFormat="plainText")
-        for it in r.get("items", []):
-            c = it["snippet"]["topLevelComment"]["snippet"]
-            out.append({"video": v["title"][:80], "text": c.get("textDisplay", "")[:300], "likes": c.get("likeCount", 0)})
-    return out
+def _comments(vids: List[dict], n_videos: int = 8, per_video: int = 20) -> None:
+    """Attach bounded samples of public comments without collecting author information."""
+    for v in [x for x in vids if x.get("privacy") == "public" and not x.get("short")][:n_videos]:
+        try:
+            r = _get(f"{DATA_API}/commentThreads", part="snippet", videoId=v["id"], maxResults=per_video,
+                     order="relevance", textFormat="plainText")
+        except (RuntimeError, requests.RequestException) as e:
+            log.info("Comment sample unavailable for %s: %s", v["id"], type(e).__name__)
+            if "quota" in str(e).lower() or "429" in str(e):
+                break
+            continue
+        v["comment_sample"] = []
+        for item in (r.get("items") or [])[:per_video]:
+            comment = item.get("snippet", {}).get("topLevelComment") or {}
+            c = comment.get("snippet") or {}
+            if comment.get("id") and c.get("textDisplay"):
+                v["comment_sample"].append({"id": comment["id"], "text": c["textDisplay"][:300],
+                                            "likes": c.get("likeCount", 0), "published_at": c.get("publishedAt")})
 
 
 def _comp_name() -> str:
@@ -552,6 +568,12 @@ def sync(progress=None) -> dict:
         seen.setdefault((m["report"], m["why"]), {**m, "videos": 0})["videos"] += 1
     data["problems"] = list(seen.values())
     _write(_data_name(), data)
+    if prefs.value("YOUTUBE_COMMENT_MINING") and (cid := (data.get("channel") or {}).get("id")):
+        try:
+            from app.intelligence.ingestion import IngestionService
+            IngestionService().comments(cid, data.get("videos", []))
+        except Exception as e:  # noqa: BLE001 - a mirror failure must not fail a completed sync
+            log.info("Comment mirror skipped: %s", type(e).__name__)
     return data
 
 
@@ -607,8 +629,9 @@ def _sync(progress=None) -> dict:
                                                         max_results=10), []),
         "devices": _safe("devices", lambda: _report("views", "deviceType", start=start90, sort="-views"), []),
     }
-    # (comments: YouTube only lets an app read them with the "manage your channel" permission, which the studio
-    # deliberately doesn't ask for - so they're not pulled)
+    if prefs.value("YOUTUBE_COMMENT_MINING"):
+        say("Sampling comments on recent public videos…")
+        _comments(vids)
     if competitors():
         say("Checking what's working for the channels you watch…")
         data["market"] = _safe("market", _market, old.get("market", []))

@@ -347,6 +347,7 @@ async function loadUploadCard() {
   const done = (u.uploads || {}).video;
   const dest = u.destination;
   const accounts = u.accounts || [];
+  const resumable = done?.session && !done.video_id;
   let body;
   if (done?.video_id) {
     body = `<div class="row"><span class="pill ok">✓ Uploaded</span><a href="${esc(done.url)}" target="_blank" rel="noopener">${esc(done.url)}</a></div>
@@ -360,8 +361,14 @@ async function loadUploadCard() {
       <a href="#channels">Channels page</a> (YouTube channel).${data.settings.channel_id ? "" : " This video has no channel profile yet: set one in Details."}</div>`;
   } else if (!dest.can_upload) {
     body = `<div class="meta">Reconnect <b>${esc(dest.title)}</b> on the <a href="#grow">Grow page</a> to allow uploading.</div>`;
+  } else if (resumable) {
+    const status = done.status || {};
+    const how = [status.privacyStatus || "private", status.publishAt && `scheduled for ${new Date(status.publishAt).toLocaleString()}`,
+      status.selfDeclaredMadeForKids && "made for kids"].filter(Boolean).join(" · ");
+    body = `<div class="row"><span class="meta">To</span><b>📺 ${esc(dest.title)}</b></div>
+      <div class="meta">Continue with the original settings: ${esc(how)}</div>
+      <button class="primary" id="upGo" ${busy() ? "disabled" : ""}>📤 Continue the upload</button>`;
   } else {
-    const resumable = (u.uploads || {}).video?.session;
     body = `<div class="row"><span class="meta">To</span><b>📺 ${esc(dest.title)}</b></div>
       <div class="row up-privacy">${[["private", "Private"], ["unlisted", "Unlisted"], ["public", "Public"], ["schedule", "Schedule"]]
         .map(([v, l]) => `<label class="check"><input type="radio" name="upPriv" value="${v}" ${v === (SYS.prefs?.DEFAULT_UPLOAD_PRIVACY || "private") ? "checked" : ""}> ${l}</label>`).join("")}
@@ -371,7 +378,7 @@ async function loadUploadCard() {
         "Altered or synthetic content" is declared automatically (AI voice and pictures).</div>
       <div class="meta" id="upAudit" ${(SYS.prefs?.DEFAULT_UPLOAD_PRIVACY || "private") === "private" ? "hidden" : ""}>⚠ Until your Google Cloud project passes YouTube's free API audit, YouTube keeps API uploads private -
         <a href="https://support.google.com/youtube/contact/yt_api_form" target="_blank" rel="noopener">request the audit</a>, or switch it to public in YouTube Studio once allowed.</div>
-      <button class="primary" id="upGo" ${busy() ? "disabled" : ""} style="margin-top:8px">📤 ${resumable ? "Continue the upload" : "Upload to YouTube"}</button>`;
+      <button class="primary" id="upGo" ${busy() ? "disabled" : ""} style="margin-top:8px">📤 Upload to YouTube</button>`;
   }
   box.innerHTML = `<div class="card upload"><h3 style="margin-top:0">📤 YouTube</h3>${body}</div>`;
   $$("[name=upPriv]").forEach((r) => (r.onchange = () => {
@@ -381,6 +388,10 @@ async function loadUploadCard() {
   }));
   const go = $("#upGo");
   if (go) go.onclick = () => {
+    if (resumable) {
+      if (!confirm(`Continue uploading "${data.final.youtube.title}" to ${dest.title} with the original settings?`)) return;
+      return act(() => api("POST", `/api/projects/${current}/upload`, { resume: true }), "Uploading to YouTube…");
+    }
     const v = $("[name=upPriv]:checked").value;
     const when = $("#upWhen").value;
     if (v === "schedule" && !when) return toast("Pick the date and time it goes public");

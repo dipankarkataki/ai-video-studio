@@ -12,8 +12,9 @@ from typing import List, Optional
 
 from app.studio import storage
 
-# only these may be started again from a saved entry: never an upload, and nothing outside the studio's own steps
+# Only studio steps may be rebuilt. The upload wrapper rechecks the approved destination and release state.
 MODULES = ("app.pipeline", "app.pipeline.shorts", "app.studio.series", "app.studio.speech_check")
+UPLOAD = "app.studio.uploader:run_upload"
 
 
 class Call:
@@ -23,7 +24,7 @@ class Call:
         if ":" not in op:
             op = f"app.pipeline:{op}"
         module, _, name = op.partition(":")
-        if module not in MODULES or not name.isidentifier() or name.startswith("_"):
+        if op != UPLOAD and (module not in MODULES or not name.isidentifier() or name.startswith("_")):
             raise ValueError(f"Not a step that can be queued: {op}")
         self.op, self.args, self.kwargs = op, list(args), dict(kwargs)
 
@@ -39,11 +40,11 @@ def entries(slug: str) -> List[dict]:
     return storage.load(slug).get("saved_queue") or []
 
 
-def add(slug: str, name: str, fn, priority: int) -> str:
+def add(slug: str, name: str, fn, priority: int, *, unattended: bool = False) -> str:
     call = fn if isinstance(fn, Call) else None
     entry = {"id": uuid.uuid4().hex[:12], "name": name, "op": call.op if call else None,
              "args": call.args if call else [], "kwargs": call.kwargs if call else {}, "priority": priority,
-             "attempts": 0, "state": "queued", "at": time.time()}
+             "attempts": 0, "state": "queued", "at": time.time(), "unattended": unattended}
 
     def put(d):
         rows = d.setdefault("saved_queue", [])

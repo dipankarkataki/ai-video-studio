@@ -88,7 +88,11 @@ def _projects() -> list:
 
 
 def _candidate(cid: str, store: AutonomyStore) -> Optional[dict]:
-    # Story discovery already ranks its shortlist by YouTube crowding.
+    from app.intelligence import predictor
+    from app.studio import trends
+
+    candidates = []
+    demand = trends.demand()
     for item in ideas.load(cid)["ideas"]:
         iid = item["id"]
         if store.get(TABLE, iid):
@@ -98,8 +102,11 @@ def _candidate(cid: str, store: AutonomyStore) -> Optional[dict]:
         if (detail.get("state") == "done" and detail.get("profile") == cid and not detail.get("made")
                 and not policy.refused(detail.get("safety")) and video.get("episodes", 1) == 1
                 and 0.5 <= float(video.get("minutes") or 0) <= config.VIDEO_TARGET_MIN):
-            return detail
-    return None
+            candidates.append({**detail, "features": predictor.idea_features(detail, demand)})
+    if not candidates:
+        return None
+    ranked = predictor.ImpactPredictor(store).rank_ideas(growth.yt_for(cid) or cid, candidates)
+    return ranked[0]
 
 
 def commission_next_video(channel_id: str, store: Optional[AutonomyStore] = None) -> Optional[str]:
@@ -211,3 +218,9 @@ class AutonomyScheduler:
 
     def stop(self) -> None:
         self._stop.set()
+
+
+def learn_from_measurement(profile, channel, store):
+    from app.intelligence.self_learn import SelfLearningController
+
+    SelfLearningController(store).tick(profile, channel)

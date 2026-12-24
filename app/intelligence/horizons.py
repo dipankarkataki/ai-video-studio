@@ -7,6 +7,7 @@ from app.core import costs, logs
 from app.core.errors import BudgetStop, NeedsYou
 from app.db.autonomy import AutonomyStore
 from app.intelligence.ingestion import timestamp
+from app.intelligence.predictor import video_features
 from app.studio import autonomy, growth, storage
 
 HORIZONS_HOURS = (6, 24, 72, 168, 672)
@@ -110,7 +111,13 @@ class HorizonTracker:
                                 for s in growth.scene_timeline(d)]
                     ret["scene_diagnostics"] = classify_scene_dropoffs(v["retention"], timeline, duration=v.get("duration") or 0)
                 a, reach = v.get("a") or {}, v.get("reach") or {}
+                exposure = dict((d or {}).get("learning_exposure") or {})
+                if exposure.pop("kit_title", None) != v["title"]:
+                    exposure.pop("kit", None)
                 metrics = {"title": v["title"], "views": v.get("views"), "avg_pct": a.get("avg_pct"),
+                           "format": "short" if v.get("short") else "long",
+                           "features": video_features(v, d, timestamp(v.get("published_at"))),
+                           "learning_exposure": exposure,
                            "analytics": a, "ctr": reach.get("ctr"), "reach": reach,
                            "retention": ret, "retention_at": v.get("retention_at"),
                            "observed_age_hours": round(_age(v, synced), 2), "horizon_hours": h}

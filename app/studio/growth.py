@@ -717,17 +717,13 @@ def postmortem(slug: str, row: dict) -> dict:
             "plan": {k: (d.get("brief") or {}).get(k) for k in ("promise", "hooks", "best_hook", "structure")}},
             ensure_ascii=False), PM_SCHEMA, effort="low", max_tokens=6000)
     cid = (d.get("settings") or {}).get("channel_id") or studio_channel()
-    for les in res.get("lessons", [])[:3]:
-        try:
-            playbook.add(cid, les["area"], les["lesson"], f"post-mortem: {row['title'][:80]}",
-                         float(les.get("confidence") or 0.5), source="youtube", shape=frame.of(d))
-        except ValueError:
-            pass
-    for evidence in (ret.get("scene_diagnostics") or [])[:3]:
-        cause = evidence["likely_cause"]
-        playbook.add(cid, "visuals" if cause == "visual_repetition" else "voice" if cause == "audio_gap" else "pacing",
-                     evidence["constraint"], f"Observed at scene {evidence['scene']}, {evidence['lost_pct']} points lost; "
-                     "cause is a hypothesis.", 0.4, source="youtube", shape=frame.of(d))
+    if not row.get("horizon_hours"):
+        for les in res.get("lessons", [])[:3]:
+            try:
+                playbook.add(cid, les["area"], les["lesson"], f"post-mortem: {row['title'][:80]}",
+                             float(les.get("confidence") or 0.5), source="youtube", shape=frame.of(d))
+            except ValueError:
+                pass
     pm = {**res, "at": time.time(), "predicted_avg_pct": imp.get("avg_view_percent"), "real_avg_pct": row.get("avg_pct"),
           "predicted_30s": imp.get("retention_30s"), "real_30s": ret.get("at_30s")}
     storage.update(slug, lambda x: x.__setitem__("postmortem", pm))
@@ -1040,6 +1036,7 @@ def _tick_one() -> Optional[str]:
 def measurement_tick() -> None:
     """Collect due observations independently of paid growth analysis."""
     from app.core.errors import BudgetStop, NeedsYou
+    from app.intelligence.experiments import record_horizons, rotate_enrolled
     from app.intelligence.horizons import HorizonTracker
     from app.intelligence.ingestion import IngestionService
     from app.studio import autonomy, channels, prefs
@@ -1071,10 +1068,13 @@ def measurement_tick() -> None:
                 continue
             measured.add(channel)
             tracker.capture(data, link_projects())
+            record_horizons(channel, store=tracker.store)
             try:
                 tracker.postmortems(channel)
             except (BudgetStop, NeedsYou) as e:
                 log.info("Horizon reviews deferred: %s", type(e).__name__)
+            autonomy.learn_from_measurement(cid, channel, tracker.store)
+            rotate_enrolled(channel, store=tracker.store)
             try:
                 ingest.channel()
             except (RuntimeError, OSError) as e:

@@ -16,7 +16,7 @@ from app.media import ffmpeg as media
 from app.studio import assets
 from app.studio import series
 from app.media import sfx
-from app.studio import episodes, part_labels, storage, uploader
+from app.studio import episodes, guidelines, part_labels, storage, uploader
 from app.pipeline.images import image_or_reword
 from app.core import logs
 from app.pipeline.jobs import _channel_brief, _log, _p, _progress
@@ -51,7 +51,10 @@ def finalize(slug: str) -> None:
     from app.studio import growth
     starts = [f"{int(x['start'] // 60)}:{int(x['start'] % 60):02}" for x in growth.scene_timeline(d)]
     research = None if (d.get("research") or {}).get("skipped") else d.get("research")
+    kit = guidelines.resolve("youtube.kit")
+    version = guidelines.version(kit)
     meta = llm.youtube_metadata(d["script"], starts, research, _channel_brief(d))
+    kit_exposure = {kit: version} if version and version == guidelines.version(kit) else {}
     meta["sources"] = [{"title": s["title"], "url": s["url"]} for s in (research or {}).get("sources", [])
                        if s.get("seen_in_search")]
     meta["credits"] = sfx.credits(d["script"]["scenes"])
@@ -95,6 +98,9 @@ def finalize(slug: str) -> None:
 
     def fn(x):
         x["final"]["youtube"] = meta
+        if kit_exposure or x.get("learning_exposure"):
+            x.setdefault("learning_exposure", {})["kit"] = kit_exposure
+            x["learning_exposure"]["kit_title"] = meta["title"]
         x["final"].update(thumbs)
         x["stage"] = "done"
         x.setdefault("log", []).append({"at": time.time(), "event": "Video complete. Working files kept - "

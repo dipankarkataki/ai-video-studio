@@ -11,12 +11,43 @@ from app.studio import genres
 from app.media import frame
 from app.intelligence import advisor, autopsy, calibration, evidence, knowledge, models, planner, retrieval, topics
 from app.core import logs, tasks
+from app.db.autonomy import AutonomyStore
 from app.studio import channels, growth, playbook, storage, youtube
 from app.studio import ideas as story_ideas
 
 router = APIRouter()
 log = logs.get("grow")
 GROW_AGENTS = ("sync", "analyze", "stories", "demand", "selfcheck", "attention", "autopilot", "story")
+
+
+@router.get("/api/grow/forecast")
+def impact_forecast(title: str = "", short: bool = False):
+    from app.intelligence.predictor import ImpactPredictor
+
+    cid = growth.studio_channel()
+    channel = growth.yt_for(cid)
+    return ImpactPredictor().predict(channel or cid or "", {"title": title[:100], "format": "short" if short else "long"})
+
+
+@router.get("/api/grow/experiments")
+def growth_experiments():
+    channel = growth.yt_for(growth.studio_channel())
+    rows = AutonomyStore().list("experiments", channel_id=channel) if channel else []
+    return [{"id": r["id"], "name": r["name"], "treatment_type": r["treatment_type"], "status": r["status"],
+             "evaluation": (r["result_json"] or {}).get("evaluation"),
+             "exposures": [{k: x[k] for k in ("at", "status")} for x in (r["result_json"] or {}).get("exposures", [])]}
+            for r in rows]
+
+
+@router.get("/api/grow/learning")
+def learning_status():
+    from app.intelligence.self_learn import SelfLearningController
+
+    channel = growth.yt_for(growth.studio_channel())
+    learner = SelfLearningController()
+    rows = learner.status(channel) if channel else []
+    return {"enabled": learner.enabled(), "trials": [{k: row[k] for k in ("id", "title", "category", "status", "updated_at")}
+                                                      for row in rows]}
 
 
 def _run(kind: str) -> dict:

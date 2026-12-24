@@ -316,6 +316,10 @@ def approve(iid: str, minutes: Optional[float] = None, *, autonomy_job: str = ""
              "narration": v["narration"], "visual_rules": v["look"], "avoid": im["risks"], "next_video": "",
              "from_idea": iid, "story_mode": d.get("story_mode") or policy.default_mode(idea["genre"], idea.get("kind")),
              "safety": d.get("safety")}
+    if autonomy_job:
+        from app.intelligence.predictor import idea_features
+        from app.studio import trends
+        brief["forecast_features"] = idea_features(d, trends.demand())
     request = NewProject(topic=idea["title_hi"], genre=idea["genre"], duration_min=round(mins, 1),
                          research=idea["kind"] in ("true_incident", "history"), notes=notes[:3900],
                          channel_id=growth.studio_channel(), brief=brief, story_mode=brief["story_mode"],

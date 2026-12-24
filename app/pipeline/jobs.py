@@ -261,7 +261,9 @@ def requeue(slug: str, only: Optional[set] = None) -> List[str]:
         if not _still_needed(slug, call):
             storage.log(slug, f"'{e['name']}' has nothing left to do - its work is already there")
             continue
-        token = costs.autonomy_spend.set(bool(e.get("unattended")))
+        # A step saved before the origin flag existed: an automatic step on a commissioned video stays unattended.
+        unattended = e["unattended"] if "unattended" in e else bool(e.get("priority") and storage.load(slug).get("autonomy_job"))
+        token = costs.autonomy_spend.set(bool(unattended))
         try:
             submit(slug, e["name"], call)
         finally:

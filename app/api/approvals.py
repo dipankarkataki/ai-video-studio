@@ -374,6 +374,8 @@ def approve_images(slug: str):
     missing = pipeline.pending_images(slug)
     if missing:
         raise HTTPException(409, f"These shots have no image yet: {', '.join(missing)}")
+    if not config.STILLS_MODE and (why := microdrama.video_block(slug, d)):     # the next step buys the test video
+        raise HTTPException(409, why)
     storage.log(slug, f"{jobs.approver()} APPROVED: all images")
     assets.approved(slug, "images", by=jobs.approver())
     takes.note_step(slug, "images", by=jobs.approver())

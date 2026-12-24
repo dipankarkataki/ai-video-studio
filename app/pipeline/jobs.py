@@ -149,7 +149,7 @@ def submit(slug: str, name: str, fn: Callable[[], None]) -> bool:
                 if name in q:
                     q.remove(name)
                 d.setdefault("job", {}).update(name=name, state="running", message="Starting…", done=0, total=0,
-                                               error=None, warnings=None, interrupted=False, spend_id=spend.id, retry=None,
+                                               error=None, warnings=None, interrupted=False, spend_id=spend.id, retry=None, stop=None,
                                                updated_at=time.time())
             _active[slug] = name
             storage.update(slug, start)
@@ -189,7 +189,7 @@ def submit(slug: str, name: str, fn: Callable[[], None]) -> bool:
             storage.update(slug, lambda d: _after_stop(d, why))
             again = ({"op": fn.op, "args": fn.args, "kwargs": fn.kwargs}
                      if e.scope == "approval" and isinstance(fn, saved.Call) else None)
-            _set_job(slug, state="paused", interrupted=False, error=None, retry=again,
+            _set_job(slug, state="paused", interrupted=False, error=None, retry=again, stop=e.scope,
                      message=f"{e} Finished work is kept - Resume continues from here.")
             _log(slug, f"PAUSED during '{name}' by the spending limit. {e}")
         except NeedsYou as e:

@@ -126,18 +126,25 @@ def paid_steps_approve(slug: str, body: StepApproval):
     """Approve one paid step of unattended work on a video. Only the creator's own click comes here."""
     d = _load(slug)
     out = _only_you(lambda: paid_steps.approve(slug, body.step, body.max_usd, body.confirm))
-    if body.resume and body.max_usd is not None and (d.get("job") or {}).get("state") == "paused":
+    if body.resume and body.max_usd is not None:
         from app import pipeline
-        origin = costs.autonomy_spend if d.get("autonomy_job") else costs.own_accord
-        token = origin.set(True)       # it stays the studio's own work: every paid call is still checked
-        try:
-            # Resume goes on from the checkpoint (a saved shot plan is drawn from, not bought again). Only past an
-            # approved research, where the stage has not moved yet, it would buy the research again: there the step
-            # that waited is queued as it was.
-            past = d.get("stage") == "research" and (d.get("job") or {}).get("name") != "research"
-            out["resumed"] = (pipeline.retry_paused(slug) if past else None) or pipeline.resume(slug, paid=True)
-        finally:
-            origin.reset(token)
+        # a long video's parts share its approvals: each one that stopped to wait for them goes on too
+        for name in [slug] + sorted(costs.family(out["video"]) - {slug}):
+            d = _load(name)
+            job = d.get("job") or {}
+            if job.get("state") != "paused" or name != slug and job.get("stop") != "approval":
+                continue
+            origin = costs.autonomy_spend if d.get("autonomy_job") else costs.own_accord
+            token = origin.set(True)       # it stays the studio's own work: every paid call is still checked
+            try:
+                # Resume goes on from the checkpoint (a saved shot plan is drawn from, not bought again). Only past an
+                # approved research, where the stage has not moved yet, it would buy the research again: there the step
+                # that waited is queued as it was.
+                past = d.get("stage") == "research" and job.get("name") != "research"
+                resumed = (pipeline.retry_paused(name) if past else None) or pipeline.resume(name, paid=True)
+                out.setdefault("resumed", resumed)
+            finally:
+                origin.reset(token)
     return out
 
 

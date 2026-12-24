@@ -370,3 +370,37 @@ def test_background_voice_refresh_does_not_pay_to_rate_voices(studio, tmp_path, 
     assert not asked and voices.data()["voices"][0]["estimated"]
     voices.refresh(force=True)                                   # your own refresh rates them
     assert asked and voices.data()["voices"][0]["fit"] == {"horror": 9}
+
+
+@pytest.mark.parametrize("opened", ["long", "long-1"])
+def test_approving_on_a_long_video_continues_every_part_that_waited(studio, monkeypatch, opened):
+    storage.create_project("long", {"kind": "series", "settings": {},
+                                    "series": {"parts": [{"k": 1, "slug": "long-1"}, {"k": 2, "slug": "long-2"}]}})
+    steps, paid = {"long-1": "script", "long-2": "voice"}, []
+    for k, slug in enumerate(steps, 1):
+        storage.create_project(slug, {"stage": "script", "settings": {}, "part_of": {"id": "long", "k": k}})
+
+    def write(slug):
+        costs.step.set(steps[slug])
+        costs.reserve("text", 0.1)
+        paid.append(slug)
+
+    monkeypatch.setattr(pipeline, "write_script", write)
+    monkeypatch.setattr(importlib.import_module("app.pipeline.resume"), "write_script", write)
+    for slug in steps:
+        token = costs.own_accord.set(True)
+        try:
+            jobs.submit(slug, "script", saved.Call("write_script", slug))
+        finally:
+            costs.own_accord.reset(token)
+        settle(slug)
+
+    def approve(slug):
+        step = paid_steps.brief(storage.load(slug))["waiting"]["step"]
+        spend.paid_steps_approve(slug, spend.StepApproval(step=step, max_usd=1, confirm=True, resume=True))
+        for part in steps:
+            settle(part)
+
+    approve(opened)
+    approve(opened)
+    assert sorted(paid) == ["long-1", "long-2"]

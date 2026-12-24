@@ -56,27 +56,14 @@ def require_enabled() -> None:
         raise NeedsYou("Unattended commissioning is only available in stills mode.")
 
 
-def guard_spend(slug: Optional[str], need: float) -> None:
-    if costs.autonomy_spend.get():
-        if not is_autonomy_enabled():
-            raise NeedsYou("Unattended work is disabled in Settings.")
-        if provider_health.blocked("Gemini"):
-            raise NeedsYou("Gemini is cooling down after repeated provider failures.")
-        AutonomyPolicy.current().check_spend(need)
+def guard_spend(need: float) -> None:
+    if not costs.autonomy_spend.get():
         return
-    if not slug or slug == "other":
-        return
-    try:
-        d = storage.load(slug)
-    except FileNotFoundError:
-        return
-    except (OSError, ValueError) as e:
-        raise BudgetStop("autonomy", "Stopped before a paid call: the project record is unreadable.") from e
-    if d.get("autonomy_job"):
-        require_enabled()
-        if provider_health.blocked("Gemini"):
-            raise NeedsYou("Gemini is cooling down after repeated provider failures.")
-        AutonomyPolicy.current().check_spend(need)
+    if not is_autonomy_enabled():
+        raise NeedsYou("Unattended work is disabled in Settings.")
+    if provider_health.blocked("Gemini"):
+        raise NeedsYou("Gemini is cooling down after repeated provider failures.")
+    AutonomyPolicy.current().check_spend(need)
 
 
 def _projects() -> list:

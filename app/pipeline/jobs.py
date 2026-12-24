@@ -100,7 +100,9 @@ def submit(slug: str, name: str, fn: Callable[[], None]) -> bool:
         if same:                                  # left over from before a restart: this request replaces it
             saved.cancel(slug, same["id"])
     storage.update(slug, lambda d: d.setdefault("queue", []).append(name))
-    entry = saved.add(slug, name, fn, priority=1 if costs.automatic.get() or BY.get() else 0)     # kept across a restart
+    automatic = costs.automatic.get() or BY.get() == "autopilot"
+    unattended = costs.autonomy_spend.get() or bool(automatic and storage.load(slug).get("autonomy_job"))
+    entry = saved.add(slug, name, fn, priority=1 if automatic or BY.get() else 0, unattended=unattended)
     import uuid
 
     from app.studio import tracking
@@ -151,13 +153,17 @@ def submit(slug: str, name: str, fn: Callable[[], None]) -> bool:
             _active[slug] = name
             storage.update(slug, start)
             saved.started(slug, entry)
-            _step()
+            token = costs.autonomy_spend.set(unattended)
+            try:
+                _step()
+            finally:
+                costs.autonomy_spend.reset(token)
 
     def _step():
         tracking.run(run_id, "running", source="video-step", kind=name, project=slug)
         try:
             d_ = storage.load(slug)
-            if d_.get("autonomy_job") and name != "upload":
+            if unattended and name != "upload":
                 from app.studio.autonomy import require_enabled
                 require_enabled()
             with frame.use(frame.of(d_)), language.using(language.of_settings(d_.get("settings"))):   # EN: its language
@@ -255,7 +261,11 @@ def requeue(slug: str, only: Optional[set] = None) -> List[str]:
         if not _still_needed(slug, call):
             storage.log(slug, f"'{e['name']}' has nothing left to do - its work is already there")
             continue
-        submit(slug, e["name"], call)
+        token = costs.autonomy_spend.set(bool(e.get("unattended")))
+        try:
+            submit(slug, e["name"], call)
+        finally:
+            costs.autonomy_spend.reset(token)
         done.append(e["name"])
     if done:
         storage.log(slug, f"Queued again after the restart: {', '.join(done)}")

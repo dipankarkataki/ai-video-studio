@@ -552,7 +552,7 @@ def reserve(model: str, usd: float, *, agent_usd: Optional[float] = None, note: 
     video = video_of(project.get()) if limits[0] else ""
     with _locked():
         from app.studio.autonomy import guard_spend
-        guard_spend(project.get(), usd)
+        guard_spend(usd)
         _check(limits, usd, usd if agent_usd is None else agent_usd, video)
         hid = uuid.uuid4().hex[:16]
         meters = _current()

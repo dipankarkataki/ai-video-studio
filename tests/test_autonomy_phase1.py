@@ -53,6 +53,7 @@ def test_operator_kill_switch_and_provider_reservations(studio, monkeypatch):
     assert not autonomy.is_autonomy_enabled()
     storage.create_project("draft", {"autonomy_job": "job", "settings": {}})
     token = costs.project.set("draft")
+    unattended = costs.autonomy_spend.set(True)
     try:
         with pytest.raises(NeedsYou, match="disabled"):
             costs.reserve("text", 0.2)
@@ -67,7 +68,23 @@ def test_operator_kill_switch_and_provider_reservations(studio, monkeypatch):
             costs.reserve("text", 0.3)
         assert len(list(costs.entries())) == 1
     finally:
+        costs.autonomy_spend.reset(unattended)
         costs.project.reset(token)
+
+
+def test_manual_job_on_commissioned_video_runs_with_autonomy_disabled(studio):
+    autonomy.set_autonomy_enabled(False)
+    storage.create_project("draft", {"autonomy_job": "job", "settings": {}, "stage": "script"})
+    started = []
+
+    def work():
+        costs.reserve("text", 0.01)
+        started.append(True)
+
+    assert jobs.submit("draft", "manual test", work)
+    studio.wait("draft")
+    assert started == [True]
+    assert storage.load("draft")["job"]["state"] == "done"
 
 
 def test_commission_respects_capacity_spend_and_rank(studio, tmp_path, monkeypatch):

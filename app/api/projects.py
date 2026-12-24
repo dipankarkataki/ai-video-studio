@@ -198,16 +198,21 @@ def create_project(body: NewProject, *, autonomy_job: str = ""):
                        else "No channel selected - content written for a broad general audience"))
     storage.log(slug, f"Requirements confirmed: genre {g['label']}, duration {body.duration_min} min, "
                       f"style {body.language_style}, voice {body.voice}, audience '{body.audience or 'general'}'")
-    if do_research:
-        pipeline.submit(slug, "research", pipeline.Call("run_research", slug))
-    else:
+    if not do_research:
         def fn(x):
             x["research"] = {"skipped": True, "reason": "fiction genre" if g["fiction"] else "creator's choice"}
             x.setdefault("approvals", {})["research"] = {"status": "skipped", "at": time.time(),
                                                          "note": "fiction - no factual research needed" if g["fiction"] else "by user"}
         storage.update(slug, fn)
         storage.log(slug, "Research skipped: " + ("original fiction, nothing to fact-check" if g["fiction"] else "creator's choice"))
-        pipeline.submit(slug, "script", pipeline.Call("write_script", slug))
+    token = costs.autonomy_spend.set(bool(autonomy_job))
+    try:
+        if do_research:
+            pipeline.submit(slug, "research", pipeline.Call("run_research", slug))
+        else:
+            pipeline.submit(slug, "script", pipeline.Call("write_script", slug))
+    finally:
+        costs.autonomy_spend.reset(token)
     return {"slug": slug}
 
 

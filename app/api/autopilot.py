@@ -192,6 +192,9 @@ def _redraw_missing(slug: str, d: dict) -> bool:
 
 def _next(slug: str, d: dict) -> None:
     stage = d.get("stage")
+    if d.get("autonomy_job") and not autonomy.is_autonomy_enabled():
+        note(slug, "Unattended work is disabled in Settings.")
+        return
     if d.get("kind") == "series":
         if stage == "review":
             _finished(slug, d)

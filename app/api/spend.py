@@ -9,7 +9,7 @@ from app.api.deps import _load
 from app.core import costs
 from app.studio import cost_review as cost_review_mod
 from app.studio import preflight
-from app.studio import paid_steps, series, spend_approval
+from app.studio import paid_steps, series, spend_approval, storage
 from app.studio import prefs
 
 router = APIRouter()
@@ -126,17 +126,34 @@ def paid_steps_approve(slug: str, body: StepApproval):
     """Approve one paid step of unattended work on a video. Only the creator's own click comes here."""
     d = _load(slug)
     out = _only_you(lambda: paid_steps.approve(slug, body.step, body.max_usd, body.confirm))
-    if body.resume and body.max_usd is not None and d.get("autonomy_job") and (d.get("job") or {}).get("state") == "paused":
+    if body.resume and body.max_usd is not None:
         from app import pipeline
-        token = costs.autonomy_spend.set(True)       # it stays the studio's own work: every paid call is still checked
-        try:
-            # Resume goes on from the checkpoint (a saved shot plan is drawn from, not bought again). Only past an
-            # approved research, where the stage has not moved yet, it would buy the research again: there the step
-            # that waited is queued as it was.
-            past = d.get("stage") == "research" and (d.get("job") or {}).get("name") != "research"
-            out["resumed"] = (pipeline.retry_paused(slug) if past else None) or pipeline.resume(slug, paid=True)
-        finally:
-            costs.autonomy_spend.reset(token)
+        step, others = body.step.strip(), []
+        # a long video's parts share its approvals: each one that waits for this step goes on too
+        for name in [slug] + sorted(costs.family(out["video"]) - {slug}):
+            d = _load(name)
+            job = d.get("job") or {}
+            wait = job.get("waits")
+            if job.get("state") != "paused" or name != slug and not wait:
+                continue
+            if wait and wait["step"] != step:
+                others.append(wait)
+                continue
+            origin = costs.autonomy_spend if d.get("autonomy_job") else costs.own_accord
+            token = origin.set(True)       # it stays the studio's own work: every paid call is still checked
+            try:
+                # Resume goes on from the checkpoint (a saved shot plan is drawn from, not bought again). Past an
+                # approved research, where the stage has not moved yet, it would buy the research again, and Autopilot's
+                # sound search is no checkpoint: there the step that waited is queued as it was.
+                past = d.get("stage") == "research" and job.get("name") != "research" or job.get("name") == "sounds"
+                resumed = (pipeline.retry_paused(name) if past else None) or pipeline.resume(name, paid=True)
+                out.setdefault("resumed", resumed)
+            finally:
+                origin.reset(token)
+        if others:      # keep a card up for a part that waits for a different step
+            def keep(d):
+                d["approvals"].setdefault("paid_wait", others[0])
+            storage.update(out["video"], keep)
     return out
 
 

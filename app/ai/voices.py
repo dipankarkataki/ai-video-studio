@@ -10,9 +10,10 @@ import threading
 import time
 from typing import Dict, List, Optional
 
-from app.core import language
+from app.core import costs, language
 from app.studio import genres, guidelines
 from app.core.config import GEMINI_VOICES, ROOT
+from app.core.errors import BudgetStop
 
 CACHE = ROOT / "workspace" / "voices.json"
 MAX_AGE = 7 * 24 * 3600
@@ -114,18 +115,19 @@ def refresh(force: bool = False) -> dict:
             return cur
         vs = _fetch()
         old = {v["id"]: v for v in (cur or {}).get("voices", [])}
-        need = [v for v in vs if v["id"] not in old or "fit" not in old[v["id"]]]
+        need = [v for v in vs if v["id"] not in old or "fit" not in old[v["id"]] or old[v["id"]].get("estimated")]
         rated = {}
         if need:
             try:
                 rated = _rate(need)
-            except Exception:  # noqa: BLE001
+            except (Exception, BudgetStop):  # noqa: BLE001 - by itself the rating waits for you; rules stand in
                 rated = {}
         for v in vs:
             prev = old.get(v["id"], {})
             r = rated.get(v["id"]) or {}
             v["trait"] = r.get("trait") or prev.get("trait") or ""
             v["fit"] = r.get("fit") or prev.get("fit") or _keyword_fit(v)
+            v["estimated"] = not r.get("fit") and (not prev.get("fit") or bool(prev.get("estimated")))
         _data = {"at": time.time(), "voices": vs}
         CACHE.parent.mkdir(parents=True, exist_ok=True)
         CACHE.write_text(json.dumps(_data, ensure_ascii=False, indent=1))
@@ -153,6 +155,7 @@ def refresh_in_background() -> None:
 
 
 def _safe_refresh():
+    costs.own_accord.set(True)
     try:
         refresh()
     except Exception:  # noqa: BLE001

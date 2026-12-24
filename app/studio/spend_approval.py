@@ -19,7 +19,7 @@ MOST = 100_000.0
 
 
 def check_amount(max_usd: float) -> float:
-    if costs.automatic.get() or jobs.BY.get() == "autopilot":
+    if costs.automatic.get() or costs.own_accord.get() or jobs.BY.get() == "autopilot":
         raise PermissionError("Only you can approve spending")
     if not (isinstance(max_usd, (int, float)) and math.isfinite(max_usd) and 0 <= max_usd <= MOST):
         raise ValueError(f"Enter an amount between 0 and {MOST:.0f} US$")
@@ -30,7 +30,7 @@ def approve(slug: str, max_usd: Optional[float], confirm: bool = False) -> dict:
     """Set the video's ceiling, or cancel it (max_usd=None). confirm=True is your explicit yes."""
     if not confirm:
         raise ValueError("Confirm the change")
-    if costs.automatic.get() or jobs.BY.get() == "autopilot":
+    if costs.automatic.get() or costs.own_accord.get() or jobs.BY.get() == "autopilot":
         raise PermissionError("Only you can approve spending")
     amount = None if max_usd is None else check_amount(max_usd)
     video = costs.video_of(slug)

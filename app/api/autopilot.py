@@ -5,6 +5,7 @@ approve buttons, and once per video presses "Find similar" for sound effects tha
 finished video: when the review copy is ready it switches itself off and the creator approves it. It stops and says why (autopilot_note) when a person is needed:
 a failed or stopped step (nothing advances), thin research, a safety/facts/YouTube-policy finding, missing pictures,
 paid AI video, a broken review copy, or a passed monthly budget. It never uploads to YouTube."""
+import threading
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException
@@ -19,6 +20,7 @@ from app.studio import missing_sounds, part_labels
 from app.studio import autonomy, policy, prefs, series, storage
 
 router = APIRouter()
+_sound_search = threading.Lock()
 log = logs.get("autopilot")
 
 SERIOUS = ("safety", "facts", "youtube_policy")
@@ -159,6 +161,14 @@ def _finished(slug: str, d: dict) -> None:
                + (f" Check this first - {why}" if why else ""))
 
 
+def search_sounds(slug: str, wanted: list) -> None:
+    try:
+        with _sound_search:     # one at a time: what one video finds is not looked up again for another
+            storage.log(slug, "Autopilot, missing sounds: " + missing_sounds.find_similar(wanted))
+    except Exception as e:  # noqa: BLE001 - a sound effect never holds up the video
+        storage.log(slug, f"Autopilot could not search for the missing sounds: {str(e)[:150]}")
+
+
 def _find_sounds(slug: str, d: dict) -> bool:
     """Once per video: look for stand-ins for the effects that weren't found. True = a step was started."""
     if d.get("autopilot_sounds") or not d.get("script"):
@@ -167,13 +177,8 @@ def _find_sounds(slug: str, d: dict) -> bool:
     if not wanted:
         return False
 
-    def job():
-        try:
-            storage.log(slug, "Autopilot, missing sounds: " + missing_sounds.find_similar(wanted))
-        except Exception as e:  # noqa: BLE001 - a sound effect never holds up the video
-            storage.log(slug, f"Autopilot could not search for the missing sounds: {str(e)[:150]}")
     storage.update(slug, lambda x: x.__setitem__("autopilot_sounds", True))
-    jobs.submit(slug, "sounds", job)
+    jobs.submit(slug, "sounds", pipeline.Call("app.api.autopilot:search_sounds", slug, wanted))
     return True
 
 
@@ -279,7 +284,7 @@ def advance(slug: str) -> None:
     tok = cancel.token.get()
     if tok and cancel.stale(tok):
         return
-    by = jobs.BY.set("autopilot")
+    by, own = jobs.BY.set("autopilot"), costs.own_accord.set(True)
     try:
         note(slug, None)
         _next(slug, d)
@@ -288,6 +293,7 @@ def advance(slug: str) -> None:
         note(slug, str(getattr(e, "detail", e))[:200])
     finally:
         jobs.BY.reset(by)
+        costs.own_accord.reset(own)
 
 
 jobs.AFTER_STEP.append(advance)

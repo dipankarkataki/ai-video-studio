@@ -100,9 +100,10 @@ def submit(slug: str, name: str, fn: Callable[[], None]) -> bool:
         if same:                                  # left over from before a restart: this request replaces it
             saved.cancel(slug, same["id"])
     storage.update(slug, lambda d: d.setdefault("queue", []).append(name))
-    automatic = costs.automatic.get() or BY.get() == "autopilot"
+    automatic = costs.automatic.get() or costs.own_accord.get() or BY.get() == "autopilot"
     unattended = costs.autonomy_spend.get() or bool(automatic and storage.load(slug).get("autonomy_job"))
-    entry = saved.add(slug, name, fn, priority=1 if automatic or BY.get() else 0, unattended=unattended)
+    entry = saved.add(slug, name, fn, priority=1 if automatic or BY.get() else 0, unattended=unattended,
+                      own_accord=automatic)
     import uuid
 
     from app.studio import tracking
@@ -148,16 +149,17 @@ def submit(slug: str, name: str, fn: Callable[[], None]) -> bool:
                 if name in q:
                     q.remove(name)
                 d.setdefault("job", {}).update(name=name, state="running", message="Starting…", done=0, total=0,
-                                               error=None, warnings=None, interrupted=False, spend_id=spend.id, retry=None,
+                                               error=None, warnings=None, interrupted=False, spend_id=spend.id, retry=None, waits=None,
                                                updated_at=time.time())
             _active[slug] = name
             storage.update(slug, start)
             saved.started(slug, entry)
-            token = costs.autonomy_spend.set(unattended)
+            token, own = costs.autonomy_spend.set(unattended), costs.own_accord.set(automatic)
             try:
                 _step()
             finally:
                 costs.autonomy_spend.reset(token)
+                costs.own_accord.reset(own)
 
     def _step():
         tracking.run(run_id, "running", source="video-step", kind=name, project=slug)
@@ -187,7 +189,7 @@ def submit(slug: str, name: str, fn: Callable[[], None]) -> bool:
             storage.update(slug, lambda d: _after_stop(d, why))
             again = ({"op": fn.op, "args": fn.args, "kwargs": fn.kwargs}
                      if e.scope == "approval" and isinstance(fn, saved.Call) else None)
-            _set_job(slug, state="paused", interrupted=False, error=None, retry=again,
+            _set_job(slug, state="paused", interrupted=False, error=None, retry=again, waits=getattr(e, "wait", None),
                      message=f"{e} Finished work is kept - Resume continues from here.")
             _log(slug, f"PAUSED during '{name}' by the spending limit. {e}")
         except NeedsYou as e:
@@ -275,10 +277,12 @@ def requeue(slug: str, only: Optional[set] = None) -> List[str]:
         # A step saved before the origin flag existed: an automatic step on a commissioned video stays unattended.
         unattended = e["unattended"] if "unattended" in e else bool(e.get("priority") and storage.load(slug).get("autonomy_job"))
         token = costs.autonomy_spend.set(bool(unattended))
+        own = costs.own_accord.set(e.get("own_accord", bool(e.get("priority"))))
         try:
             submit(slug, e["name"], call)
         finally:
             costs.autonomy_spend.reset(token)
+            costs.own_accord.reset(own)
         done.append(e["name"])
     if done:
         storage.log(slug, f"Queued again after the restart: {', '.join(done)}")

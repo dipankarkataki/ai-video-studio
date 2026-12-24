@@ -35,6 +35,8 @@ step: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("step", def
 # true inside work the studio started by itself (automatic resume); it follows jobs and agents into their threads
 automatic: contextvars.ContextVar[bool] = contextvars.ContextVar("automatic", default=False)
 autonomy_spend: contextvars.ContextVar[bool] = contextvars.ContextVar("autonomy_spend", default=False)
+# true inside steps a video's Autopilot or a background loop started; like `automatic`, paid calls need your approval
+own_accord: contextvars.ContextVar[bool] = contextvars.ContextVar("own_accord", default=False)
 
 DIR = config.ROOT / "workspace" / "costs"
 
@@ -672,6 +674,8 @@ def open_request(model: str, est_usd: float, *, request_type: str, attempt: int,
     with _locked():
         if blocking(project.get() or "other", shot, fingerprint):
             return None
+        from app.studio.autonomy import guard_spend
+        guard_spend(est_usd)
         _check(limits, est_usd, est_usd, video)
         req = {"request_id": uuid.uuid4().hex[:16], "request_type": request_type, "attempt": attempt, "shot": shot,
                "fingerprint": fingerprint, "provider": "google", "est_usd": round(est_usd, 6), "operation_id": None}

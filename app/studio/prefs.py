@@ -118,7 +118,7 @@ SPEC: List[Dict[str, Any]] = [
     {"key": "AUTO_RESUME", "group": "cost", "label": "Resume interrupted work by itself", "type": "bool", "default": True,
      "help": "After the Mac sleeps, the network drops or the studio restarts, a video step or BHIM request that was cut "
              "off carries on (at most twice). Never a step you stopped, a quota pause or a spending limit. The call that "
-             "was in progress is paid again.", "apply": "live"},
+             "was in progress is paid again, and only for a paid step you approved for that video.", "apply": "live"},
     {"key": "IMAGE_MODE_DEFAULT", "group": "cost", "label": "Default way to draw pictures", "type": "select",
      "options": [["economy", "💰 Economy - half price, ready within minutes to hours"], ["now", "⚡ Now - full price, right away"]],
      "default": "economy", "help": "Which button is highlighted when you approve the test picture. " + ("" if config.ECONOMY_BATCHES else config.ECONOMY_OFF + " Pictures are drawn now whatever is chosen here."), "apply": "live"},
@@ -176,8 +176,9 @@ SPEC: List[Dict[str, Any]] = [
      "help": "Every 20 minutes the Doctor checks the studio (free - no AI calls). Safe, reversible fixes (a step left "
              "'running' by a crash, economy pictures as the default, clearing expired trash) are applied by itself and "
              "listed with Undo; anything else waits for you.", "apply": "live"},
-    {"key": "AUTOPILOT", "group": "growth", "label": "Background growth sync (sync, analysis, demand map)", "type": "bool", "default": True,
-     "help": "Needs a connected YouTube channel.", "apply": "live"},
+    {"key": "AUTOPILOT", "group": "growth", "label": "Background growth sync (YouTube sync)", "type": "bool", "default": True,
+     "help": "Free. Needs a connected YouTube channel. The analysis and the demand map are paid: start them on the Grow page.",
+     "apply": "live"},
     {"key": "YOUTUBE_CAPTIONS", "group": "growth", "label": "Publish YouTube captions", "type": "bool", "default": False,
      "help": "Reconnect YouTube after turning this on. Google requires an additional channel-management permission.",
      "apply": "live"},
@@ -208,10 +209,8 @@ SPEC: List[Dict[str, Any]] = [
     {"key": "AUTONOMY_MAX_CONCURRENT", "group": "growth", "label": "Unattended work: simultaneous commissions", "type": "number",
      "min": 1, "max": 4, "step": 1, "default": 1, "help": "", "apply": "live"},
     {"key": "SYNC_EVERY_HOURS", "group": "growth", "label": "Sync YouTube every (hours)", "type": "number", "min": 6, "max": 168, "step": 1, "default": 23, "help": "", "apply": "live"},
-    {"key": "ANALYSE_EVERY_DAYS", "group": "growth", "label": "Re-analyse the channel every (days)", "type": "number", "min": 1, "max": 30, "step": 1, "default": 7,
-     "help": "Also after every new upload. ≈ $0.13 per analysis.", "apply": "live"},
-    {"key": "DEMAND_EVERY_DAYS", "group": "growth", "label": "Refresh the demand map every (days)", "type": "number", "min": 1, "max": 30, "step": 1, "default": 7,
-     "help": "≈ 2,500 of 10,000 free daily YouTube quota units per refresh.", "apply": "live"},
+    {"key": "DEMAND_EVERY_DAYS", "group": "growth", "label": "Sample your niche for unattended work every (days)", "type": "number", "min": 1, "max": 30, "step": 1, "default": 7,
+     "help": "Free (YouTube quota only).", "apply": "live"},
     # ---------------- storage
     {"key": "BACKUP_KEEP", "group": "storage", "label": "Daily backups to keep", "type": "number", "min": 0, "max": 365, "step": 1, "help": "0 = no automatic backups.", "apply": "live"},
 ]

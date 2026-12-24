@@ -57,13 +57,15 @@ def require_enabled() -> None:
 
 
 def guard_spend(need: float) -> None:
-    if not costs.autonomy_spend.get():
+    unattended = costs.autonomy_spend.get()
+    if not (unattended or costs.automatic.get() or costs.own_accord.get()):
         return
-    if not is_autonomy_enabled():
-        raise NeedsYou("Unattended work is disabled in Settings.")
-    if provider_health.blocked("Gemini"):
-        raise NeedsYou("Gemini is cooling down after repeated provider failures.")
-    AutonomyPolicy.current().check_spend(need)
+    if unattended:      # the autonomy switch, cooldown and ceilings are about autonomy's own work only
+        if not is_autonomy_enabled():
+            raise NeedsYou("Unattended work is disabled in Settings.")
+        if provider_health.blocked("Gemini"):
+            raise NeedsYou("Gemini is cooling down after repeated provider failures.")
+        AutonomyPolicy.current().check_spend(need)
     from app.studio import paid_steps
     paid_steps.check(need)          # and only for a step of this video that you approved
 

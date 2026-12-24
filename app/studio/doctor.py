@@ -588,8 +588,8 @@ def check_tools() -> List[dict]:
 
 
 def check_memory() -> List[dict]:
-    """The playbook: lessons that can't reach the prompts. Repeats are retired by the growth analysis that runs on
-    its own schedule (no extra call), so only lessons still waiting after such an analysis are worth raising -
+    """The playbook: lessons that can't reach the prompts. Repeats are retired by the growth analysis (no extra
+    call), so only lessons still waiting after such an analysis are worth raising -
     those are distinct advice crowded out, which only the creator can rank."""
     from app.studio import channels, growth, playbook
     out = []

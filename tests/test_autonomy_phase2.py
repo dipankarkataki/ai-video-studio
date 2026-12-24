@@ -217,3 +217,23 @@ def test_scene_dropoffs_reports_hypotheses(at, hint, cause):
     row, = horizons.classify_scene_dropoffs([[at, 0.9], [at + 0.02, 0.65]], scenes)
     assert (row["likely_cause"], row["lost_pct"]) == (cause, 25.0)
     assert row["constraint"]
+
+
+def test_a_review_waiting_for_your_yes_does_not_starve_older_ones(studio, tmp_path, monkeypatch):
+    store = AutonomyStore(tmp_path / "reviews.db")
+    for i, slug in enumerate(("approved", "waiting")):
+        storage.create_project(slug, {"topic": "Owls", "settings": {}})
+        store.create("horizon_snapshots", record_id=slug, channel_id="c", video_id=slug, project_slug=slug,
+                     horizon_hours=168, metrics_json={"avg_pct": 20, "retention": [1]}, captured_at=100 + i)
+    paid_steps.approve("approved", "horizon post-mortem", 1, confirm=True)
+    autonomy.set_autonomy_enabled(True)
+    reviewed = []
+
+    def review(slug, metrics):
+        costs.reserve("text", 0.01)
+        reviewed.append(slug)
+
+    monkeypatch.setattr(growth, "postmortem", review)
+    assert horizons.HorizonTracker(store).postmortems("c", limit=1) == 1 and reviewed == ["approved"]
+    assert store.get("autonomy_jobs", "waiting") is None
+    assert storage.load("waiting")["approvals"]["paid_wait"]["step"] == "horizon post-mortem"

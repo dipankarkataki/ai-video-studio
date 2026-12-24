@@ -127,7 +127,7 @@ flowchart LR
 
 | Part | Module |
 |---|---|
-| Sync, analysis, weekly autopilot, "Fix next" | `studio/growth.py` |
+| Sync, analysis, background sync, "Fix next" | `studio/growth.py` |
 | Plan before production (promise, angle, hooks) | `ai/strategist.py` |
 | What India watches, per genre | `studio/trends.py` |
 | Researched, less-covered story ideas | `studio/ideas.py` |

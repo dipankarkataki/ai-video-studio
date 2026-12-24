@@ -395,7 +395,7 @@ bhim/bridge:ask_bhim copyfile 1
 bhim/bridge:import_from_video_project copyfile 1
 bhim/factory:retire rename 1
 bhim/frontdesk:_new_chat copyfile 1
-bhim/sandbox:run unlink 1
+bhim/sandbox:_run unlink 1
 bhim/sandbox:scrub unlink 1
 bhim/skillbook:_save rename 1
 bhim/store:save rename 1
@@ -406,6 +406,7 @@ bhim/tools:generate_image image-save 1
 bhim/tools:images_to_video copyfile 1
 bhim/tools:images_to_video rmtree 1
 core/metrics:save rename 1
+core/provider_health:failure rename 1
 core/remote:_write rename 1
 core/remote_setup:_write_private write_bytes 1
 core/remote_setup:make_certificates write_bytes 2

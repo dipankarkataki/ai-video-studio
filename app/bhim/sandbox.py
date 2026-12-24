@@ -1,15 +1,15 @@
-"""Run AI-written Python safely.
-
-Two layers:
- 1. static check (AST): only allowed imports, no eval/exec/__import__/subprocess/sockets/etc.
- 2. macOS sandbox (sandbox-exec): no network, can't read your files or .env (API keys), can only write
-    inside the job folder, can't launch other programs; clean environment (no API keys), CPU/time limits.
-"""
+"""Run checked Python in an OS sandbox, or a deliberately limited Linux expression runner."""
 import ast
+import functools
 import json
+import os
+import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import time
+import uuid
 from pathlib import Path
 from typing import List, Optional
 
@@ -86,24 +86,57 @@ def _profile(work: Path, readable: List[Path]) -> str:
 
 CPU_SECONDS = 150
 MAX_FILE_BYTES = 800 * 1024 * 1024
+MEMORY_BYTES = 256 * 1024 * 1024
+DOCKER_HOST = "unix:///var/run/docker.sock"
+FALLBACK_FILE_BYTES = 1024 * 1024
+FALLBACK_BUILTINS = ("abs", "all", "any", "bool", "dict", "enumerate", "float", "int", "len", "list", "max",
+                     "min", "print", "range", "round", "sorted", "str", "sum", "tuple", "zip")
+FALLBACK_NODES = (ast.Module, ast.Expr, ast.Assign, ast.AugAssign, ast.For, ast.While, ast.If, ast.Pass, ast.Break,
+                  ast.Continue, ast.BoolOp, ast.BinOp, ast.UnaryOp, ast.Compare, ast.IfExp, ast.Call, ast.Name,
+                  ast.Constant, ast.List, ast.Tuple, ast.Dict, ast.Subscript, ast.Slice, ast.keyword, ast.Load,
+                  ast.Store, ast.operator, ast.unaryop, ast.boolop, ast.cmpop)
 
 
-def _launcher(runner: Path) -> str:
+def _launcher(runner: Path, *, linux: bool = False, fallback: bool = False) -> str:
     """Python that sets the limits, then runs the script. The limits are set inside the sandboxed process itself (not
     with preexec_fn, which runs Python between fork and exec - unsafe in this many-threaded server). Hard = soft, so the
     script cannot raise them again; its line numbers and `from __future__` imports stay as written."""
-    return ("import resource, runpy, sys\n"
-            f"resource.setrlimit(resource.RLIMIT_CPU, ({CPU_SECONDS}, {CPU_SECONDS}))\n"
-            f"resource.setrlimit(resource.RLIMIT_FSIZE, ({MAX_FILE_BYTES}, {MAX_FILE_BYTES}))\n"
-            f"sys.argv = [{str(runner)!r}]\n"
-            f"runpy.run_path({str(runner)!r}, run_name='__main__')\n")
+    file_bytes = FALLBACK_FILE_BYTES if fallback else MAX_FILE_BYTES
+    limits = ("import resource, runpy, sys\n"
+              f"resource.setrlimit(resource.RLIMIT_CPU, ({CPU_SECONDS}, {CPU_SECONDS}))\n"
+              f"resource.setrlimit(resource.RLIMIT_FSIZE, ({file_bytes}, {file_bytes}))\n")
+    if linux:
+        limits += (f"resource.setrlimit(resource.RLIMIT_AS, ({MEMORY_BYTES}, {MEMORY_BYTES}))\n"
+                   "resource.setrlimit(resource.RLIMIT_CORE, (0, 0))\n")
+    if fallback:
+        return limits + (
+            "import builtins\n"
+            f"with open({str(runner)!r}, encoding='utf-8') as source:\n"
+            "    code = compile(source.read(), '<restricted tool>', 'exec')\n"
+            "def guard(event, args):\n"
+            "    if event == 'open' or event.startswith(('socket.', 'os.', 'subprocess.', 'ctypes.')):\n"
+            "        raise PermissionError('Operation forbidden in restricted fallback')\n"
+            "sys.addaudithook(guard)\n"
+            f"exec(code, {{'__builtins__': {{k: getattr(builtins, k) for k in {FALLBACK_BUILTINS!r}}}}})\n")
+    return limits + f"sys.argv = [{str(runner)!r}]\nrunpy.run_path({str(runner)!r}, run_name='__main__')\n"
+
+
+def _check_fallback(script: str) -> None:
+    if len(script) > 64 * 1024:
+        raise UnsafeCode("Restricted fallback scripts must fit within 64 KiB")
+    check_code(script)
+    tree = ast.parse(script)
+    for node in ast.walk(tree):
+        if (not isinstance(node, FALLBACK_NODES) or isinstance(node, ast.Name) and node.id.startswith("_")
+                or isinstance(node, ast.Call) and (not isinstance(node.func, ast.Name)
+                                                   or node.func.id not in FALLBACK_BUILTINS)):
+            raise UnsafeCode("Restricted fallback allows only basic computations: no imports, attributes or file access")
 
 
 _AVAILABLE: Optional[bool] = None
 
 
-def available() -> bool:
-    """True only if the OS sandbox exists AND actually works here (checked once)."""
+def _mac_available() -> bool:
     global _AVAILABLE
     if _AVAILABLE is None:
         _AVAILABLE = False
@@ -117,32 +150,161 @@ def available() -> bool:
     return _AVAILABLE
 
 
-def run(script: str, work: Path, stdin: str = "", timeout: int = 180, readable: Optional[List[Path]] = None) -> dict:
-    """Run a Python script (already checked) inside the sandbox with `work` as the current folder.
+def _bubblewrap(binary: str, work=None, readable=()) -> list:
+    cmd = [binary, "--unshare-all", "--unshare-net", "--die-with-parent", "--new-session", "--cap-drop", "ALL",
+           "--clearenv", "--tmpfs", "/tmp", "--proc", "/proc", "--dev", "/dev"]
+    mounted = []
+    for root in ("/usr", "/bin", "/lib", "/lib64", str(Path(sys.base_prefix).resolve()), str(VENV)):
+        if Path(root).exists() and root != "/" and not any(root == p or root.startswith(p + "/") for p in mounted):
+            cmd += ["--ro-bind", root, root]
+            mounted.append(root)
+    if work is not None:
+        cmd += ["--bind", str(work), str(work), "--chdir", str(work)]
+    for path in readable:
+        cmd += ["--ro-bind", str(path), str(path)]
+    return cmd
 
-    Without a working OS sandbox nothing runs: the static check alone is not a security boundary."""
-    if not available():
-        return {"ok": False, "stdout": "", "code": -1, "sandboxed": False,
-                "stderr": "Code can't run on this computer: no OS sandbox is available (macOS sandbox-exec). "
-                          "Running AI-written code without it could read your files or API keys, so it was refused."}
-    work.mkdir(parents=True, exist_ok=True)
-    runner = work / ".bhim_run.py"
-    runner.write_text(script, encoding="utf-8")
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(work), "MPLCONFIGDIR": str(work / ".mpl"),
-           "PYTHONDONTWRITEBYTECODE": "1", "LANG": "en_US.UTF-8"}
-    cmd = [SANDBOX_EXEC, "-p", _profile(work, readable or []), PYTHON, "-I", "-c", _launcher(runner)]
+
+def docker_command(binary: str, name: str, *, memory="256m") -> list:
+    return [binary, "--host", DOCKER_HOST, "run", "--rm", "--pull=never", "--name", name, "--network=none", "--read-only",
+            f"--memory={memory}", "--cpus=1", "--pids-limit=64", "--cap-drop=ALL", "--security-opt=no-new-privileges",
+            "--user", f"{os.getuid()}:{os.getgid()}", "--log-driver=none", "--tmpfs", "/tmp:rw,nosuid,nodev,size=256m"]
+
+
+def run_capped(cmd, *, cwd=None, stdin="", env=None, timeout, output_tail=8000):
+    end = time.monotonic() + timeout
+    with (tempfile.TemporaryFile() as source, tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr):
+        source.write(stdin.encode("utf-8"))
+        source.seek(0)
+        with subprocess.Popen(cmd, cwd=cwd, stdin=source, stdout=stdout, stderr=stderr, env=env) as proc:
+            try:
+                while proc.poll() is None:
+                    if time.monotonic() >= end:
+                        raise subprocess.TimeoutExpired(cmd, timeout)
+                    if sum(os.fstat(f.fileno()).st_size for f in (stdout, stderr)) > 2 * 1024 * 1024:
+                        raise subprocess.SubprocessError("Sandbox output limit exceeded")
+                    try:
+                        proc.wait(timeout=0.05)
+                    except subprocess.TimeoutExpired:
+                        continue
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait()
+            output = []
+            for stream in (stdout, stderr):
+                stream.seek(max(0, os.fstat(stream.fileno()).st_size - output_tail))
+                output.append(stream.read(output_tail).decode(errors="replace"))
+            return subprocess.CompletedProcess(cmd, proc.returncode, *output)
+
+
+def stop_container(binary, name, env):
     try:
-        p = subprocess.run(cmd, cwd=work, input=stdin, capture_output=True, text=True, timeout=timeout, env=env)
-        out = {"ok": p.returncode == 0, "stdout": p.stdout[-8000:], "stderr": p.stderr[-4000:], "code": p.returncode}
-    except subprocess.TimeoutExpired:
-        out = {"ok": False, "stdout": "", "stderr": f"Timed out after {timeout}s", "code": -1}
+        result = subprocess.run([binary, "--host", DOCKER_HOST, "rm", "-f", name],
+                                capture_output=True, timeout=8, env=env)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0 or b"No such container" in result.stderr
+
+
+@functools.lru_cache(maxsize=8)
+def _probe(command: tuple) -> bool:
+    try:
+        return subprocess.run(command, capture_output=True, timeout=8).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def sandbox_backend() -> str:
+    if sys.platform == "darwin":
+        return "macos-sandbox-exec" if _mac_available() else "unavailable"
+    if sys.platform == "linux":
+        if _AVAILABLE is False:
+            return "unavailable"
+        binary = shutil.which("bwrap")
+        if binary and _probe(tuple(_bubblewrap(binary) + ["--", sys.executable, "-I", "-c", "pass"])):
+            return "linux-bwrap"
+        binary = shutil.which("docker")
+        image = os.getenv("BHIM_SANDBOX_IMAGE", "python:3.11-slim")
+        if binary and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_./:@-]{0,250}", image) and _probe(
+                tuple(docker_command(binary, "bhim-backend-probe") + ["--entrypoint", "python", image, "-I", "-c", "pass"])):
+            return "linux-docker"
+        if os.getenv("BHIM_SANDBOX_FALLBACK") == "1":
+            return "linux-rlimit-fallback"
+    return "unavailable"
+
+
+def is_sandbox_available() -> bool:
+    return sandbox_backend() != "unavailable"
+
+
+def available() -> bool:
+    return is_sandbox_available()
+
+
+def run_sandboxed(script: str, work: Path, stdin: str = "", timeout: int = 180, readable: Optional[List[Path]] = None) -> dict:
+    """Run checked Python in the job folder; fallback only accepts limited computations with no file access."""
+    backend = sandbox_backend()
+    fallback = backend == "linux-rlimit-fallback"
+    out = {"ok": False, "stdout": "", "code": -1, "sandboxed": backend not in ("unavailable", "linux-rlimit-fallback"),
+           "backend": backend}
+    if backend == "unavailable":
+        return {**out, "stderr": "Code was refused because no working OS sandbox is available."}
+    if fallback:
+        try:
+            _check_fallback(script)
+        except (UnsafeCode, RecursionError) as e:
+            return {**out, "stderr": str(e)}
+        with tempfile.TemporaryDirectory(prefix="bhim-restricted-") as temp:
+            return _run(script, Path(temp), "", timeout, [], out)
+    return _run(script, work.resolve(), stdin, timeout, [p.resolve(strict=True) for p in readable or []], out)
+
+
+def _run(script, work, stdin, timeout, readable, out):
+    backend = out["backend"]
+    work.mkdir(parents=True, exist_ok=True)
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(work), "MPLCONFIGDIR": str(work / ".mpl"),
+           "PYTHONDONTWRITEBYTECODE": "1", "LANG": "en_US.UTF-8", "TMPDIR": "/tmp"}
+    container = None
+    with tempfile.NamedTemporaryFile(dir=work, prefix=".bhim-run-", suffix=".py", delete=False) as source:
+        source.write(script.encode("utf-8"))
+        runner = Path(source.name)
+    try:
+        launcher = _launcher(runner, linux=backend.startswith("linux"), fallback=backend == "linux-rlimit-fallback")
+        if backend == "macos-sandbox-exec":
+            cmd = [SANDBOX_EXEC, "-p", _profile(work, readable), PYTHON, "-I", "-c", launcher]
+        elif backend == "linux-bwrap":
+            settings = [item for key, value in env.items() for item in ("--setenv", key, value)]
+            cmd = _bubblewrap(shutil.which("bwrap"), work, readable) + settings + ["--", sys.executable, "-I", "-c", launcher]
+        elif backend == "linux-docker":
+            binary = shutil.which("docker")
+            container = "bhim-" + uuid.uuid4().hex
+            image = os.getenv("BHIM_SANDBOX_IMAGE", "python:3.11-slim")
+            mounts = [item for path, mode in [(work, "rw"), *((p, "ro") for p in readable)]
+                      for item in ("-v", f"{path}:{path}:{mode}")]
+            settings = [item for k, v in env.items() if k != "PATH" for item in ("-e", f"{k}={v}")]
+            cmd = docker_command(binary, container) + mounts + settings + [
+                "-i", "-w", str(work), "--entrypoint", "python", image, "-I", "-c", launcher]
+        else:
+            cmd = [sys.executable, "-I", "-c", launcher]
+        p = run_capped(cmd, cwd=work, stdin=stdin, timeout=timeout, env=env)
+        out.update(ok=p.returncode == 0, code=p.returncode, stdout=p.stdout, stderr=p.stderr[-4000:])
+    except subprocess.SubprocessError as e:
+        out["stderr"] = f"Timed out after {timeout}s" if isinstance(e, subprocess.TimeoutExpired) else str(e)
+        if container and not stop_container(binary, container, env):
+            out["stderr"] += "; could not confirm container cleanup"
+    except OSError as e:
+        out["stderr"] = f"Could not start the sandbox: {type(e).__name__}"
     finally:
         runner.unlink(missing_ok=True)
         removed = scrub(work)
-    out["sandboxed"] = True
     if removed:
         out["stderr"] += f"\n[security] removed links that pointed outside the folder: {', '.join(removed)}"
     return out
+
+
+def run(script: str, work: Path, stdin: str = "", timeout: int = 180, readable: Optional[List[Path]] = None) -> dict:
+    return run_sandboxed(script, work, stdin, timeout, readable)
 
 
 def unsafe_link(p: Path) -> bool:

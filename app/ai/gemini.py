@@ -19,7 +19,7 @@ from PIL import Image
 
 from app.core.errors import GenerationBlocked, QuotaExhausted, VideoOutcomeUnknown  # noqa: F401 (re-exported)
 
-from app.core import cancel, config, costs
+from app.core import cancel, config, costs, provider_health
 from app.core.config import (GEMINI_API_KEY, GEMINI_IMAGE_MODEL, GEMINI_MAX_PARALLEL, GEMINI_TTS_MODEL, VEO_MODEL,
                              VEO_PRICE_PER_SECOND, VEO_RESOLUTION)
 from app.media import frame
@@ -172,6 +172,7 @@ def _retry(fn, attempts: int = 4, base_delay: float = 8.0, stoppable: bool = Tru
             if not _transient(e, idempotent):
                 raise
             if i == attempts - 1:
+                provider_health.failure("Gemini")
                 if any(k in msg for k in ("429", "RESOURCE_EXHAUSTED", "quota")):
                     raise QuotaExhausted("Gemini", msg)
                 raise
@@ -491,6 +492,7 @@ def _submit(send, *, request_type: str, seconds: int, shot_id: Optional[str], fi
             cancel.sleep(8.0 * (2 ** (attempt - 1)) * random.uniform(0.8, 1.2))
             continue
         if _status(error) == 429:
+            provider_health.failure("Gemini")
             raise QuotaExhausted("Gemini", str(error)) from error
         if _status(error) is not None and any(k in str(error).lower() for k in SAFETY_WORDS):
             raise GenerationBlocked(str(error)[:500]) from error       # refused before anything was made

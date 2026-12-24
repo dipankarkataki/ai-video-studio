@@ -33,7 +33,7 @@ from urllib.parse import urlencode
 
 import requests
 
-from app.core import logs
+from app.core import logs, provider_health
 from app.core.config import ROOT
 from app.studio import prefs
 
@@ -312,6 +312,8 @@ def _get(url: str, **params) -> dict:
             msg = r.json().get("error", {}).get("message", "")
         except ValueError:
             msg = r.text[:200]
+        if r.status_code in RETRY_ON or (r.status_code == 403 and any(k in msg.lower() for k in ("quota", "rate limit"))):
+            provider_health.failure("YouTube")
         raise RuntimeError(f"YouTube API {r.status_code}: {msg[:300]}")
     return r.json()
 

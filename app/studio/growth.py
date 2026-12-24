@@ -1036,6 +1036,7 @@ def _tick_one() -> Optional[str]:
 def measurement_tick() -> None:
     """Collect due observations independently of paid growth analysis."""
     from app.core.errors import BudgetStop, NeedsYou
+    from app.core import provider_health
     from app.intelligence.experiments import record_horizons, rotate_enrolled
     from app.intelligence.horizons import HorizonTracker
     from app.intelligence.ingestion import IngestionService
@@ -1050,7 +1051,7 @@ def measurement_tick() -> None:
         if not autonomy.is_autonomy_enabled():
             break
         with scope(cid), tasks.hold(f"yt:{cid or 'all'}"):
-            if not youtube.connected():
+            if not youtube.connected() or provider_health.blocked("YouTube"):
                 continue
             data = youtube.data()
             channel = (data.get("channel") or {}).get("id")
@@ -1070,7 +1071,8 @@ def measurement_tick() -> None:
             tracker.capture(data, link_projects())
             record_horizons(channel, store=tracker.store)
             try:
-                tracker.postmortems(channel)
+                if not provider_health.blocked("Gemini"):
+                    tracker.postmortems(channel)
             except (BudgetStop, NeedsYou) as e:
                 log.info("Horizon reviews deferred: %s", type(e).__name__)
             autonomy.learn_from_measurement(cid, channel, tracker.store)

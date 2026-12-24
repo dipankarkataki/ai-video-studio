@@ -20,6 +20,18 @@ log = logs.get("grow")
 GROW_AGENTS = ("sync", "analyze", "stories", "demand", "selfcheck", "attention", "autopilot", "story")
 
 
+@router.get("/api/grow/upgrades")
+def upgrade_proposals():
+    from app.core import provider_health
+
+    rows = [r for r in AutonomyStore().list("upgrade_proposals") if r["source"] in ("doctor", "operator")]
+    return {"providers": provider_health.status(), "proposals": [
+        {**{k: row[k] for k in ("id", "source", "category", "title", "status", "branch_name", "updated_at")},
+         "gates": [{k: gate[k] for k in ("gate", "ok", "exit_code")}
+                   for gate in (row["eval_json"] or {}).get("gates", [])]}
+        for row in rows]}
+
+
 @router.get("/api/grow/forecast")
 def impact_forecast(title: str = "", short: bool = False):
     from app.intelligence.predictor import ImpactPredictor

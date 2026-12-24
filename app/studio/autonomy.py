@@ -4,7 +4,7 @@ import threading
 from dataclasses import dataclass
 from typing import Optional
 
-from app.core import config, costs, logs
+from app.core import config, costs, logs, provider_health
 from app.core.errors import BudgetStop, NeedsYou
 from app.db.autonomy import AutonomyStore
 from app.studio import channels, growth, ideas, policy, preflight, prefs, storage
@@ -60,6 +60,8 @@ def guard_spend(slug: Optional[str], need: float) -> None:
     if costs.autonomy_spend.get():
         if not is_autonomy_enabled():
             raise NeedsYou("Unattended work is disabled in Settings.")
+        if provider_health.blocked("Gemini"):
+            raise NeedsYou("Gemini is cooling down after repeated provider failures.")
         AutonomyPolicy.current().check_spend(need)
         return
     if not slug or slug == "other":
@@ -72,6 +74,8 @@ def guard_spend(slug: Optional[str], need: float) -> None:
         raise BudgetStop("autonomy", "Stopped before a paid call: the project record is unreadable.") from e
     if d.get("autonomy_job"):
         require_enabled()
+        if provider_health.blocked("Gemini"):
+            raise NeedsYou("Gemini is cooling down after repeated provider failures.")
         AutonomyPolicy.current().check_spend(need)
 
 
@@ -110,7 +114,7 @@ def _candidate(cid: str, store: AutonomyStore) -> Optional[dict]:
 
 
 def commission_next_video(channel_id: str, store: Optional[AutonomyStore] = None) -> Optional[str]:
-    if not is_autonomy_enabled() or not config.STILLS_MODE:
+    if not is_autonomy_enabled() or not config.STILLS_MODE or provider_health.blocked():
         return None
     store = store or AutonomyStore()
     with _commission_lock:
@@ -196,7 +200,7 @@ class AutonomyScheduler:
         self._stop = threading.Event()
 
     def tick(self) -> None:
-        if not is_autonomy_enabled() or not config.STILLS_MODE:
+        if not is_autonomy_enabled() or not config.STILLS_MODE or provider_health.blocked():
             return
         for d in _projects():
             _draft(d, AutonomyPolicy.current())

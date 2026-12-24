@@ -109,6 +109,7 @@ def edit_script(slug: str, body: ScriptEdit):
             if item["narration_hi"]:
                 scenes.append(item)
         sc["scenes"] = [{"id": i, **s} for i, s in enumerate(scenes, 1)]
+        data.pop("review", None)
     return storage.update(slug, fn)
 
 
@@ -586,4 +587,3 @@ def use_rewrite(slug: str, body: Rewrite):
     storage.update(slug, fn)
     storage.log(slug, f"Scene {scene['id']}: a suggested line was used (your click)")
     return {"ok": True}
-

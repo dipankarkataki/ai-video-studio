@@ -112,6 +112,17 @@ def _project():
             "final": {"video": "publish/final.mp4", "checks": [{"name": n, "ok": True} for n in autopilot.MUST_PASS]}}
 
 
+def test_manual_script_edit_invalidates_release_review(studio):
+    from app.api import approvals
+
+    project = _project()
+    project["stage"] = "script"
+    storage.create_project("edited", project)
+    assert autopilot._script_gate(storage.load("edited")) is None
+    approvals.edit_script("edited", approvals.ScriptEdit(scenes=[{"narration_hi": "New narration"}]))
+    assert autopilot._script_gate(storage.load("edited")) == "The current script draft needs a completed review."
+
+
 def test_release_gate_passes_only_fresh_complete_verification():
     draft = _project()
     assert autopilot.evaluate_release_gate(draft) is None

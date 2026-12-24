@@ -2,6 +2,7 @@
 import contextvars
 import importlib
 import json
+import re
 import shutil
 import subprocess
 import threading
@@ -344,12 +345,13 @@ def test_a_reference_picture_is_converted_once_until_it_changes(tmp_path):
 
 def test_sandboxed_code_runs_under_limits_it_cannot_raise(tmp_path):
     from app.bhim import sandbox
-    if not sandbox.available():
+    if sandbox.sandbox_backend() in ("unavailable", "linux-rlimit-fallback"):
         pytest.skip("no OS sandbox on this computer")
     r = sandbox.run("from __future__ import annotations\nimport resource\nprint(resource.getrlimit(resource.RLIMIT_CPU))\n"
                     "resource.setrlimit(resource.RLIMIT_CPU, (10000, 10000))\n", tmp_path)
     assert r["stdout"].strip() == f"({sandbox.CPU_SECONDS}, {sandbox.CPU_SECONDS})"
-    assert "not allowed to raise maximum limit" in r["stderr"] and ".bhim_run.py\", line 4" in r["stderr"]
+    assert "not allowed to raise maximum limit" in r["stderr"]
+    assert re.search(r'\.bhim(?:_run|-run-[\w-]+)\.py", line 4\b', r["stderr"])
 
 
 def test_ffmpeg_is_asked_for_its_filters_once(monkeypatch):

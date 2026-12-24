@@ -10,7 +10,7 @@ from app.studio import branding
 from app.studio import channels
 from app.media import frame
 from app.core import config, costs, language
-from app.studio import genres
+from app.studio import genres, microdrama
 from app import pipeline
 from app.studio import series
 from app.studio import assets, characters, storage, world
@@ -104,6 +104,8 @@ def create_project(body: NewProject, *, autonomy_job: str = ""):
         body.duration_min = round(max(0.5, est), 1)
         if body.research is None:
             body.research = False  # your words are used as written - nothing to rewrite from research
+    elif not body.duration_min and body.format == microdrama.FORMAT:
+        body.duration_min = microdrama.EPISODE_MIN
     elif not body.duration_min:
         body.duration_min = float((ch or {}).get("duration_min") or 3)
         fixes.append((f"No length given → {body.duration_min:g} min", "Change it in Settings if you want another."))
@@ -115,6 +117,7 @@ def create_project(body: NewProject, *, autonomy_job: str = ""):
         else policy.default_mode(body.genre))
     orientation = body.orientation or (ch or {}).get("orientation") or prefs.value("VIDEO_ORIENTATION")
     shot = {"look": body.look or prefs.value("VIDEO_LOOK"), "voices": body.voices or "narrator"}
+    micro = body.format == microdrama.FORMAT
     disclaimer = prefs.value("DISCLAIMER_DEFAULT") if body.disclaimer is None else bool(body.disclaimer)
     do_research = policy.MODES[mode]["research"] if body.research is None else body.research
     if autonomy_job:
@@ -129,6 +132,15 @@ def create_project(body: NewProject, *, autonomy_job: str = ""):
             raise HTTPException(400, "That video has no script yet - continue from a video that has one")
         episode = episodes.start(prev)
         body.notes = (body.notes.strip() + "\n\n" + episode["notes"]).strip()
+        carried = microdrama.carry(prev)          # a micro-drama's next episode is one too, and reads the show notes
+        if carried:
+            micro = True
+            body.notes = (body.notes + "\n\n" + carried["notes"]).strip()
+            episode["record"].update(carried["record"])
+    if micro:
+        md = microdrama.defaults()
+        orientation = body.orientation or md["orientation"]
+        shot = {"look": body.look or md["look"], "voices": body.voices or md["voices"], "format": microdrama.FORMAT}
     try:                     # checked before anything is created or paid
         cast = characters.chosen(ch["id"] if ch else None, body.character_ids)
     except ValueError as e:
@@ -168,7 +180,7 @@ def create_project(body: NewProject, *, autonomy_job: str = ""):
         **({"autonomy_job": autonomy_job} if autonomy_job else {}),
         "settings": {"duration_min": body.duration_min, "language_style": body.language_style, "language": lang,
                      "audience": body.audience, "notes": body.notes, "voice": body.voice, "orientation": orientation, **shot,
-                     "pronunciations": {}, "burn_subtitles": bool(prefs.value("BURN_SUBTITLES")), "music_volume": 0.18,
+                     "pronunciations": {}, "burn_subtitles": micro or bool(prefs.value("BURN_SUBTITLES")), "music_volume": 0.18,
                      "studio": studio, "story_mode": mode, "disclaimer": disclaimer, "autopilot": body.autopilot,
                      "intro_mode": _intro_mode(ch),
                      "outro_mode": "channel" if ch and ch.get("outro") else "default",
@@ -276,6 +288,28 @@ def continuity_report(slug: str):
 def screenplay_structure(slug: str):
     """The acts and turns of a long story and what the draft does with them. Reads only."""
     return structure.view(_load(slug))
+
+
+@router.get("/api/projects/{slug}/microdrama")
+def microdrama_view(slug: str):
+    """The five-rule story check, the beat table and the show notes of a micro-drama."""
+    return microdrama.view(_load(slug))
+
+
+@router.get("/api/projects/{slug}/storyboard")
+def storyboard(slug: str):
+    """Every shot's picture with its camera, action and line, to approve before any video is bought."""
+    return microdrama.board(slug, _load(slug))
+
+
+@router.post("/api/projects/{slug}/storyboard/approve")
+def approve_storyboard(slug: str, body: dict):
+    _load(slug)
+    try:
+        return microdrama.approve_board(slug, str(body.get("mark") or ""))
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+
 
 
 @router.get("/api/projects/{slug}/readiness")

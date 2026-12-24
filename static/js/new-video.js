@@ -76,6 +76,9 @@ function renderNewVideo(tplId, fromSlug) {
           <div class="frow"><label for="nStyle">Language</label><select id="nStyle">${raw(html`${styleOptions("conversational")}`)}</select></div>
           <div class="frow"><label for="nVoice">Narrator</label><div class="row" style="flex-wrap:nowrap"><select id="nVoice" class="grow"></select>
             <button class="small" id="previewVoice">▶ Hear</button></div></div>
+          <div class="frow"><label for="nFormat">Format</label><div><select id="nFormat">
+              <option value="">A normal video</option>
+              <option value="micro_drama">Micro-drama - a vertical one-minute episode, characters only, ends on a cliffhanger</option></select></div></div>
           <div class="frow"><label for="nVoices">Who tells the story</label><div><select id="nVoices">
               <option value="narrator">A narrator, with characters speaking</option>
               <option value="characters">No narrator - only the characters speak</option></select>
@@ -300,6 +303,24 @@ function renderNewVideo(tplId, fromSlug) {
   $("#nVoice").onchange = update;
   $("#nShape").onchange = () => { update(); showAttention(); };
   $("#nLook").value = SYS.prefs?.VIDEO_LOOK || "cinematic";
+  let before = null;                            // the creator's own choices, put back when they leave micro-drama
+  $("#nFormat").onchange = () => {              // a micro-drama: one minute, vertical, characters only, shot like a film
+    const was = $("#nShape").value;
+    if ($("#nFormat").value === "micro_drama") {
+      before = { voices: $("#nVoices").value, look: $("#nLook").value, shape: $("#nShape").value, minutes: st.minutes, dur: $("#nDur").value };
+      $("#nVoices").value = "characters"; $("#nLook").value = "cinematic"; $("#nShape").value = "vertical";
+      st.minutes = 1; $("#nDur").value = 1;
+    } else if (before) {                        // only what the creator left as micro-drama set it goes back
+      if ($("#nVoices").value === "characters") $("#nVoices").value = before.voices;
+      if ($("#nLook").value === "cinematic") $("#nLook").value = before.look;
+      if ($("#nShape").value === "vertical") $("#nShape").value = before.shape;
+      if (st.minutes === 1) { st.minutes = before.minutes; $("#nDur").value = before.dur; }
+      before = null;
+    }
+    const shape = $("#nShape").value;
+    update();
+    if (shape !== was) showAttention();         // the picture spacing is re-suggested only when the shape changed
+  };
   $("#nResearch").onchange = update;
   chSel.onchange = applyChannel;
   $("#nScript").oninput = () => setOwn($("#nScript").value);
@@ -388,7 +409,7 @@ function renderNewVideo(tplId, fromSlug) {
     try {
       const r = await api("POST", "/api/projects", {
         topic, duration_min: script ? null : dur, script_text: script || null, language_style: $("#nStyle").value, language: curLang(),
-        genre: genre().id, orientation: $("#nShape").value, voices: $("#nVoices").value, look: $("#nLook").value, art_style: st.art || "", research: $("#nResearch").checked, channel_id: chSel.value || null,
+        genre: genre().id, orientation: $("#nShape").value, voices: $("#nVoices").value, look: $("#nLook").value, format: $("#nFormat").value || null, art_style: st.art || "", research: $("#nResearch").checked, channel_id: chSel.value || null,
         audience: $("#nAud").value, notes: $("#nNotes").value, voice: $("#nVoice").value,
         continue_from: st.tpl === "episode" && st.prev ? st.prev.slug : null,
         still_seconds: $("#nStill") ? +$("#nStill").value : null,

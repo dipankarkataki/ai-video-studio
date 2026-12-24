@@ -5,7 +5,7 @@ from typing import Optional
 from app.core import language
 from app.media import frame
 from app.intelligence import predictions
-from app.studio import cinema
+from app.studio import cinema, microdrama
 from app.studio import dialogue
 from app.studio import fixes, part_labels
 from app.studio.fixes import scene_hash
@@ -204,7 +204,7 @@ def review_script(slug: str) -> None:
         r = llm.review_script(d["script"], d["settings"].get("genre", ""), d["settings"],
                               None if (d.get("research") or {}).get("skipped") else d.get("research"),
                               channel_brief=_channel_brief(d) + _calibration(d) + fixes.locked_note(d), already_done=done, passed_scenes=ok_ids,
-                              **_structure(d))
+                              micro=microdrama.review_brief(d), **_structure(d))
     except QuotaExhausted:
         raise
     except Exception as e:  # noqa: BLE001 - a failed review must never cost the creator the draft
@@ -230,7 +230,8 @@ def review_script(slug: str) -> None:
                                                               if d.get("autonomy_job") and "issues" in r else {}),
                                                            "impact": impact,
                                                            "flags": r.get("flags") or [],
-                                                           **({"structure": r["structure"]} if r.get("structure") else {})}))
+                                                           **({"structure": r["structure"]} if r.get("structure") else {}),
+                                                           **({"micro": r["micro"]} if r.get("micro") else {})}))
     predictions.record(slug, r.get("impact") or {})           # kept as it stands once the video is published
     _log(slug, f"Script reviewed: {len(issues)} suggestion(s)" + (f" ({len(r.get('issues', [])) - len(issues)} repeats or "
          "minor points left out)" if len(r.get("issues", [])) > len(issues) else ""))

@@ -1217,7 +1217,7 @@ REVIEW_SYSTEM = (
 
 def review_script(script: dict, genre: str, settings: dict, research: Optional[dict], channel_brief: str = "",
                   already_done: Optional[List[str]] = None, passed_scenes: Optional[List[int]] = None,
-                  structure: str = "") -> dict:
+                  structure: str = "", micro: str = "") -> dict:
     """An editor's check of a draft: facts not backed by research, safety and YouTube policy risks, a weak hook,
     pacing against the target length, unnatural Hindi, continuity, words the voice may mispronounce.
     It only suggests - the creator decides."""
@@ -1240,6 +1240,11 @@ def review_script(script: dict, genre: str, settings: dict, research: Optional[d
         schema = copy.deepcopy(REVIEW_SCHEMA)
         schema["properties"]["structure"] = STRUCTURE_FOUND
         schema["required"] = [*schema["required"], "structure"]
+    if micro:              # a micro-drama: the same call fills the five-rule beat table and the show notes
+        from app.studio import microdrama
+        schema = copy.deepcopy(schema)
+        schema["properties"]["micro"] = microdrama.REVIEW_SCHEMA
+        schema["required"] = [*schema["required"], "micro"]
     return _json(
         guidelines.get("script.reviewer"),
         f"Genre: {g['label']}. Audience: {settings.get('audience') or 'general'}. "
@@ -1249,6 +1254,7 @@ def review_script(script: dict, genre: str, settings: dict, research: Optional[d
         + (sheet + "\n\n" if sheet else "")
         + (structure + "\nREPORT in 'structure': each planned turn (found or not, and where) and each main character's "
            "want, change and whether it is resolved.\n\n" if structure else "")
+        + (micro + "\n\n" if micro else "")
         + ("Changes already requested and applied to this draft (do not raise these again):\n"
            + "\n".join("- " + f[:600] for f in already_done[-4:]) + "\n\n" if already_done else "") +
         f"Research facts:\n{facts}\n\nTitle: {script.get('title_hi')}\n\nScenes:\n"

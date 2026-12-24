@@ -31,6 +31,7 @@ class NewProject(BaseModel):
     continue_from: Optional[str] = Field(None, max_length=80)  # the earlier episode this video continues
     still_seconds: Optional[float] = Field(None, ge=6, le=20)  # stills mode: seconds each picture stays on screen
     brief: Optional[dict] = None   # the Strategist's plan made on the New video page (kept, not made again)
+    format: Optional[str] = Field(None, pattern="^micro_drama$")   # a vertical ~1 min character drama (studio/microdrama.py)
     story_mode: Optional[str] = None   # scripture | inspired | fiction | factual (None = from the genre / plan)
     disclaimer: Optional[bool] = None  # a disclaimer clip after the intro (None = the Settings default)
     autopilot: bool = False   # approve every step by itself (app/api/autopilot.py)

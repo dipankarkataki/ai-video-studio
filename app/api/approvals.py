@@ -9,6 +9,7 @@ from fastapi import HTTPException
 
 from app.core import config, costs
 from app.studio import assets
+from app.studio import microdrama
 from app.studio import takes
 from app.studio import dialogue
 from app.studio import part_labels
@@ -374,6 +375,8 @@ def approve_images(slug: str):
     missing = pipeline.pending_images(slug)
     if missing:
         raise HTTPException(409, f"These shots have no image yet: {', '.join(missing)}")
+    if not config.STILLS_MODE and (why := microdrama.video_block(slug, d)):     # the next step buys the test video
+        raise HTTPException(409, why)
     storage.log(slug, f"{jobs.approver()} APPROVED: all images")
     assets.approved(slug, "images", by=jobs.approver())
     takes.note_step(slug, "images", by=jobs.approver())
@@ -474,6 +477,8 @@ def make_talking_clip(slug: str, shot_id: str, body: TalkClip):
     if not talking.enabled():
         raise HTTPException(409, "Talking shots are off - switch them on in Settings → Video defaults")
     _require_stage(d, "images", "clips", "review")
+    if why := microdrama.video_block(slug, d):
+        raise HTTPException(409, why)
     sh = _shot(d, shot_id)
     if (sh.get("talk") or {}).get("status") == "running":
         raise HTTPException(409, "This talking clip is being made right now")

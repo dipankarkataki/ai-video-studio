@@ -71,6 +71,7 @@ function renderScript() {
         ${sc.source_check ? `${(sc.source_check.words_kept * 100).toFixed(1)}% of your words kept as written` : "used as written"}.
         The AI added scenes, who speaks each line, delivery, sound effects and visuals. Revising keeps your words. Your original: <code>script/source-script.md</code></div>` : ""}
       ${structureCard()}
+      <div data-micro="story"></div>
       ${intakeCard(data.script_intake)}
       <div class="row" style="align-items:flex-end"><label class="grow">Hindi title</label>
         <button class="small ghost" id="sTitleNew" title="Write 5 fresh title options (one small AI call)">↻ New titles</button></div>
@@ -367,6 +368,7 @@ function renderImages() {
     ${voiceSettings(false)}
     ${charCards() + narratorCard()}
     ${prev}
+    <div data-micro="board"></div>
     <h2>All images</h2>
     ${shotGrid("images")}
     ${shots.some((s) => s.image_status === "failed") ? `<button id="retryImgs" ${busy() ? "disabled" : ""}>↻ Retry failed images</button>` : ""}
@@ -426,6 +428,7 @@ function renderClips() {
   const pending = shots.filter((s) => s.clip_status !== "done" && s.clip_status !== "running").length;
   return `
     ${voiceSettings(false)}
+    <div data-micro="board"></div>
     <h2>All clips</h2>
     ${shotGrid("clips")}
     ${footer(`<span class="grow meta">${c.clips_to_make ? `${c.clips_to_make} clip(s) not done (≈ ${money(c.usd)})` : "All clips done"}</span>
@@ -448,6 +451,7 @@ function renderReview() {
       ${f.fallback_shots?.length ? `<div class="err">These shots used a still image because their clip was missing: ${esc(f.fallback_shots.join(", "))}</div>` : ""}
     </div>
     ${readinessCard() + narratorCard()}
+    <div data-micro="board"></div>
     <div class="card"><h3 style="margin-top:0">Quality checks</h3><table class="checks">${checks}</table>
       <div class="meta">Saved to production/quality-checks.md</div></div>
     <details class="card" ${f.stale ? "open" : ""}><summary><b>✏️ Edit scenes / fix something</b> <span class="meta">- edit, add or remove a scene, re-record a voice or redraw ${SYS.stills_mode ? "an image" : "an image or clip"}, then re-assemble</span></summary>

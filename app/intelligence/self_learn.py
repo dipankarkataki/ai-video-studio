@@ -158,6 +158,14 @@ class SelfLearningController:
             if record["status"] != "active":
                 continue
             t = dict(record["eval_json"])
+            if t["kind"] == "playbook":
+                current = next((x for x in playbook.load(t["profile"])["lessons"] if x["id"] == t["applied"]["id"]), None)
+                unchanged = current == t["applied"]
+            else:
+                unchanged = guidelines.version(t["gid"]) == t["applied"]["v"]
+            if not unchanged:
+                decisions.append(self.store.update(TABLE, record["id"], status="superseded"))
+                continue
             exposed = []
             for row in snapshots:
                 if row["captured_at"] <= t["promoted_at"] or row["id"] in t["baseline_ids"]:

@@ -171,6 +171,23 @@ def test_learning_checks_promotes_and_rolls_back_only_exposed_regression(studio,
         assert trial["rule"] not in playbook.for_prompt(cid)
 
 
+@pytest.mark.parametrize("remove", [False, True])
+def test_removed_or_disabled_lesson_ends_trial_without_exposures(studio, store, remove):
+    autonomy.set_autonomy_enabled(True)
+    prefs.save({"AUTONOMY_LEARNING": True})
+    applied = playbook.promote_trial("profile", "trial", "pacing", "Use shorter pauses.", "Evidence", shape="both")
+    store.create(self_learn.TABLE, record_id="trial", source=self_learn.SOURCE, category="yt", title="Trial",
+                 status="active", eval_json={"channel": "yt", "profile": "profile", "kind": "playbook", "applied": applied})
+    learner = self_learn.SelfLearningController(store)
+    if remove:
+        playbook.remove("profile", "trial")
+    else:
+        playbook.update("profile", "trial", active=False)
+    ended, = learner.check_and_rollback("yt")
+    assert ended["status"] == "superseded"
+    assert learner.check_and_rollback("yt") == []
+
+
 def test_failed_offline_eval_does_not_amend_guidelines(studio, store, monkeypatch, tmp_path):
     monkeypatch.setattr(channels, "list_all", lambda: [{"id": "profile"}])
     monkeypatch.setattr(guidelines, "DIR", tmp_path / "guidelines")

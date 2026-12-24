@@ -275,6 +275,7 @@ class UploadBody(BaseModel):
     publish_at: Optional[str] = None             # ISO date-time → scheduled (uploaded private, goes public then)
     made_for_kids: Optional[bool] = None
     short: Optional[int] = None                  # upload Short number N instead of the video
+    resume: bool = False
 
 
 @router.get("/api/projects/{slug}/upload")
@@ -301,6 +302,16 @@ def upload(slug: str, body: UploadBody):
         raise HTTPException(400, "Privacy must be private, unlisted or public")
     if body.short and not 0 < body.short <= len((d.get("final") or {}).get("shorts") or []):
         raise HTTPException(400, "No such Short")
+    privacy, publish_at, kids = body.privacy, body.publish_at, body.made_for_kids
+    if body.resume:
+        key = f"short-{body.short}" if body.short else "video"
+        record = (d.get("uploads") or {}).get(key) or {}
+        if not record.get("session"):
+            raise HTTPException(409, "There is no interrupted upload to continue")
+        status = record.get("status") or {}
+        privacy = status.get("privacyStatus", "private")
+        publish_at = status.get("publishAt")
+        kids = status.get("selfDeclaredMadeForKids")
     dest = uploader.destination(d)
     if not dest:
         raise HTTPException(409, "Choose which YouTube channel this video goes to (Channels page → YouTube channel), "
@@ -312,7 +323,7 @@ def upload(slug: str, body: UploadBody):
     if not video:
         raise HTTPException(409, "The approved video is no longer ready to upload")
     pipeline.submit(slug, "upload", pipeline.Call("app.studio.uploader:run_upload",
-                    slug, body.privacy, body.publish_at, body.made_for_kids, body.short,
+                    slug, privacy, publish_at, kids, body.short,
                     expected_channel=dest["id"], expected_video=video))
     return {"ok": True, "destination": dest["title"]}
 

@@ -195,6 +195,19 @@ def test_upload_route_saves_and_reconstructs_approved_call(studio, monkeypatch):
         call()
 
 
+def test_continue_upload_uses_saved_publish_settings(studio, monkeypatch):
+    draft = _project()
+    draft["uploads"] = {"video": {"session": "saved", "status": {
+        "privacyStatus": "private", "publishAt": "2099-01-01T13:05:00.000Z", "selfDeclaredMadeForKids": True}}}
+    storage.create_project("draft", draft)
+    queued = []
+    monkeypatch.setattr(uploader, "destination", lambda d: {"id": "account", "title": "Studio", "can_upload": True})
+    monkeypatch.setattr(pipeline, "submit", lambda slug, name, call: queued.append(call))
+    grow.upload("draft", grow.UploadBody(resume=True))
+    assert queued[0].args == ["draft", "private", "2099-01-01T13:05:00.000Z", True, None]
+    assert queued[0].kwargs["expected_channel"] == "account"
+
+
 def test_scheduler_queues_only_private_draft_to_linked_channel(studio, monkeypatch):
     draft = _project()
     draft["settings"]["channel_id"] = "profile"

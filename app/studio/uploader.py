@@ -211,19 +211,17 @@ def upload(slug: str, privacy: str = "private", publish_at: Optional[str] = None
     kids = genres.has(d["settings"].get("genre", ""), "kids") if made_for_kids is None else made_for_kids
     status = {"privacyStatus": "private" if publish_at else privacy, "selfDeclaredMadeForKids": bool(kids),
               "containsSyntheticMedia": True, "embeddable": True}
+    when = None
     if publish_at:
         when = datetime.fromisoformat(publish_at.replace("Z", "+00:00"))
         if when.tzinfo is None:
             when = when.astimezone()                       # the creator's local time
-        if when <= datetime.now(timezone.utc):
-            raise RuntimeError("The scheduled time is in the past")
         status["publishAt"] = when.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
     body = {"snippet": {"title": _plain(title), "description": _plain(description[:5000]), "tags": fit_tags(meta.get("tags")),
                         "categoryId": _category(meta, d["settings"].get("genre", "")),
                         # EN: the video's own language ("hi" for every video made before EN)
                         "defaultLanguage": spoken, "defaultAudioLanguage": spoken}, "status": status}
 
-    token = youtube._access(dest["id"])
     total = file.stat().st_size
     rec = (d.get("uploads") or {}).get(key) or {}
     if autonomous and rec.get("video_id"):
@@ -233,11 +231,16 @@ def upload(slug: str, privacy: str = "private", publish_at: Optional[str] = None
     if session and (rec.get("channel") != dest["id"] or rec.get("size") != total or rec.get("file", rel) != rel or
                     (rec.get("status") is not None and rec["status"] != status)):
         raise RuntimeError("The file, destination or publish settings changed since this upload started")
+    if not session and when and when <= datetime.now(timezone.utc):
+        raise RuntimeError("The scheduled time is in the past")
+    token = youtube._access(dest["id"])
     if session:
         offset, video = _resume_offset(session, total, token)
         if offset is None:
             if autonomous:
                 raise RuntimeError("YouTube no longer has the draft upload session; verify the channel before retrying")
+            if when and when <= datetime.now(timezone.utc):
+                raise RuntimeError("The scheduled time is in the past")
             session, offset = None, 0
     if not session:
         if autonomous:

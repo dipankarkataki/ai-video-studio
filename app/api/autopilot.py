@@ -159,6 +159,13 @@ def _finished(slug: str, d: dict) -> None:
                + (f" Check this first - {why}" if why else ""))
 
 
+def search_sounds(slug: str, wanted: list) -> None:
+    try:
+        storage.log(slug, "Autopilot, missing sounds: " + missing_sounds.find_similar(wanted))
+    except Exception as e:  # noqa: BLE001 - a sound effect never holds up the video
+        storage.log(slug, f"Autopilot could not search for the missing sounds: {str(e)[:150]}")
+
+
 def _find_sounds(slug: str, d: dict) -> bool:
     """Once per video: look for stand-ins for the effects that weren't found. True = a step was started."""
     if d.get("autopilot_sounds") or not d.get("script"):
@@ -167,13 +174,8 @@ def _find_sounds(slug: str, d: dict) -> bool:
     if not wanted:
         return False
 
-    def job():
-        try:
-            storage.log(slug, "Autopilot, missing sounds: " + missing_sounds.find_similar(wanted))
-        except Exception as e:  # noqa: BLE001 - a sound effect never holds up the video
-            storage.log(slug, f"Autopilot could not search for the missing sounds: {str(e)[:150]}")
     storage.update(slug, lambda x: x.__setitem__("autopilot_sounds", True))
-    jobs.submit(slug, "sounds", job)
+    jobs.submit(slug, "sounds", pipeline.Call("app.api.autopilot:search_sounds", slug, wanted))
     return True
 
 

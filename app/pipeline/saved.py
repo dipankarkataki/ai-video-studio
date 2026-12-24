@@ -13,7 +13,8 @@ from typing import List, Optional
 from app.studio import storage
 
 # Only studio steps may be rebuilt. The upload wrapper rechecks the approved destination and release state.
-MODULES = ("app.pipeline", "app.pipeline.shorts", "app.studio.series", "app.studio.speech_check")
+MODULES = ("app.pipeline", "app.pipeline.shorts", "app.studio.series", "app.studio.speech_check",
+           "app.api.autopilot")
 UPLOAD = "app.studio.uploader:run_upload"
 
 

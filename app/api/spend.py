@@ -137,10 +137,10 @@ def paid_steps_approve(slug: str, body: StepApproval):
             origin = costs.autonomy_spend if d.get("autonomy_job") else costs.own_accord
             token = origin.set(True)       # it stays the studio's own work: every paid call is still checked
             try:
-                # Resume goes on from the checkpoint (a saved shot plan is drawn from, not bought again). Only past an
-                # approved research, where the stage has not moved yet, it would buy the research again: there the step
-                # that waited is queued as it was.
-                past = d.get("stage") == "research" and job.get("name") != "research"
+                # Resume goes on from the checkpoint (a saved shot plan is drawn from, not bought again). Past an
+                # approved research, where the stage has not moved yet, it would buy the research again, and Autopilot's
+                # sound search is no checkpoint: there the step that waited is queued as it was.
+                past = d.get("stage") == "research" and job.get("name") != "research" or job.get("name") == "sounds"
                 resumed = (pipeline.retry_paused(name) if past else None) or pipeline.resume(name, paid=True)
                 out.setdefault("resumed", resumed)
             finally:

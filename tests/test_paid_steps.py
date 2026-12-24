@@ -12,7 +12,7 @@ from app.core.errors import BudgetStop
 from app import pipeline
 from app.api import autopilot, spend
 from app.pipeline import jobs, saved
-from app.studio import autonomy, growth, paid_steps, prefs, revive, storage, trends, youtube
+from app.studio import autonomy, growth, missing_sounds, paid_steps, prefs, revive, storage, trends, youtube
 
 
 @pytest.fixture
@@ -404,3 +404,26 @@ def test_approving_on_a_long_video_continues_every_part_that_waited(studio, monk
     approve(opened)
     approve(opened)
     assert sorted(paid) == ["long-1", "long-2"]
+
+
+def test_approving_the_sound_search_searches_instead_of_redoing_the_stage(studio, monkeypatch):
+    storage.create_project("mine", {"stage": "voice", "settings": {"autopilot": True}, "script": {"scenes": []}})
+    searched = []
+
+    def find(wanted):
+        costs.step.set("sounds")
+        costs.reserve("text", 0.1)
+        searched.append(wanted)
+        return "Found"
+
+    monkeypatch.setattr(missing_sounds, "listing", lambda: [{"sound": "owl", "videos": [{"slug": "mine"}]}])
+    monkeypatch.setattr(missing_sounds, "find_similar", find)
+    monkeypatch.setattr(autopilot, "_next", autopilot._find_sounds)
+    monkeypatch.setattr(pipeline, "resume", lambda *a, **k: pytest.fail("redid the stage"))
+    autopilot.advance("mine")
+    assert settle("mine")["job"]["state"] == "paused" and not searched
+
+    monkeypatch.setattr(autopilot, "_next", lambda slug, d: None)
+    spend.paid_steps_approve("mine", spend.StepApproval(step="sounds", max_usd=1, confirm=True, resume=True))
+    settle("mine")
+    assert searched == [["owl"]]

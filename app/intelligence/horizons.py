@@ -160,6 +160,9 @@ class HorizonTracker:
                 else:
                     self.store.delete("autonomy_jobs", job["id"])
                 log.info("Horizon review blocked: %s", type(e).__name__)
+                if not spend.calls and getattr(e, "scope", "") in ("approval", "video"):    # only this video waits
+                    attempts -= 1
+                    continue
                 break
             except Exception as e:  # noqa: BLE001 - never automatically reissue an uncertain paid review
                 self.store.finish(job, error=type(e).__name__)

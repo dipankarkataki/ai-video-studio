@@ -363,10 +363,10 @@ async function loadUploadCard() {
     body = `<div class="meta">Reconnect <b>${esc(dest.title)}</b> on the <a href="#grow">Grow page</a> to allow uploading.</div>`;
   } else if (resumable) {
     const status = done.status || {};
+    const how = [status.privacyStatus || "private", status.publishAt && `scheduled for ${new Date(status.publishAt).toLocaleString()}`,
+      status.selfDeclaredMadeForKids && "made for kids"].filter(Boolean).join(" · ");
     body = `<div class="row"><span class="meta">To</span><b>📺 ${esc(dest.title)}</b></div>
-      <div class="meta">Continue with the original settings: ${esc(status.privacyStatus || "private")}
-        ${status.publishAt ? ` · scheduled for ${esc(new Date(status.publishAt).toLocaleString())}` : ""}
-        ${status.selfDeclaredMadeForKids ? " · made for kids" : ""}</div>
+      <div class="meta">Continue with the original settings: ${esc(how)}</div>
       <button class="primary" id="upGo" ${busy() ? "disabled" : ""}>📤 Continue the upload</button>`;
   } else {
     body = `<div class="row"><span class="meta">To</span><b>📺 ${esc(dest.title)}</b></div>

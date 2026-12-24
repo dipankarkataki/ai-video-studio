@@ -177,7 +177,8 @@ def test_removed_or_disabled_lesson_ends_trial_without_exposures(studio, store, 
     prefs.save({"AUTONOMY_LEARNING": True})
     applied = playbook.promote_trial("profile", "trial", "pacing", "Use shorter pauses.", "Evidence", shape="both")
     store.create(self_learn.TABLE, record_id="trial", source=self_learn.SOURCE, category="yt", title="Trial",
-                 status="active", eval_json={"channel": "yt", "profile": "profile", "kind": "playbook", "applied": applied})
+                 description="A trial superseded by its creator", status="active",
+                 eval_json={"channel": "yt", "profile": "profile", "kind": "playbook", "applied": applied})
     learner = self_learn.SelfLearningController(store)
     if remove:
         playbook.remove("profile", "trial")

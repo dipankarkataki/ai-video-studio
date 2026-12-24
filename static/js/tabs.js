@@ -69,7 +69,7 @@ function tabOverview() {
   const main = d.kind === "series" && (d.stage !== "done" || d.series.full_video === "skipped") ? renderParts() : STEP_SCREEN()();
   // full width when it needs you; otherwise in the side column (the main column can be very narrow)
   const needsAmount = d.spend_gate && (d.spend_gate.approved_usd === null || d.spend_gate.blocked);
-  return `${paidStepCard()}${needsAmount ? approvalCard() : ""}<div class="two-col"><div>${advisorCard()}${planCard()}${["script", "voice"].includes(d.stage) ? impactCard() : ""}${main}</div>
+  return `${paidStepCard() + (needsAmount ? approvalCard() : "")}<div class="two-col"><div>${advisorCard()}${planCard()}${["script", "voice"].includes(d.stage) ? impactCard() : ""}${main}</div>
     <div class="side-col">${needsAmount ? "" : approvalCard()}${pipelineCard()}${detailsCard()}${d.kind === "series" || d.part_of || d.stage === "done" ? "" : bumperCard()}${estimateCard()}${storageCard()}</div></div>`;
 }
 

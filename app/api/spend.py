@@ -130,7 +130,8 @@ def paid_steps_approve(slug: str, body: StepApproval):
         from app import pipeline
         token = costs.autonomy_spend.set(True)       # it stays the studio's own work: every paid call is still checked
         try:
-            out["resumed"] = pipeline.resume(slug, paid=True)
+            # the step that waited, not the stage's first step: research already approved is not bought again
+            out["resumed"] = pipeline.retry_paused(slug) or pipeline.resume(slug, paid=True)
         finally:
             costs.autonomy_spend.reset(token)
     return out

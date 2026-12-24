@@ -3,7 +3,7 @@
 Callers use `pipeline.<name>`; the names are re-exported here."""
 from app.pipeline.saved import Call
 from app.pipeline.jobs import (
-    requeue,
+    requeue, retry_paused,
     pause_queue,
     continue_queue,
     cancel_queued,

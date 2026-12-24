@@ -44,3 +44,9 @@ post-mortem), it may only pay for a step you approved for that video. Free work 
 Tested with faked providers in `tests/test_paid_steps.py`: refusal before dispatch, approval, amount limit, taking
 back, who may approve, concurrent calls, the unattended ceilings, job pause and resume, commissioning capacity, API.
 Not tested: the Overview card in a browser, and any live Gemini call.
+
+## Known limit
+
+A step that was stopped half-way starts again from its own beginning after your approval, like every paused step in
+the studio. If the amount ran out in the middle of a step (rather than before it), work that step had already paid
+for can be paid for again. Approving the suggested amount, which leaves room for the whole step, avoids the pause.

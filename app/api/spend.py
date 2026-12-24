@@ -130,8 +130,11 @@ def paid_steps_approve(slug: str, body: StepApproval):
         from app import pipeline
         token = costs.autonomy_spend.set(True)       # it stays the studio's own work: every paid call is still checked
         try:
-            # the step that waited, not the stage's first step: research already approved is not bought again
-            out["resumed"] = pipeline.retry_paused(slug) or pipeline.resume(slug, paid=True)
+            # Resume goes on from the checkpoint (a saved shot plan is drawn from, not bought again). Only past an
+            # approved research, where the stage has not moved yet, it would buy the research again: there the step
+            # that waited is queued as it was.
+            past = d.get("stage") == "research" and (d.get("job") or {}).get("name") != "research"
+            out["resumed"] = (pipeline.retry_paused(slug) if past else None) or pipeline.resume(slug, paid=True)
         finally:
             costs.autonomy_spend.reset(token)
     return out

@@ -222,3 +222,20 @@ def test_a_wait_on_a_video_you_made_yourself_is_shown_too(studio):
     assert paid_steps.brief(storage.load("mine"))["waiting"]["step"] == "horizon post-mortem"
     paid_steps.approve("mine", "horizon post-mortem", 1, confirm=True)
     unattended("horizon post-mortem", 0.1, "mine")
+
+
+def test_approval_past_the_first_step_of_a_stage_resumes_from_the_checkpoint(draft, monkeypatch):
+    from app import main, pipeline
+    asked = []
+    monkeypatch.setattr(pipeline, "resume", lambda slug, paid=False: asked.append(slug) or "test image")
+    monkeypatch.setattr(pipeline, "plan_and_test_image", lambda slug: costs.reserve("text", 0.2))
+    storage.update(draft, lambda d: d.update(stage="test_image"))
+    token = costs.autonomy_spend.set(True)
+    try:
+        assert jobs.submit(draft, "test image", pipeline.Call("plan_and_test_image", draft))
+    finally:
+        costs.autonomy_spend.reset(token)
+    assert settle(draft)["job"]["state"] == "paused"
+    client = TestClient(main.app, base_url="http://127.0.0.1:8000")
+    r = client.post(f"/api/projects/{draft}/paid-steps", json={"step": "test image", "max_usd": 1, "confirm": True, "resume": True})
+    assert r.json()["resumed"] == "test image" and asked == [draft]

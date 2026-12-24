@@ -239,3 +239,18 @@ def test_approval_past_the_first_step_of_a_stage_resumes_from_the_checkpoint(dra
     client = TestClient(main.app, base_url="http://127.0.0.1:8000")
     r = client.post(f"/api/projects/{draft}/paid-steps", json={"step": "test image", "max_usd": 1, "confirm": True, "resume": True})
     assert r.json()["resumed"] == "test image" and asked == [draft]
+
+
+def test_an_unattended_video_request_waits_for_your_yes_too(studio):
+    autonomy.set_autonomy_enabled(True)
+    storage.create_project("clip", {"settings": {}, "autonomy_job": "j"})
+    project, unattended = costs.project.set("clip"), costs.autonomy_spend.set(True)
+    step = costs.step.set("videos")
+    try:
+        with pytest.raises(BudgetStop, match="not been approved"):
+            costs.open_request("veo", 1.0, request_type="clip", attempt=1, shot="1a", fingerprint="f")
+        assert not costs.video_requests()
+    finally:
+        costs.step.reset(step)
+        costs.autonomy_spend.reset(unattended)
+        costs.project.reset(project)

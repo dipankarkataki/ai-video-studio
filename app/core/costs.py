@@ -672,6 +672,8 @@ def open_request(model: str, est_usd: float, *, request_type: str, attempt: int,
     with _locked():
         if blocking(project.get() or "other", shot, fingerprint):
             return None
+        from app.studio.autonomy import guard_spend
+        guard_spend(est_usd)
         _check(limits, est_usd, est_usd, video)
         req = {"request_id": uuid.uuid4().hex[:16], "request_type": request_type, "attempt": attempt, "shot": shot,
                "fingerprint": fingerprint, "provider": "google", "est_usd": round(est_usd, 6), "operation_id": None}

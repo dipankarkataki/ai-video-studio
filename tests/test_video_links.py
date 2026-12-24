@@ -120,14 +120,14 @@ def test_a_video_can_belong_to_one_project_and_reviews_never_run_alone(world, mo
         assert growth.run_reviews(0) == "0 of 0 videos reviewed"
 
 
-def test_nothing_but_the_review_button_can_start_a_review():
+def test_only_the_review_button_and_horizon_tracker_can_start_a_review():
     root = growth.__file__.rsplit("/", 2)[0]
     callers = []
     for folder, _, files in os.walk(root):
         for f in (x for x in files if x.endswith(".py")):
             text = open(os.path.join(folder, f), encoding="utf-8").read()
             callers += [f"{f}:{name}" for name in ("postmortem(", "run_reviews(") if name in text.replace("def " + name, "")]
-    assert sorted(callers) == ["grow.py:run_reviews(", "growth.py:postmortem("]
+    assert sorted(callers) == ["grow.py:run_reviews(", "growth.py:postmortem(", "horizons.py:postmortem("]
 
 
 def test_a_video_changed_after_upload_is_not_mapped_to_scenes(world):

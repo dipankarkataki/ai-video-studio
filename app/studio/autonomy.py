@@ -57,6 +57,11 @@ def require_enabled() -> None:
 
 
 def guard_spend(slug: Optional[str], need: float) -> None:
+    if costs.autonomy_spend.get():
+        if not is_autonomy_enabled():
+            raise NeedsYou("Unattended work is disabled in Settings.")
+        AutonomyPolicy.current().check_spend(need)
+        return
     if not slug or slug == "other":
         return
     try:

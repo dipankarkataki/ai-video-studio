@@ -34,6 +34,7 @@ project: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("project
 step: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("step", default=None)
 # true inside work the studio started by itself (automatic resume); it follows jobs and agents into their threads
 automatic: contextvars.ContextVar[bool] = contextvars.ContextVar("automatic", default=False)
+autonomy_spend: contextvars.ContextVar[bool] = contextvars.ContextVar("autonomy_spend", default=False)
 
 DIR = config.ROOT / "workspace" / "costs"
 

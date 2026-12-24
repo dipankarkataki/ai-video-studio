@@ -25,6 +25,7 @@ from app.studio import channels, genres, prefs, storage, youtube
 UPLOAD_URL = "https://www.googleapis.com/upload/youtube/v3/videos"
 THUMB_URL = "https://www.googleapis.com/upload/youtube/v3/thumbnails/set"
 CAPTIONS_URL = "https://www.googleapis.com/upload/youtube/v3/captions"
+VIDEO_URL = f"{youtube.DATA_API}/videos"
 CHUNK = 8 * 1024 * 1024
 CATEGORIES = {"film": "1", "animation": "1", "music": "10", "pets": "15", "sports": "17", "travel": "19", "gaming": "20",
               "people": "22", "blogs": "22", "comedy": "23", "entertainment": "24", "news": "25", "howto": "26",
@@ -53,6 +54,56 @@ def fit_tags(tags: Optional[list]) -> list:
 def _plain(text: str) -> str:
     """YouTube refuses < and > in a title or description."""
     return text.replace("<", "‹").replace(">", "›")
+
+
+def _packaging_snippet(channel: str, video_id: str) -> tuple:
+    if not prefs.value("YOUTUBE_PACKAGING_EDITS"):
+        raise RuntimeError("Remote YouTube packaging edits are disabled in Settings")
+    if not channel or not video_id:
+        raise ValueError("An explicit channel and video ID are required")
+    headers = {"Authorization": f"Bearer {youtube._access(channel)}"}
+    response = requests.get(VIDEO_URL, params={"part": "snippet", "id": video_id}, headers=headers, timeout=30)
+    if response.status_code != 200:
+        raise RuntimeError(f"YouTube video lookup failed ({response.status_code}): {_err(response)}")
+    for item in response.json().get("items", []):
+        if item.get("id") == video_id and item.get("snippet", {}).get("channelId") == channel:
+            return headers, item["snippet"]
+    raise ValueError("The video does not belong to the requested YouTube channel")
+
+
+def update_video_metadata(channel: str, video_id: str, *, title: Optional[str] = None,
+                          description: Optional[str] = None, tags: Optional[list] = None) -> dict:
+    if title is description is tags is None:
+        raise ValueError("Specify at least one packaging field")
+    if title is not None and not title.strip():
+        raise ValueError("The title cannot be empty")
+    headers, existing = _packaging_snippet(channel, video_id)
+    snippet = {k: existing[k] for k in ("title", "description", "tags", "categoryId", "defaultLanguage",
+                                       "defaultAudioLanguage") if k in existing}
+    if title is not None:
+        snippet["title"] = _plain(title.strip()[:100])
+    if description is not None:
+        snippet["description"] = _plain(description[:5000])
+    if tags is not None:
+        snippet["tags"] = fit_tags(tags)
+    response = requests.put(VIDEO_URL, params={"part": "snippet"}, json={"id": video_id, "snippet": snippet},
+                            headers=headers, timeout=30)
+    if response.status_code != 200:
+        raise RuntimeError(f"YouTube metadata update failed ({response.status_code}): {_err(response)}")
+    return response.json()
+
+
+def set_video_thumbnail(channel: str, video_id: str, thumbnail_path: Path) -> dict:
+    path = Path(thumbnail_path)
+    mime = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}.get(path.suffix.lower())
+    if not mime or not path.is_file() or not 0 < path.stat().st_size <= 2_000_000:
+        raise ValueError("Choose a JPG or PNG thumbnail up to 2 MB")
+    headers, _ = _packaging_snippet(channel, video_id)
+    response = requests.post(THUMB_URL, params={"videoId": video_id}, data=path.read_bytes(),
+                             headers={**headers, "Content-Type": mime}, timeout=30)
+    if response.status_code != 200:
+        raise RuntimeError(f"YouTube thumbnail update failed ({response.status_code}): {_err(response)}")
+    return response.json()
 
 
 def destination(d: dict) -> Optional[dict]:

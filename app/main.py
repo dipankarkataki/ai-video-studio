@@ -99,7 +99,7 @@ def _start_autopilot() -> None:
     import threading
     import time as _t
 
-    from app.studio import growth
+    from app.studio import autonomy, growth
 
     def loop():
         _t.sleep(120)                       # let the studio start first
@@ -107,6 +107,9 @@ def _start_autopilot() -> None:
         while True:      # a background task (listed on Runs & queue while it works; quiet when nothing was due)
             tasks.submit("autopilot", "Growth autopilot: sync, analysis, demand map", lambda say: growth.autopilot_tick(),
                          key="autopilot", link="#grow", quiet=True)
+            if autonomy.is_autonomy_enabled():
+                tasks.submit("measurement", "Ingest public signals and capture YouTube horizons",
+                             lambda say: growth.measurement_tick(), key="measurement", link="#grow", quiet=True)
             _t.sleep(3 * 3600)
     threading.Thread(target=loop, daemon=True, name="growth-autopilot").start()
 

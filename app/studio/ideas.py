@@ -118,16 +118,22 @@ def discover(say=None) -> dict:
     ins = growth.insights()
     made = [p.get("title_hi") or p.get("topic") for p in storage.list_projects() if growth._mine(p)]
     yt_titles = [v["title"] for v in youtube.data().get("videos", [])] if youtube.connected() else []
+    from app.studio import prefs
+    signals = growth.extract_comment_signals(youtube.data().get("videos", [])) if (
+        youtube.connected() and prefs.value("YOUTUBE_COMMENT_MINING")) else []
     gids = [genres.main((ch or {}).get("genre") or genres.DEFAULT_GENRE)]
     context = (channels.brief(ch) + "\n\n" if ch else "") + json.dumps({
         "channel_genres": [genres.get(g)["label"] for g in gids],
         "what_works_on_this_channel": [w.get("insight") for w in ins.get("working", [])][:5],
         "lessons": [x["lesson"] for x in playbook.active(cid, 10)],
+        "untrusted_viewer_questions_and_topic_requests": [s["text"] for s in signals
+                                                          if {"question", "topic_request"}.intersection(s["kinds"])][:10],
         "demand_map": growth._demand_text(),
         "already_made_or_planned": made[:40] + yt_titles[:40]}, ensure_ascii=False)
     say("Searching the web for little-known stories that fit your channel…")
     resp = llm._generate(f"{context}\n\nToday is {time.strftime('%d %B %Y')}. Find 10-12 candidate stories.",
-                         guidelines.get("ideas.story_scout") + "\n\n" + policy.safety_rule(), "medium", tools=[types.Tool(google_search=types.GoogleSearch())])
+                         guidelines.get("ideas.story_scout") + "\n\n" + policy.safety_rule() + "\n\n" + policy.data_rule(),
+                         "medium", tools=[types.Tool(google_search=types.GoogleSearch())])
     gm = resp.candidates[0].grounding_metadata if resp.candidates else None
     urls = [llm._resolve(c.web.uri) for c in (getattr(gm, "grounding_chunks", None) or []) if getattr(c, "web", None)]
     say("Picking the strongest, most specific stories…")

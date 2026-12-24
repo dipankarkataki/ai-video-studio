@@ -113,6 +113,18 @@ def test_feed_refuses_non_https_or_private_dns(monkeypatch):
         ingestion._fetch("https://example.org")
 
 
+def test_youtube_utc_timestamp_works_with_python_310_iso_parser(monkeypatch):
+    class LegacyDatetime:
+        @staticmethod
+        def fromisoformat(value):
+            if value.endswith("Z"):
+                raise ValueError("trailing Z not supported")
+            return datetime.fromisoformat(value)
+
+    monkeypatch.setattr(ingestion, "datetime", LegacyDatetime)
+    assert ingestion.timestamp("2026-01-01T00:00:00Z") == datetime(2026, 1, 1, tzinfo=timezone.utc).timestamp()
+
+
 def test_horizons_capture_once_only_in_window_and_run_guarded_review(studio, tmp_path, monkeypatch):
     tracker = horizons.HorizonTracker(AutonomyStore(tmp_path / "phase2.db"))
     published = datetime(2026, 1, 1, tzinfo=timezone.utc)

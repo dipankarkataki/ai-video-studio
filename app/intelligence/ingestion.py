@@ -28,6 +28,8 @@ def timestamp(value) -> float:
         return 0.0
     if isinstance(value, (int, float)):
         return float(value)
+    if isinstance(value, str) and value.endswith("Z"):
+        value = value[:-1] + "+00:00"
     for parse in (datetime.fromisoformat, parsedate_to_datetime):
         try:
             dt = parse(value)

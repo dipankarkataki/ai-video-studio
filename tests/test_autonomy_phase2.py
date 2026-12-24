@@ -154,6 +154,33 @@ def test_horizons_capture_once_only_in_window_and_run_guarded_review(studio, tmp
     assert checked == [168]
 
 
+def test_measurement_captures_links_from_every_profile_on_shared_channel(studio, monkeypatch):
+    from app.intelligence import experiments
+    from app.studio import channels
+
+    profiles = [{"id": "first"}, {"id": "second"}, {"id": "other"}]
+    monkeypatch.setattr(channels, "list_all", lambda: profiles)
+    monkeypatch.setattr(growth, "yt_for", lambda cid: "other-yt" if cid == "other" else "shared")
+    monkeypatch.setattr(youtube, "connected", lambda: growth.studio_channel() != "other")
+    monkeypatch.setattr(youtube, "data", lambda: {"channel": {"id": "shared"}, "synced_at": datetime.now().timestamp(),
+                                                "videos": [{"id": v} for v in ("one", "two", "excluded", "ambiguous")]})
+    for cid, video in (("first", "one"), ("second", "two"), ("other", "excluded"),
+                       ("first", "ambiguous"), ("second", "ambiguous")):
+        storage.create_project(f"{cid}-{video}", {"topic": video, "youtube_id": video, "settings": {"channel_id": cid}})
+    captured = []
+    monkeypatch.setattr(horizons, "HorizonTracker", lambda: SimpleNamespace(
+        needs_sync=lambda data: False, capture=lambda data, links: captured.append(links), store=None,
+        postmortems=lambda channel: None))
+    monkeypatch.setattr(ingestion.IngestionService, "configured", lambda: SimpleNamespace(
+        channel=lambda: None, public_sources=lambda: None))
+    monkeypatch.setattr(experiments, "record_horizons", lambda *a, **k: None)
+    monkeypatch.setattr(experiments, "rotate_enrolled", lambda *a, **k: None)
+    monkeypatch.setattr(autonomy, "learn_from_measurement", lambda *a: None)
+    autonomy.set_autonomy_enabled(True)
+    growth.measurement_tick()
+    assert captured == [{"one": "first-one", "two": "second-two"}]
+
+
 @pytest.mark.parametrize("reserved", [False, True])
 def test_blocked_horizon_review_is_only_retried_without_a_reservation(studio, tmp_path, monkeypatch, reserved):
     from app.core.errors import BudgetStop

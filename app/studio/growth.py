@@ -136,11 +136,12 @@ def _project_titles(d: dict) -> List[str]:
                         d.get("topic")] if t]
 
 
-def _owned() -> List[dict]:
+def _owned(profiles=None) -> List[dict]:
     """The full records of this profile's videos (all videos when no profile is in scope)."""
     out = []
     for p in storage.list_projects():
-        if _mine(p) and p.get("kind") != "series":
+        mine = _mine(p) if profiles is None else p.get("channel_id") in profiles
+        if mine and p.get("kind") != "series":
             try:
                 out.append(storage.load(p["slug"]))
             except FileNotFoundError:
@@ -159,13 +160,13 @@ def _joined_part(d: dict) -> bool:
         return True
 
 
-def link_projects() -> Dict[str, str]:
+def link_projects(profiles=None) -> Dict[str, str]:
     """{youtube video id: project slug}, only links that are CERTAIN: saved by the studio's own upload or chosen by the
     creator, for a video of this profile that is on this profile's channel. Reads only - nothing is guessed or written.
     Two projects claiming the same video link neither."""
     vids = {v["id"] for v in youtube.data().get("videos", [])}
     claims: Dict[str, List[str]] = {}
-    for d in _owned():
+    for d in _owned(profiles):
         if d.get("youtube_id") in vids:
             claims.setdefault(d["youtube_id"], []).append(d["slug"])
     return {vid: slugs[0] for vid, slugs in claims.items() if len(slugs) == 1}
@@ -1046,6 +1047,10 @@ def measurement_tick() -> None:
         return
     ingest, tracker = IngestionService.configured(), HorizonTracker()
     profiles = [p["id"] for p in channels.list_all() if yt_for(p["id"])] or [None]
+    linked_profiles = {}
+    for cid in profiles:
+        if cid is not None:
+            linked_profiles.setdefault(yt_for(cid), set()).add(cid)
     measured = set()
     for cid in profiles:
         if not autonomy.is_autonomy_enabled():
@@ -1068,7 +1073,7 @@ def measurement_tick() -> None:
             if not channel:
                 continue
             measured.add(channel)
-            tracker.capture(data, link_projects())
+            tracker.capture(data, link_projects(linked_profiles.get(channel)))
             record_horizons(channel, store=tracker.store)
             try:
                 if not provider_health.blocked("Gemini"):

@@ -190,3 +190,35 @@ def test_approve_and_continue_resumes_as_the_studios_own_work(draft, monkeypatch
     r = client.post(f"/api/projects/{draft}/paid-steps", json={"step": "images", "max_usd": 1, "confirm": True, "resume": True})
     assert r.status_code == 200 and r.json()["resumed"] == "images"
     assert seen == [(True, True)]
+
+
+def test_approval_continues_the_step_that_waited_not_the_stage_before_it(draft, monkeypatch):
+    from app import main, pipeline
+    ran = []
+    monkeypatch.setattr(pipeline, "run_research", lambda slug: ran.append("research"))
+    monkeypatch.setattr(pipeline, "write_script", lambda slug: (costs.reserve("text", 0.2), ran.append("script")))
+    storage.update(draft, lambda d: d.update(stage="research"))          # research approved: the stage moves with the script
+    token = costs.autonomy_spend.set(True)
+    try:
+        assert jobs.submit(draft, "script", pipeline.Call("write_script", draft))
+    finally:
+        costs.autonomy_spend.reset(token)
+    assert settle(draft)["job"]["state"] == "paused" and ran == []
+    client = TestClient(main.app, base_url="http://127.0.0.1:8000")
+    r = client.post(f"/api/projects/{draft}/paid-steps", json={"step": "script", "max_usd": 1, "confirm": True, "resume": True})
+    assert r.status_code == 200 and r.json()["resumed"] == "script"
+    d = settle(draft)
+    assert ran == ["script"] and d["job"]["state"] == "done" and not d.get("saved_queue")
+    assert [e["step"] for e in costs.entries()] == ["script"]
+
+
+def test_a_wait_on_a_video_you_made_yourself_is_shown_too(studio):
+    autonomy.set_autonomy_enabled(True)
+    prefs.save({"AUTONOMY_DAILY_USD": 50, "AUTONOMY_MONTHLY_USD": 50, "BUDGET_STOP": False})
+    storage.create_project("mine", {"settings": {}, "stage": "done"})
+    assert paid_steps.brief(storage.load("mine")) is None
+    with pytest.raises(BudgetStop):
+        unattended("horizon post-mortem", 0.1, "mine")
+    assert paid_steps.brief(storage.load("mine"))["waiting"]["step"] == "horizon post-mortem"
+    paid_steps.approve("mine", "horizon post-mortem", 1, confirm=True)
+    unattended("horizon post-mortem", 0.1, "mine")

@@ -83,7 +83,7 @@ function paidStepCard() {
   const w = data.paid_steps?.waiting;
   if (!w) return "";
   return html`<div class="card warn" id="paidStep" style="margin-bottom:16px"><b>🔒 A paid step waits for your approval</b>
-    <p class="meta">The studio made this video by itself and stopped before paying for <b>${w.step}</b>
+    <p class="meta">The studio's own work on this video stopped before paying for <b>${w.step}</b>
       (the next call could cost up to ${money(w.need)}). Nothing was sent. Free work is not held back.</p>
     <label for="paidStepAmount">Most the step "${w.step}" may cost for this video in total (US$)</label>
     <div class="row" style="flex-wrap:wrap"><input id="paidStepAmount" type="number" min="0" step="0.5" inputmode="decimal" style="max-width:140px">

@@ -117,8 +117,9 @@ def status(slug: str) -> dict:
 
 
 def brief(d: dict) -> Optional[dict]:
-    """Cheap enough to send with every refresh: only for videos the studio makes by itself."""
-    if not d.get("autonomy_job"):
-        return None
+    """Cheap enough to send with every refresh: for videos the studio makes by itself, and any video on which its
+    own work (a horizon post-mortem) waits."""
     w = waiting(d)
+    if not w and not d.get("autonomy_job"):
+        return None
     return {"waiting": w and {"step": w["step"], "need": w["need"]}}

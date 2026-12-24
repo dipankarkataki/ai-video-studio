@@ -9,7 +9,7 @@ from app.api.deps import _load
 from app.core import costs
 from app.studio import cost_review as cost_review_mod
 from app.studio import preflight
-from app.studio import series, spend_approval
+from app.studio import paid_steps, series, spend_approval
 from app.studio import prefs
 
 router = APIRouter()
@@ -106,6 +106,38 @@ def budget_approve(slug: str, body: Approval):
     """Approve, change or cancel the most a video may cost. Only the creator's own click comes here."""
     _load(slug)
     return _only_you(lambda: spend_approval.approve(slug, body.max_usd, body.confirm))
+
+
+class StepApproval(BaseModel):
+    step: str
+    max_usd: Optional[float] = None      # the most this step may cost for this video; null = take the approval back
+    confirm: bool = False
+    resume: bool = False                 # go on from the checkpoint right away, still held to the approved amount
+
+
+@router.get("/api/projects/{slug}/paid-steps")
+def paid_steps_status(slug: str):
+    _load(slug)
+    return paid_steps.status(slug)
+
+
+@router.post("/api/projects/{slug}/paid-steps")
+def paid_steps_approve(slug: str, body: StepApproval):
+    """Approve one paid step of unattended work on a video. Only the creator's own click comes here."""
+    d = _load(slug)
+    out = _only_you(lambda: paid_steps.approve(slug, body.step, body.max_usd, body.confirm))
+    if body.resume and body.max_usd is not None and d.get("autonomy_job") and (d.get("job") or {}).get("state") == "paused":
+        from app import pipeline
+        token = costs.autonomy_spend.set(True)       # it stays the studio's own work: every paid call is still checked
+        try:
+            # Resume goes on from the checkpoint (a saved shot plan is drawn from, not bought again). Only past an
+            # approved research, where the stage has not moved yet, it would buy the research again: there the step
+            # that waited is queued as it was.
+            past = d.get("stage") == "research" and (d.get("job") or {}).get("name") != "research"
+            out["resumed"] = (pipeline.retry_paused(slug) if past else None) or pipeline.resume(slug, paid=True)
+        finally:
+            costs.autonomy_spend.reset(token)
+    return out
 
 
 @router.get("/api/estimate/new")

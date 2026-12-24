@@ -7,7 +7,7 @@ import pytest
 from app.core import costs
 from app.db.autonomy import AutonomyStore
 from app.intelligence import horizons, ingestion
-from app.studio import autonomy, growth, prefs, storage, uploader, youtube
+from app.studio import autonomy, growth, paid_steps, prefs, storage, uploader, youtube
 
 
 def test_comments_sync_samples_public_videos_without_authors(studio, tmp_path, monkeypatch):
@@ -191,6 +191,7 @@ def test_blocked_horizon_review_is_only_retried_without_a_reservation(studio, tm
     store.create("horizon_snapshots", record_id="due", channel_id="c", video_id="v", project_slug="linked",
                  horizon_hours=168, metrics_json={"avg_pct": 20, "retention": [1]}, captured_at=100)
     autonomy.set_autonomy_enabled(True)
+    paid_steps.approve("linked", "horizon post-mortem", 1, confirm=True)     # the review itself is approved
 
     def review(*args):
         if reserved:

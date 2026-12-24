@@ -64,6 +64,8 @@ def guard_spend(need: float) -> None:
     if provider_health.blocked("Gemini"):
         raise NeedsYou("Gemini is cooling down after repeated provider failures.")
     AutonomyPolicy.current().check_spend(need)
+    from app.studio import paid_steps
+    paid_steps.check(need)          # and only for a step of this video that you approved
 
 
 def _projects() -> list:
@@ -111,8 +113,11 @@ def commission_next_video(channel_id: str, store: Optional[AutonomyStore] = None
         for running in store.list(TABLE, stage=COMMISSION, status="running"):
             slug = linked.get(running["id"])
             store.finish(running, project_slug=slug, error=None if slug else "Commission interrupted; review before retrying")
+        from app.studio import paid_steps
+        # a video waiting for your yes to a paid step still holds its place: no pile of new ones behind it
         if sum(d.get("stage") != "done" and d.get("settings", {}).get("autopilot") and not d.get("autopilot_note")
-               and (d.get("job") or {}).get("state") not in ("error", "paused", "stopped") for d in current) >= rules.max_concurrent:
+               and ((d.get("job") or {}).get("state") not in ("error", "paused", "stopped") or bool(paid_steps.waiting(d)))
+               for d in current) >= rules.max_concurrent:
             return None
         pending = store.list(TABLE, stage=COMMISSION, status="queued")
         if not pending:

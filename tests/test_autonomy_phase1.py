@@ -12,7 +12,7 @@ from app.core import config, costs
 from app.core.errors import BudgetStop, NeedsYou
 from app.db.autonomy import AutonomyStore
 from app.pipeline import images, jobs, saved
-from app.studio import autonomy, channels, ideas, prefs, storage, uploader, youtube
+from app.studio import autonomy, channels, ideas, paid_steps, prefs, storage, uploader, youtube
 
 
 def test_local_store_persists_records_and_limited_job_retries(tmp_path, monkeypatch):
@@ -60,6 +60,9 @@ def test_operator_kill_switch_and_provider_reservations(studio, monkeypatch):
         autonomy.set_autonomy_enabled(True)
         monkeypatch.setattr(config, "STILLS_MODE", True)
         prefs.save({"AUTONOMY_DAILY_USD": 1, "AUTONOMY_MONTHLY_USD": 2, "BUDGET_STOP": False})
+        costs.autonomy_spend.set(False)
+        paid_steps.approve("draft", "other", 5, confirm=True)      # your yes for the step; the ceilings still hold
+        costs.autonomy_spend.set(True)
         costs.reserve("text", 0.8)
         with pytest.raises(BudgetStop, match="daily spending ceiling"):
             costs.reserve("text", 0.3)

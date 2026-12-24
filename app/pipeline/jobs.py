@@ -148,7 +148,7 @@ def submit(slug: str, name: str, fn: Callable[[], None]) -> bool:
                 if name in q:
                     q.remove(name)
                 d.setdefault("job", {}).update(name=name, state="running", message="Starting…", done=0, total=0,
-                                               error=None, warnings=None, interrupted=False, spend_id=spend.id,
+                                               error=None, warnings=None, interrupted=False, spend_id=spend.id, retry=None,
                                                updated_at=time.time())
             _active[slug] = name
             storage.update(slug, start)
@@ -185,7 +185,9 @@ def submit(slug: str, name: str, fn: Callable[[], None]) -> bool:
             tracking.run(run_id, "stopped", source="video-step", kind=name, project=slug, message=f"Paused: {e}")
             why = str(e)
             storage.update(slug, lambda d: _after_stop(d, why))
-            _set_job(slug, state="paused", interrupted=False, error=None,
+            again = ({"op": fn.op, "args": fn.args, "kwargs": fn.kwargs}
+                     if e.scope == "approval" and isinstance(fn, saved.Call) else None)
+            _set_job(slug, state="paused", interrupted=False, error=None, retry=again,
                      message=f"{e} Finished work is kept - Resume continues from here.")
             _log(slug, f"PAUSED during '{name}' by the spending limit. {e}")
         except NeedsYou as e:
@@ -241,6 +243,15 @@ def cancel_queued(slug: str, entry_id: str) -> bool:
         _unlist(slug, got["name"])
         _log(slug, f"You removed '{got['name']}' from the queue")
     return bool(got)
+
+
+def retry_paused(slug: str) -> Optional[str]:
+    """Queue the very step that waited for your approval once more (not the stage's first step). None if there is none."""
+    job = storage.load(slug).get("job") or {}
+    if job.get("state") != "paused" or not job.get("retry") or busy(slug):
+        return None
+    call = saved.rebuild(job["retry"])
+    return job["name"] if call and submit(slug, job["name"], call) else None
 
 
 def queue_of(slug: str) -> dict:

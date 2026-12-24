@@ -161,6 +161,35 @@ def test_manual_script_edit_invalidates_release_review(studio):
     assert autopilot._script_gate(storage.load("edited")) == "The current script draft needs a completed review."
 
 
+def test_saving_an_unchanged_script_keeps_its_review(studio):
+    from app.api import approvals
+
+    project = _project()
+    project["stage"] = "script"
+    project["script"] = {"title_hi": "Owl", "scenes": [{"id": 1, "narration_hi": "An owl hunts", "visual_en": "owl",
+                                                         "characters": [], "fact_ids": [], "space": "none", "words": [1]}]}
+    storage.create_project("same", project)
+    approvals.edit_script("same", approvals.ScriptEdit(title_hi="Owl", scenes=[
+        {"narration_hi": "An owl hunts", "visual_en": "owl", "characters": [], "fact_ids": []}]))
+    assert autopilot._script_gate(storage.load("same")) is None
+
+
+def test_restored_step_without_origin_flag_stays_unattended_on_commissioned_video(studio, monkeypatch):
+    from app.pipeline import jobs, saved
+
+    storage.create_project("old", _project())
+    entry = {"id": "e1", "name": "images", "priority": 1, "state": "held"}
+    seen = []
+    monkeypatch.setattr(saved, "take_waiting", lambda slug, only=None: [entry])
+    monkeypatch.setattr(saved, "rebuild", lambda e: object())
+    monkeypatch.setattr(jobs, "_still_needed", lambda slug, call: True)
+    monkeypatch.setattr(jobs, "submit", lambda slug, name, call: seen.append(costs.autonomy_spend.get()))
+    jobs.requeue("old")
+    entry["priority"] = 0
+    jobs.requeue("old")
+    assert seen == [True, False]
+
+
 def test_release_gate_passes_only_fresh_complete_verification():
     draft = _project()
     assert autopilot.evaluate_release_gate(draft) is None

@@ -91,7 +91,7 @@ def _projects() -> list:
     return projects
 
 
-def _candidate(cid: str, store: AutonomyStore) -> Optional[dict]:
+def _candidates(cid: str, store: AutonomyStore) -> list:
     from app.intelligence import predictor
     from app.studio import trends
 
@@ -108,9 +108,8 @@ def _candidate(cid: str, store: AutonomyStore) -> Optional[dict]:
                 and 0.5 <= float(video.get("minutes") or 0) <= config.VIDEO_TARGET_MIN):
             candidates.append({**detail, "features": predictor.idea_features(detail, demand)})
     if not candidates:
-        return None
-    ranked = predictor.ImpactPredictor(store).rank_ideas(growth.yt_for(cid) or cid, candidates)
-    return ranked[0]
+        return []
+    return predictor.ImpactPredictor(store).rank_ideas(growth.yt_for(cid) or cid, candidates)
 
 
 def commission_next_video(channel_id: str, store: Optional[AutonomyStore] = None) -> Optional[str]:
@@ -132,19 +131,26 @@ def commission_next_video(channel_id: str, store: Optional[AutonomyStore] = None
         if not pending:
             if not channels.get(channel_id):
                 return None
-            detail = _candidate(channel_id, store)
-            if not detail:
+            blocked = None
+            for detail in _candidates(channel_id, store):
+                minutes = float(detail["video"]["minutes"])
+                story = detail["idea"]
+                mode = detail.get("story_mode") or policy.default_mode(story["genre"], story["kind"])
+                research = policy.MODES[mode]["research"]
+                estimate = preflight.new_video(minutes, story["genre"], research)
+                need = max(estimate["remaining"][preflight.HIGH], estimate["largest_hold"])
+                try:
+                    rules.check_spend(need)
+                except BudgetStop as e:
+                    blocked = e
+                    continue
+                store.enqueue(COMMISSION, {"channel_id": channel_id, "minutes": minutes, "estimate": need},
+                              job_id=detail["id"], max_attempts=1)
+                break
+            else:
+                if blocked:
+                    raise blocked
                 return None
-            video = detail["video"]
-            minutes = float(video["minutes"])
-            story = detail["idea"]
-            mode = detail.get("story_mode") or policy.default_mode(story["genre"], story["kind"])
-            research = policy.MODES[mode]["research"]
-            estimate = preflight.new_video(minutes, story["genre"], research)
-            need = max(estimate["remaining"][preflight.HIGH], estimate["largest_hold"])
-            rules.check_spend(need)
-            store.enqueue(COMMISSION, {"channel_id": channel_id, "minutes": minutes, "estimate": need},
-                          job_id=detail["id"], max_attempts=1)
         require_enabled()
         job = store.claim(COMMISSION)
         if not job:
@@ -205,8 +211,11 @@ class AutonomyScheduler:
         for d in _projects():
             _draft(d, AutonomyPolicy.current())
         for c in channels.list_all():
-            if commission_next_video(c["id"]):
-                break
+            try:
+                if commission_next_video(c["id"]):
+                    break
+            except BudgetStop as e:
+                log.info("%s", e)
 
     def start(self) -> None:
         def loop():

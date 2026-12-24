@@ -102,6 +102,27 @@ def test_commission_respects_capacity_spend_and_rank(studio, tmp_path, monkeypat
     assert autonomy.commission_next_video("profile", store) is None
 
 
+def test_commission_skips_unaffordable_ideas_and_profiles(studio, tmp_path, monkeypatch):
+    store = AutonomyStore(tmp_path / "autonomy.db")
+    monkeypatch.setattr(config, "STILLS_MODE", True)
+    monkeypatch.setattr(channels, "get", lambda cid: {"id": cid})
+    monkeypatch.setattr(channels, "list_all", lambda: [{"id": "first"}, {"id": "second"}])
+    monkeypatch.setattr(autonomy, "AutonomyStore", lambda: store)
+    story = {"kind": "history", "genre": "history"}
+    costly = {"id": "costly", "idea": story, "video": {"minutes": 2}}
+    cheap = {"id": "cheap", "idea": story, "video": {"minutes": 1}}
+    monkeypatch.setattr(autonomy, "_candidates", lambda cid, store: [costly] if cid == "first" else [costly, cheap])
+    monkeypatch.setattr(autonomy.preflight, "new_video",
+                        lambda minutes, *a: {"remaining": [minutes] * 3, "largest_hold": 0})
+    picked = []
+    monkeypatch.setattr(ideas, "approve", lambda iid, *a, **kw: picked.append(iid) or "commissioned")
+    autonomy.set_autonomy_enabled(True)
+    prefs.save({"AUTONOMY_DAILY_USD": 1.5})
+    autonomy.AutonomyScheduler().tick()
+    assert picked == ["cheap"]
+    assert store.get("autonomy_jobs", "costly") is None
+
+
 def _project():
     return {"topic": "An owl", "stage": "done", "autonomy_job": "draft",
             "settings": {"story_mode": "factual", "autopilot": True},

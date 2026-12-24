@@ -95,7 +95,7 @@ def _start_revive() -> None:
 
 
 def _start_autopilot() -> None:
-    """Growth autopilot: while YouTube is connected, sync daily and re-analyse weekly (or after a new upload)."""
+    """Growth autopilot: while YouTube is connected, sync daily. Paid analysis and the demand map wait for you."""
     import threading
     import time as _t
 
@@ -106,7 +106,7 @@ def _start_autopilot() -> None:
         _t.sleep(120)                       # let the studio start first
         from app.core import tasks
         while True:      # a background task (listed on Runs & queue while it works; quiet when nothing was due)
-            tasks.submit("autopilot", "Growth autopilot: sync, analysis, demand map", lambda say: growth.autopilot_tick(),
+            tasks.submit("autopilot", "Growth autopilot: YouTube sync", lambda say: growth.autopilot_tick(),
                          key="autopilot", link="#grow", quiet=True)
             if autonomy.is_autonomy_enabled():
                 tasks.submit("measurement", "Ingest public signals and capture YouTube horizons",

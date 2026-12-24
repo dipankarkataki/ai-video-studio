@@ -1,5 +1,6 @@
 """Unattended work pays only for a step of a video that you approved, up to what you approved for it."""
 import importlib
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -11,7 +12,7 @@ from app.core.errors import BudgetStop
 from app import pipeline
 from app.api import autopilot, spend
 from app.pipeline import jobs, saved
-from app.studio import autonomy, paid_steps, prefs, revive, storage
+from app.studio import autonomy, growth, paid_steps, prefs, revive, storage, trends, youtube
 
 
 @pytest.fixture
@@ -335,3 +336,37 @@ def test_an_auto_resumed_chat_is_started_as_the_studios_own_work(studio, monkeyp
     monkeypatch.setattr(orchestrator, "post_message", post)
     revive.chats()
     assert stopped == ["c"]
+
+
+def test_background_growth_sync_never_buys_an_analysis(studio, monkeypatch):
+    monkeypatch.setattr(youtube, "accounts", lambda: [{"id": "a"}])
+    monkeypatch.setattr(youtube, "connected", lambda: True)
+    monkeypatch.setattr(youtube, "data", lambda: {"synced_at": 0, "videos": [{"published": "2026-01-01"}]})
+    synced = []
+    monkeypatch.setattr(youtube, "sync", lambda *a: synced.append(True))
+    monkeypatch.setattr(growth, "analyze", lambda *a: pytest.fail("paid analysis"))
+    monkeypatch.setattr(trends, "scan", lambda *a: pytest.fail("paid demand map"))
+    assert "synced" in growth.autopilot_tick() and synced
+
+
+def test_background_voice_refresh_does_not_pay_to_rate_voices(studio, tmp_path, monkeypatch):
+    from app.ai import llm, voices
+
+    voice = {"id": "v", "name": "v", "gender": "male", "pitch": "low", "age": 40, "persona": "", "description": "deep"}
+    monkeypatch.setattr(voices, "CACHE", tmp_path / "voices.json")
+    monkeypatch.setattr(voices, "_data", None)
+    monkeypatch.setattr(voices, "_fetch", lambda: [dict(voice)])
+    asked = []
+
+    def rate(*a, **k):
+        costs.reserve("text", 0.01)
+        asked.append(True)
+        return {"voices": [{"id": "v", "trait": "deep", "fit": {"horror": 9}}]}
+
+    monkeypatch.setattr(llm, "_json", rate)
+    thread = threading.Thread(target=voices._safe_refresh)
+    thread.start()
+    thread.join(30)
+    assert not asked and voices.data()["voices"][0]["estimated"]
+    voices.refresh(force=True)                                   # your own refresh rates them
+    assert asked and voices.data()["voices"][0]["fit"] == {"horror": 9}

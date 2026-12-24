@@ -5,6 +5,7 @@ approve buttons, and once per video presses "Find similar" for sound effects tha
 finished video: when the review copy is ready it switches itself off and the creator approves it. It stops and says why (autopilot_note) when a person is needed:
 a failed or stopped step (nothing advances), thin research, a safety/facts/YouTube-policy finding, missing pictures,
 paid AI video, a broken review copy, or a passed monthly budget. It never uploads to YouTube."""
+import threading
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException
@@ -19,6 +20,7 @@ from app.studio import missing_sounds, part_labels
 from app.studio import autonomy, policy, prefs, series, storage
 
 router = APIRouter()
+_sound_search = threading.Lock()
 log = logs.get("autopilot")
 
 SERIOUS = ("safety", "facts", "youtube_policy")
@@ -161,7 +163,8 @@ def _finished(slug: str, d: dict) -> None:
 
 def search_sounds(slug: str, wanted: list) -> None:
     try:
-        storage.log(slug, "Autopilot, missing sounds: " + missing_sounds.find_similar(wanted))
+        with _sound_search:     # one at a time: what one video finds is not looked up again for another
+            storage.log(slug, "Autopilot, missing sounds: " + missing_sounds.find_similar(wanted))
     except Exception as e:  # noqa: BLE001 - a sound effect never holds up the video
         storage.log(slug, f"Autopilot could not search for the missing sounds: {str(e)[:150]}")
 

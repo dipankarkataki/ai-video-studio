@@ -431,3 +431,21 @@ def test_approving_the_sound_search_searches_instead_of_redoing_the_stage(studio
     spend.paid_steps_approve("mine", spend.StepApproval(step="sounds", max_usd=1, confirm=True, resume=True))
     settle("mine")
     assert searched == [["owl"]]
+
+
+def test_parts_waiting_for_the_same_sound_search_it_once(studio, monkeypatch):
+    searched, filled = [], []
+
+    def find(wanted):
+        if not filled:
+            time.sleep(0.2)
+            searched.append(wanted)
+            filled.append(True)
+        return "Found"
+
+    monkeypatch.setattr(missing_sounds, "find_similar", find)
+    for slug in ("a", "b"):
+        storage.create_project(slug, {"settings": {}})
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(lambda slug: autopilot.search_sounds(slug, ["owl"]), ("a", "b")))
+    assert searched == [["owl"]]

@@ -35,6 +35,7 @@ import requests
 
 from app.core import logs
 from app.core.config import ROOT
+from app.studio import prefs
 
 DIR = ROOT / "workspace" / "youtube"
 SCOPES = ["https://www.googleapis.com/auth/youtube.readonly",
@@ -43,6 +44,7 @@ SCOPES = ["https://www.googleapis.com/auth/youtube.readonly",
           "https://www.googleapis.com/auth/yt-analytics-monetary.readonly"]   # read the revenue reports (Earnings page)
 UPLOAD_SCOPE = SCOPES[2]
 MONEY_SCOPE = SCOPES[3]
+CAPTIONS_SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl"
 AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"  # noqa: S105 - a public endpoint, not a secret
 REVOKE = "https://oauth2.googleapis.com/revoke"
@@ -171,7 +173,8 @@ def auth_url(redirect_uri: str, channel_id: Optional[str] = None) -> str:
     _pending[state] = {"verifier": verifier, "redirect": redirect_uri, "client": c, "at": now}
     return AUTH + "?" + urlencode({
         "client_id": c["client_id"], "redirect_uri": redirect_uri, "response_type": "code",
-        "scope": " ".join(SCOPES), "access_type": "offline", "prompt": "consent select_account",
+        "scope": " ".join([*SCOPES, CAPTIONS_SCOPE] if prefs.value("YOUTUBE_CAPTIONS") else SCOPES),
+        "access_type": "offline", "prompt": "consent select_account",
         "include_granted_scopes": "true",
         "state": state, "code_challenge": challenge, "code_challenge_method": "S256"})
 
@@ -221,6 +224,7 @@ def accounts() -> List[dict]:
         if t.get("refresh_token"):
             out.append({"id": t.get("channel_id"), "title": t.get("title"), "thumb": t.get("thumb"),
                         "can_upload": UPLOAD_SCOPE in (t.get("scope") or ""), "primary": t.get("channel_id") == primary,
+                        "can_caption": CAPTIONS_SCOPE in (t.get("scope") or "").split(),
                         "needs_reconnect": bool(t.get("needs_reconnect"))})
     return out
 

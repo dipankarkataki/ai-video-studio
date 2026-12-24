@@ -157,6 +157,9 @@ def submit(slug: str, name: str, fn: Callable[[], None]) -> bool:
         tracking.run(run_id, "running", source="video-step", kind=name, project=slug)
         try:
             d_ = storage.load(slug)
+            if d_.get("autonomy_job") and name != "upload":
+                from app.studio.autonomy import require_enabled
+                require_enabled()
             with frame.use(frame.of(d_)), language.using(language.of_settings(d_.get("settings"))):   # EN: its language
                 fn()
             cancel.check()        # stopped during the last call: report it as stopped, not finished
@@ -242,7 +245,7 @@ def queue_of(slug: str) -> dict:
 
 def requeue(slug: str, only: Optional[set] = None) -> List[str]:
     """After a restart: queue the saved steps that never started. Each is taken out of the saved queue first, so it
-    runs once. A step that could not be saved as data (or an upload) is dropped, and said so."""
+    runs once. A step that could not be saved as data is dropped, and said so."""
     done = []
     for e in saved.take_waiting(slug, only):
         call = saved.rebuild(e)

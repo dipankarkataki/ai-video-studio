@@ -351,6 +351,20 @@ def _month_state() -> tuple:
     return total, bad
 
 
+def autonomy_room(daily_cap: float, monthly_cap: float, need: float = 0.0) -> None:
+    """Count paid calls and outstanding holds against unattended ceilings, even with BUDGET_STOP off."""
+    with _locked():
+        monthly, bad = _month_state()
+        if bad:
+            raise BudgetStop("ledger", "Unattended work stopped because the spending record is unreadable.")
+        today = time.strftime("%Y-%m-%d")
+        daily = sum(e["usd"] for e in entries(time.strftime("%Y-%m"))
+                    if time.strftime("%Y-%m-%d", time.localtime(e["at"])) == today)
+        for name, used, cap in (("daily", daily, daily_cap), ("monthly", monthly, monthly_cap)):
+            if cap <= 0 or used >= cap or used + need > cap + EPSILON:
+                raise BudgetStop("autonomy", f"Unattended work could exceed the {name} spending ceiling of ${cap:.2f}.")
+
+
 def _held(job_id: str = "") -> float:
     """What is counted for calls with no known outcome yet (still running, or the answer was lost)."""
     return sum(e.get("usd", 0.0) for e in entries(None if job_id else time.strftime("%Y-%m"))
@@ -536,6 +550,8 @@ def reserve(model: str, usd: float, *, agent_usd: Optional[float] = None, note: 
     limits = _limits()
     video = video_of(project.get()) if limits[0] else ""
     with _locked():
+        from app.studio.autonomy import guard_spend
+        guard_spend(project.get(), usd)
         _check(limits, usd, usd if agent_usd is None else agent_usd, video)
         hid = uuid.uuid4().hex[:16]
         meters = _current()

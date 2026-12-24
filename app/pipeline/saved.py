@@ -12,8 +12,9 @@ from typing import List, Optional
 
 from app.studio import storage
 
-# only these may be started again from a saved entry: never an upload, and nothing outside the studio's own steps
+# Only studio steps may be rebuilt. The upload wrapper rechecks the approved destination and release state.
 MODULES = ("app.pipeline", "app.pipeline.shorts", "app.studio.series", "app.studio.speech_check")
+UPLOAD = "app.studio.uploader:run_upload"
 
 
 class Call:
@@ -23,7 +24,7 @@ class Call:
         if ":" not in op:
             op = f"app.pipeline:{op}"
         module, _, name = op.partition(":")
-        if module not in MODULES or not name.isidentifier() or name.startswith("_"):
+        if op != UPLOAD and (module not in MODULES or not name.isidentifier() or name.startswith("_")):
             raise ValueError(f"Not a step that can be queued: {op}")
         self.op, self.args, self.kwargs = op, list(args), dict(kwargs)
 

@@ -283,12 +283,14 @@ def start_deep_dive(iid: str, cid: Optional[str]) -> dict:
 
 # ------------------------------------------------------------------ approve → a new video
 
-def approve(iid: str, minutes: Optional[float] = None) -> str:
+def approve(iid: str, minutes: Optional[float] = None, *, autonomy_job: str = "") -> str:
     from app.api import projects
     from app.api.schemas import NewProject
     d = get(iid)
     if not d or d.get("state") != "done":
         raise ValueError("Research the idea first")
+    if autonomy_job and (d.get("made") or d.get("profile") != growth.studio_channel()):
+        raise ValueError("This idea is already commissioned or belongs to another channel")
     if policy.refused(d.get("safety")):
         raise ValueError("This story can't be made under the studio's content rules: " + "; ".join(policy.refused(d["safety"])))
     idea, v, st, im = d["idea"], d["video"], d["story"], d["impact"]
@@ -308,8 +310,10 @@ def approve(iid: str, minutes: Optional[float] = None) -> str:
              "narration": v["narration"], "visual_rules": v["look"], "avoid": im["risks"], "next_video": "",
              "from_idea": iid, "story_mode": d.get("story_mode") or policy.default_mode(idea["genre"], idea.get("kind")),
              "safety": d.get("safety")}
-    r = projects.create(NewProject(topic=idea["title_hi"], genre=idea["genre"], duration_min=round(mins, 1),
-                                   research=idea["kind"] in ("true_incident", "history"), notes=notes[:3900],
-                                   channel_id=growth.studio_channel(), brief=brief, story_mode=brief["story_mode"]))
+    request = NewProject(topic=idea["title_hi"], genre=idea["genre"], duration_min=round(mins, 1),
+                         research=idea["kind"] in ("true_incident", "history"), notes=notes[:3900],
+                         channel_id=growth.studio_channel(), brief=brief, story_mode=brief["story_mode"],
+                         autopilot=bool(autonomy_job))
+    r = projects.create_project(request, autonomy_job=autonomy_job) if autonomy_job else projects.create(request)
     _save_detail(iid, {**d, "made": r["slug"]})
     return r["slug"]

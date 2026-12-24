@@ -174,13 +174,12 @@ def test_only_the_studios_own_steps_can_be_saved(op):
 
 
 def test_every_queued_step_in_the_app_can_be_saved():
-    """A step queued as a bare lambda is lost in a restart. Only these may be."""
-    allowed = {("app/api/grow.py", "upload")}                    # publishing is never repeated by itself
+    """A step queued as a bare lambda is lost in a restart."""
     found = set()
     for f in (ROOT / "app").rglob("*.py"):
         for name in re.findall(r"pipeline\.submit\([^\n]*?, \"?([\w ]+)\"?, lambda", f.read_text(encoding="utf-8")):
             found.add((f.relative_to(ROOT).as_posix(), name))
-    assert found == allowed, found
+    assert not found, found
     steps = json.dumps([m for f in (ROOT / "app").rglob("*.py")
                         for m in re.findall(r"pipeline\.Call\(\"([\w.:]+)\"", f.read_text(encoding="utf-8"))])
     for op in json.loads(steps):

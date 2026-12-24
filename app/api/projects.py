@@ -49,6 +49,10 @@ def plan_video(body: PlanRequest):
 
 @router.post("/api/projects")
 def create(body: NewProject):
+    return create_project(body)
+
+
+def create_project(body: NewProject, *, autonomy_job: str = ""):
     if body.approve_usd is not None:
         try:
             spend_approval.check_amount(body.approve_usd)
@@ -113,6 +117,8 @@ def create(body: NewProject):
     shot = {"look": body.look or prefs.value("VIDEO_LOOK"), "voices": body.voices or "narrator"}
     disclaimer = prefs.value("DISCLAIMER_DEFAULT") if body.disclaimer is None else bool(body.disclaimer)
     do_research = policy.MODES[mode]["research"] if body.research is None else body.research
+    if autonomy_job:
+        do_research = policy.MODES[mode]["research"]
     episode = None
     if body.continue_from:   # a next episode: continue the story, characters and look of an earlier video
         try:
@@ -130,6 +136,8 @@ def create(body: NewProject):
     if cast:
         body.notes = (body.notes.strip() + "\n\n" + characters.brief(cast)).strip()
     if body.duration_min > config.VIDEO_TARGET_MIN:  # over 15 min: made in parts of ≤ 15 min
+        if autonomy_job:
+            raise ValueError("Unattended commissioning does not support multipart videos")
         base = {"topic": body.topic.strip(), "settings": {
             "language_style": body.language_style, "language": lang, "audience": body.audience, "notes": body.notes, "voice": body.voice,
             "orientation": orientation, **shot, "pronunciations": {}, "burn_subtitles": bool(prefs.value("BURN_SUBTITLES")), "music_volume": 0.18, "title_card": True,
@@ -151,13 +159,17 @@ def create(body: NewProject):
         _record_fixes(main_slug, fixes)
         return {"slug": main_slug, "series": True}
     slug = storage.unique_slug(body.topic)
+    studio = prefs.snapshot()
+    if autonomy_job:
+        studio.update(AUTO_SCRIPT_REVIEW=True, INSPECT_PICTURES=True, REUSE_LIBRARY=False)
     storage.create_project(slug, {
         "topic": body.topic.strip(),
         "stage": "research",
+        **({"autonomy_job": autonomy_job} if autonomy_job else {}),
         "settings": {"duration_min": body.duration_min, "language_style": body.language_style, "language": lang,
                      "audience": body.audience, "notes": body.notes, "voice": body.voice, "orientation": orientation, **shot,
                      "pronunciations": {}, "burn_subtitles": bool(prefs.value("BURN_SUBTITLES")), "music_volume": 0.18,
-                     "studio": prefs.snapshot(), "story_mode": mode, "disclaimer": disclaimer, "autopilot": body.autopilot,
+                     "studio": studio, "story_mode": mode, "disclaimer": disclaimer, "autopilot": body.autopilot,
                      "intro_mode": _intro_mode(ch),
                      "outro_mode": "channel" if ch and ch.get("outro") else "default",
                      "genre": body.genre, "art_style": art_styles.known(body.art_style), "ambience_volume": g["bed"], "channel_id": ch["id"] if ch else None,

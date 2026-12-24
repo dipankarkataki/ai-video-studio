@@ -220,6 +220,9 @@ def review_script(slug: str) -> None:
     storage.update(slug, lambda x: x.__setitem__("review", {"version": d.get("script_version"), "at": time.time(),
                                                            "summary": r.get("summary", ""), "round": rounds,
                                                            "issues": issues,
+                                                           **({"release_issues": [i for i in r["issues"] if i.get("category")
+                                                               in ("safety", "facts", "youtube_policy")]}
+                                                              if d.get("autonomy_job") and "issues" in r else {}),
                                                            "impact": impact,
                                                            "flags": r.get("flags") or [],
                                                            **({"structure": r["structure"]} if r.get("structure") else {})}))

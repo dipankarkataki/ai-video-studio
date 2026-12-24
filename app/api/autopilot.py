@@ -16,7 +16,7 @@ from app.api.deps import _busy, _load
 from app.core import cancel, config, costs, logs
 from app.pipeline import jobs
 from app.studio import missing_sounds, part_labels
-from app.studio import prefs, series, storage
+from app.studio import autonomy, policy, prefs, series, storage
 
 router = APIRouter()
 log = logs.get("autopilot")
@@ -31,9 +31,59 @@ def is_on(d: dict) -> bool:
     return bool((d.get("settings") or {}).get("autopilot"))
 
 
+def _script_gate(d: dict) -> Optional[str]:
+    review = d.get("review") or {}
+    if not d.get("script") or not d.get("script_version") or review.get("version") != d["script_version"]:
+        return "The current script draft needs a completed review."
+    issues = review.get("release_issues", review.get("issues"))
+    if issues is None or any(i.get("category") in SERIOUS and i.get("severity") in ("important", "required") for i in issues):
+        return "The script check has unresolved safety, fact or YouTube-rule problems."
+    return None
+
+
+def _picture_gate(shots: list) -> Optional[str]:
+    failed = [s for s in shots if (s.get("qa") or {}).get("checked") is not True
+              or (s.get("qa") or {}).get("ok") is not True or (s.get("qa") or {}).get("problems")]
+    if not shots or failed:
+        return f"Picture Inspector must pass every required image ({len(failed)} not passed)."
+    return None
+
+
+def evaluate_release_gate(project: dict) -> Optional[str]:
+    """Return the first reason this project is not ready for an unattended draft."""
+    research = project.get("research") or {}
+    mode = project.get("settings", {}).get("story_mode")
+    may_skip = mode in policy.MODES and not policy.MODES[mode]["research"]
+    if not (research.get("skipped") is True and may_skip):
+        if research.get("sufficient") is not True or not research.get("facts"):
+            return "Sufficient research with facts is required for unattended release."
+    if why := _script_gate(project):
+        return why
+    shots = storage.all_shots(project)
+    if why := _picture_gate(shots):
+        return why
+    if any(s.get("image_status") != "done" for s in shots):
+        return "Every required image must be ready."
+    if why := part_labels.problem(project):
+        return why
+    final = project.get("final") or {}
+    if not final.get("video") or final.get("stale"):
+        return "A current verified render is required."
+    checks = final.get("checks") or []
+    for name in MUST_PASS:
+        matches = [c for c in checks if c.get("name", "").startswith(name)]
+        if not matches or any(c.get("ok") is not True for c in matches):
+            return f"Required render verification did not pass: {name}."
+    return None
+
+
 def blocker(d: dict) -> Optional[str]:
     """Why this step needs a person (None = safe to approve)."""
     stage = d.get("stage")
+    unattended = bool(d.get("autonomy_job"))
+    hard_pictures = unattended and autonomy.AutonomyPolicy.current().require_hard_qa_gates
+    if unattended and not autonomy.is_autonomy_enabled():
+        return "Unattended work is disabled in Settings."
     budget = prefs.budget()
     if budget and costs.month_total() >= budget:
         return f"This month's spending has passed your ${budget:g} budget."
@@ -46,6 +96,8 @@ def blocker(d: dict) -> Optional[str]:
         if (d.get("research") or {}).get("sufficient") is False:
             return "The research did not find enough reliable evidence."
     elif stage == "script":
+        if unattended and (why := _script_gate(d)):
+            return why
         review = d.get("review") or {}
         if prefs.for_video(d, "AUTO_SCRIPT_REVIEW"):
             if review.get("version") != d.get("script_version"):
@@ -57,17 +109,24 @@ def blocker(d: dict) -> Optional[str]:
         if not all(sc.get("audio") for sc in d["script"]["scenes"]):
             return "Some scenes have no voice-over."
     elif stage == "test_image":
-        if ((d.get("test") or {}).get("image") or {}).get("status") != "ready":
+        test = ((d.get("test") or {}).get("image") or {})
+        if test.get("status") != "ready":
             return "The test picture was not made."
+        if hard_pictures:
+            return _picture_gate([s for s in storage.all_shots(d) if s["id"] == test.get("shot_id")])
     elif stage == "images":
         missing = [s["id"] for s in storage.all_shots(d) if s.get("image_status") != "done"]
         if missing:
             return f"{len(missing)} picture(s) are missing."
+        if hard_pictures and (why := _picture_gate(storage.all_shots(d))):
+            return why
         if not config.STILLS_MODE:
             return "AI video clips are paid, so you approve them yourself."
     elif stage in ("test_video", "clips"):
         return "AI video clips are paid, so you approve them yourself."
     elif stage == "review":
+        if unattended:
+            return evaluate_release_gate(d)
         final = d.get("final") or {}
         if not final or final.get("stale"):
             return "The review copy is out of date - re-assemble it."
@@ -148,7 +207,7 @@ def _next(slug: str, d: dict) -> None:
         return
     if stage == "script" and not d.get("script"):
         return
-    if stage == "review" and not _a_part_to_join(d):
+    if stage == "review" and not d.get("autonomy_job") and not _a_part_to_join(d):
         _finished(slug, d)
         if d.get("part_of"):
             _series(d["part_of"]["id"])
@@ -171,7 +230,7 @@ def _approve(slug: str, d: dict, step) -> None:
     if not why and d.get("autopilot_last") == d.get("stage"):   # never twice in a row: a loop would keep spending
         why = "This step was approved but the video did not move on - check it."
     if why:
-        _note(slug, why)
+        note(slug, why)
     elif step:
         storage.update(slug, lambda x: x.__setitem__("autopilot_last", d["stage"]))
         step(slug)
@@ -197,7 +256,7 @@ def _series(slug: str) -> None:
         series.start_part(slug, k)
 
 
-def _note(slug: str, why: Optional[str]) -> None:
+def note(slug: str, why: Optional[str]) -> None:
     if storage.load(slug).get("autopilot_note") == why:
         return
     storage.update(slug, lambda x: x.__setitem__("autopilot_note", why))
@@ -218,11 +277,11 @@ def advance(slug: str) -> None:
         return
     by = jobs.BY.set("autopilot")
     try:
-        _note(slug, None)
+        note(slug, None)
         _next(slug, d)
     except Exception as e:  # noqa: BLE001 - the finished step stays finished; the creator can approve by hand
         log.warning("[%s] autopilot could not continue: %s", slug, e)
-        _note(slug, str(getattr(e, "detail", e))[:200])
+        note(slug, str(getattr(e, "detail", e))[:200])
     finally:
         jobs.BY.reset(by)
 

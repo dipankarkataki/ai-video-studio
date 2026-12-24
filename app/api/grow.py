@@ -249,7 +249,6 @@ def upload(slug: str, body: UploadBody):
     """Upload to the project's YouTube channel. Only ever on the creator's click (never by an agent)."""
     from app import pipeline
     from app.api.deps import _load, _require_idle
-    from app.pipeline.jobs import _progress
     from app.studio import uploader
     d = _load(slug)
     _require_idle(d)
@@ -265,9 +264,13 @@ def upload(slug: str, body: UploadBody):
                                  "or connect exactly one channel on the Grow page")
     if not dest["can_upload"]:
         raise HTTPException(409, f"Reconnect '{dest['title']}' on the Grow page to allow uploading")
-    pipeline.submit(slug, "upload", lambda: uploader.upload(
-        slug, body.privacy, body.publish_at, body.made_for_kids, body.short,
-        progress=lambda done, total, msg: _progress(slug, done, max(1, total), msg)))
+    final = d.get("final") or {}
+    video = final["shorts"][body.short - 1].get("file") if body.short else final.get("video")
+    if not video:
+        raise HTTPException(409, "The approved video is no longer ready to upload")
+    pipeline.submit(slug, "upload", pipeline.Call("app.studio.uploader:run_upload",
+                    slug, body.privacy, body.publish_at, body.made_for_kids, body.short,
+                    expected_channel=dest["id"], expected_video=video))
     return {"ok": True, "destination": dest["title"]}
 
 
@@ -647,4 +650,3 @@ def video_autopsy(video_id: str):
 def youtube_guidance():
     """The official YouTube points the studio relies on, with their pages and the day they were read."""
     return {"items": knowledge.guidance(), "review_days": knowledge.REVIEW_DAYS}
-

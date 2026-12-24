@@ -129,14 +129,20 @@ async def lifespan(_app: FastAPI):
     backup.start_daily()
     _start_autopilot()
     _start_db()
+    from app.studio.autonomy import AutonomyScheduler
+    scheduler = AutonomyScheduler()
+    scheduler.start()
     from app.studio import doctor
     doctor.start_background()            # the Studio Doctor audits in the background (free: local data only)
     from app.core import remote as _remote
     _remote.start_listener(app)          # off unless you enabled it: private address, TLS, signed devices only
     logs.get("app").info("AI Video Studio started")
-    yield
-    _remote.stop_listener()
-    instance.release()
+    try:
+        yield
+    finally:
+        scheduler.stop()
+        _remote.stop_listener()
+        instance.release()
 
 
 class BudgetGuard:

@@ -174,6 +174,19 @@ def test_saving_an_unchanged_script_keeps_its_review(studio):
     assert autopilot._script_gate(storage.load("same")) is None
 
 
+def test_saving_a_script_that_renumbers_scenes_drops_its_review(studio):
+    from app.api import approvals
+
+    project = _project()
+    project["stage"] = "script"
+    project["script"] = {"scenes": [{"id": 2, "narration_hi": "An owl hunts", "visual_en": "owl", "characters": [],
+                                     "fact_ids": [], "space": "none"}]}
+    storage.create_project("gaps", project)
+    approvals.edit_script("gaps", approvals.ScriptEdit(scenes=[
+        {"narration_hi": "An owl hunts", "visual_en": "owl", "characters": [], "fact_ids": []}]))
+    assert "review" not in storage.load("gaps")
+
+
 def test_restored_step_without_origin_flag_stays_unattended_on_commissioned_video(studio, monkeypatch):
     from app.pipeline import jobs, saved
 

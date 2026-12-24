@@ -83,7 +83,7 @@ def approve_research(slug: str):
 
 def _reviewed_text(sc: dict) -> str:
     """What the script check read: saving a script with none of this changed keeps its review."""
-    keys = ("narration_hi", "visual_en", "characters", "fact_ids", "space", "beats")
+    keys = ("id", "narration_hi", "visual_en", "characters", "fact_ids", "space", "beats")
     return json.dumps([sc.get("title_hi"), sc.get("style_bible"), sc.get("characters"),
                        [[s.get(k) for k in keys] for s in sc.get("scenes", [])]], sort_keys=True, default=str)
 

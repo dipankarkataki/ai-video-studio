@@ -124,6 +124,7 @@ def made(studio, monkeypatch):
     storage.update(slug, fn)
     monkeypatch.setattr(gemini, "video", _clip_with_voice)
     prefs.save({"TALKING_SHOTS": True})
+    monkeypatch.setattr(config, "VEO_MODEL", "gemini-omni-test")
     shot_id = storage.load(slug)["script"]["scenes"][0]["shots"][0]["id"]
     return slug, shot_id
 
@@ -149,7 +150,6 @@ def test_nothing_is_bought_unless_switched_on_and_the_price_is_confirmed(made):
 def test_still_mode_allows_only_talking_clips_and_only_when_switched_on(studio, tmp_path, monkeypatch):
     sent = []
     monkeypatch.setattr(config, "STILLS_MODE", True)
-    monkeypatch.setattr(gemini, "VEO_MODEL", "gemini-omni-test")
     monkeypatch.setattr(gemini, "client", lambda: None)
     monkeypatch.setattr(gemini, "video_client", lambda: None)
     monkeypatch.setattr(gemini, "_video", lambda *a: (sent.append(a[0]), a[3].write_bytes(b"x")))
@@ -158,6 +158,7 @@ def test_still_mode_allows_only_talking_clips_and_only_when_switched_on(studio, 
     with pytest.raises(RuntimeError, match="still-picture"):
         gemini.video(*args, talking=True)
     prefs.save({"TALKING_SHOTS": True})
+    monkeypatch.setattr(gemini, "VEO_MODEL", "gemini-omni-test")
     with pytest.raises(RuntimeError, match="still-picture"):
         gemini.video(*args)                                        # ordinary clips stay off
     token = costs.automatic.set(True)

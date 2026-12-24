@@ -594,6 +594,8 @@ def use_rewrite(slug: str, body: Rewrite):
             raise HTTPException(409, "The suggested line is empty")
         sc["beats"][hits[0]]["text_hi"] = words[0]["text_hi"]
         dialogue.sync(sc, genres.get(x["settings"].get("genre"))["wpm"])
+        # The other suggestions stay usable, but the new words were never checked for release.
+        x["review"]["release_issues"] = None
     storage.update(slug, fn)
     storage.log(slug, f"Scene {scene['id']}: a suggested line was used (your click)")
     return {"ok": True}

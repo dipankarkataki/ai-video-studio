@@ -3,7 +3,9 @@
 let MICRO = { key: null, view: null, board: null };
 
 const microOn = () => data?.settings?.format === "micro_drama";
-const microKey = () => `${data.slug}:${data.script_version || 0}:${data.review?.at || 0}:${data.storyboard?.at || 0}:${data.stage}`;
+// the pictures are part of the key: a finished or redrawn picture is a different board
+const microKey = () => `${data.slug}:${data.script_version || 0}:${data.review?.at || 0}:${data.storyboard?.at || 0}:${data.stage}:`
+  + (data.script?.scenes || []).flatMap((s) => s.shots || []).map((s) => `${s.image_status}${s.image || ""}`).join("|");
 
 function microCard(part) {
   return microOn() ? `<div data-micro="${part}">${microBody(part)}</div>` : "";

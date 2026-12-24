@@ -303,6 +303,12 @@ function renderNewVideo(tplId, fromSlug) {
   $("#nVoice").onchange = update;
   $("#nShape").onchange = () => { update(); showAttention(); };
   $("#nLook").value = SYS.prefs?.VIDEO_LOOK || "cinematic";
+  $("#nFormat").onchange = () => {              // a micro-drama: one minute, vertical, characters only, shot like a film
+    if ($("#nFormat").value !== "micro_drama") return;
+    $("#nVoices").value = "characters"; $("#nLook").value = "cinematic"; $("#nShape").value = "vertical";
+    st.minutes = 1; $("#nDur").value = 1;
+    update(); showAttention();
+  };
   $("#nResearch").onchange = update;
   chSel.onchange = applyChannel;
   $("#nScript").oninput = () => setOwn($("#nScript").value);

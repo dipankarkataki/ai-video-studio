@@ -24,6 +24,9 @@ def start_test_video(slug: str) -> None:
 
 def make_test_video(slug: str, feedback: str = "", prompt: Optional[str] = None) -> None:
     d = storage.load(slug)
+    from app.studio import microdrama
+    if why := microdrama.video_block(slug, d):      # the test clip is paid video too
+        raise RuntimeError(why)
     t = d["test"]["video"]
     if t.get("file"):
         delete_rejected(slug, t["file"], f"test video #{t['n']}")
